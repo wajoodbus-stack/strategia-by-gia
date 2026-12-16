@@ -504,16 +504,16 @@ export default function App() {
 
   const handleFetchLive = async () => {
     setFetchingLive(true);
-    setLiveStatus('Scanning Remotive, Arbeitnow, and The Muse public feeds...');
-    const { jobs: fetched } = await fetchLivePublicJobs(state.resume);
+    setLiveStatus('Scanning public job feeds and filtering strictly to your field...');
+    const { jobs: fetched, filteredOutCount, fieldLabel } = await fetchLivePublicJobs(state.resume);
     setState((prev) => {
       const existing = new Set(prev.jobs.map((j) => j.id));
       const fresh = fetched.filter((j) => !existing.has(j.id));
       const merged = [...prev.jobs, ...fresh].sort((a, b) => b.score - a.score);
       setLiveStatus(
         fresh.length
-          ? `Fetched and scored ${fresh.length} live job postings against your Master Profile.`
-          : 'Public feeds were temporarily unavailable in this network — you can paste any job description on the right to score it instantly.'
+          ? `Fetched ${fresh.length} field-matched live postings for ${fieldLabel || 'your profile'}${filteredOutCount ? ` (filtered out ${filteredOutCount} unrelated roles)` : ''}.`
+          : `No open roles matching ${fieldLabel || 'your field'} appeared in free remote-tech feeds right now${filteredOutCount ? ` (${filteredOutCount} off-field postings were filtered out)` : ''} — use the tailored job board launchers below or paste any job posting on the right for instant scoring.`
       );
       return { ...prev, jobs: merged };
     });

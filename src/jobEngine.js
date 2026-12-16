@@ -1,5 +1,5 @@
-// Universal Truth-Locked Qualification Matcher, Dynamic Strengths Diagnosis,
-// Anti-AI Scrubber, Live Job Fetcher & STAR Interview Cheat Sheet Engine.
+// Universal Truth-Locked Qualification Matcher, Multi-Field Strengths Diagnosis,
+// Anti-AI Scrubber, Domain-Filtered Live Job Fetcher & STAR Interview Cheat Sheet Engine.
 // Works dynamically for ANY uploaded resume in ANY industry — zero hardcoded candidate data.
 import { sanitizeUrl } from './urlUtils.js';
 import {
@@ -93,6 +93,16 @@ export function auditHumanTone(texts, bulletTexts = []) {
 
 // Broad multi-industry skill vocabulary for transparent hard-skill extraction
 export const SKILL_VOCAB = [
+  // Proposals, Bids, Capture, GovCon & Grants
+  'Proposal Management', 'Proposal Coordination', 'Proposal Production', 'Proposal Writing', 'Proposal Operations',
+  'RFP Analysis', 'RFP', 'RFI', 'RFQ', 'Compliance Matrix', 'Compliance Matrices', 'Color Review Coordination',
+  'Color Reviews', 'Pink Team', 'Red Team', 'Gold Team', 'APMP', 'Shipley', 'Capture Management', 'Bid Management',
+  'Federal Procurement', 'State Procurement', 'Government Contracting', 'GovCon', 'FAR/DFARS', 'Past Performance',
+  'Boilerplate', 'Desktop Publishing', 'Technical Writing', 'Technical Editing', 'Grant Writing',
+  'SharePoint Administration', 'SharePoint', 'File Management', 'Document Control', 'Security Clearance',
+  'Top Secret', 'Secret Clearance', 'National Security', 'Intelligence Community', 'Contracts Management',
+  'Subcontract Management', 'Pricing Coordination', 'Resume Lead', 'Volume Lead', 'Quality Assurance',
+  'Microsoft Office', 'Microsoft Word', 'Adobe Acrobat', 'Solicitation Analysis', 'Teaming Agreements',
   // Product, Program, Agile & Operations
   'Product Operations', 'Program Management', 'Project Management', 'Product Management', 'Product Owner',
   'Launch Readiness', 'Roadmapping', 'Agile', 'Scrum', 'Kanban', 'Waterfall', 'Jira', 'Confluence',
@@ -114,14 +124,34 @@ export const SKILL_VOCAB = [
   'Account Management', 'Client Implementation', 'Solutions Consulting', 'RevOps', 'CPQ', 'B2B SaaS',
   'Go-To-Market', 'SEO', 'Content Strategy', 'Demand Generation', 'Paid Media', 'Lifecycle Marketing',
   'Email Marketing', 'Social Media', 'Brand Strategy', 'Copywriting', 'Market Research',
+  'Business Development', 'Enterprise Sales', 'Pipeline Management', 'Strategic Partnerships', 'Lead Generation',
   // Design & Research
   'Figma', 'Sketch', 'Adobe Creative Suite', 'UX Research', 'UI Design', 'Wireframing',
   'Prototyping', 'Design Systems', 'User Testing', 'Accessibility', 'Mural', 'Miro',
-  // Finance, HR, Legal, Healthcare & Enterprise
+  // Finance, Accounting, Risk & Banking
   'Financial Modeling', 'FP&A', 'Budgeting', 'Forecasting', 'Accounting', 'GAAP', 'Audit',
   'Compliance', 'Risk Management', 'Financial Services', 'FinTech', 'Mortgage', 'Banking',
-  'SAP', 'NetSuite', 'Workday', 'SharePoint', 'Microsoft Office', 'Supply Chain', 'Procurement',
-  'Recruiting', 'Talent Acquisition', 'HRIS', 'People Operations', 'HIPAA', 'Healthcare', 'Epic', 'EHR',
+  'SAP', 'NetSuite', 'Workday',
+  // Legal, Policy & Regulatory
+  'Contract Negotiation', 'Legal Research', 'Policy Analysis', 'Regulatory Compliance', 'Corporate Governance',
+  'Privacy', 'Paralegal', 'Litigation Support',
+  // Healthcare & Clinical
+  'HIPAA', 'Healthcare', 'Epic', 'EHR', 'Clinical Operations', 'Patient Care', 'Medical Coding',
+  'Clinical Trials', 'Public Health', 'Care Coordination', 'Health Informatics', 'Regulatory Affairs', 'FDA Compliance',
+  // HR, Recruiting & L&D
+  'Recruiting', 'Talent Acquisition', 'HRIS', 'People Operations', 'Employee Relations',
+  'Compensation & Benefits', 'Performance Management', 'Learning & Development', 'Instructional Design',
+  'DEI', 'Workforce Planning',
+  // Communications, PR & Events
+  'Public Relations', 'Corporate Communications', 'Media Relations', 'Internal Communications',
+  'Crisis Communications', 'Editorial', 'Event Management',
+  // Supply Chain, Logistics & Manufacturing
+  'Supply Chain', 'Procurement', 'Logistics', 'Inventory Management', 'Demand Planning',
+  'Warehouse Operations', 'ERP', 'Lean Manufacturing', 'Quality Control',
+  // Education, Nonprofit & Research
+  'Curriculum Development', 'Program Evaluation', 'Community Outreach', 'Fundraising',
+  'Donor Relations', 'Academic Research', 'Qualitative Research',
+  // Specialized Enterprise / Embedded
   'Apex', 'Lightning Web Components', 'MuleSoft', 'Embedded Systems', 'RTOS',
 ];
 
@@ -129,9 +159,16 @@ function escapeRx(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+const SHORT_OR_BOUNDARY_SKILLS = new Set([
+  'java', 'go', 'ai', 'qa', 'uat', 'sql', 'crm', 'seo', 'ehr', 'etl', 'gcp', 'aws', 'sap',
+  'cpq', 'pmp', 'csm', 'git', 'css', 'llm', 'rfp', 'rfi', 'rfq', 'apmp', 'dei', 'erp',
+  'c++', 'c#', 'dbt', 'html', 'cspo', 'hris', 'gaap', 'fp&a',
+]);
+
 export function hasSkillInText(textLower, skill) {
-  const k = skill.toLowerCase();
-  if (k.length <= 3 || ['java', 'go', 'ai', 'qa', 'uat', 'sql', 'crm', 'seo', 'ehr', 'etl', 'gcp', 'aws', 'sap', 'cpq', 'pmp', 'csm', 'git', 'css', 'llm'].includes(k)) {
+  const k = String(skill || '').toLowerCase().trim();
+  if (!k) return false;
+  if (k.length <= 4 || SHORT_OR_BOUNDARY_SKILLS.has(k)) {
     if (k === 'java') return /\bjava\b(?!script)/i.test(textLower);
     if (k === 'go') return /\b(golang|go programming|go\/)\b/i.test(textLower);
     if (k === 'ai') return /\b(ai|artificial intelligence|generative ai)\b/i.test(textLower);
@@ -139,6 +176,7 @@ export function hasSkillInText(textLower, skill) {
     if (k === 'uat') return /\b(uat|user acceptance testing)\b/i.test(textLower);
     if (k === 'c++') return /c\+\+/i.test(textLower);
     if (k === 'c#') return /c#/i.test(textLower);
+    if (k === 'fp&a') return /\bfp&a\b/i.test(textLower);
     return new RegExp(`\\b${escapeRx(k)}\\b`, 'i').test(textLower);
   }
   return textLower.includes(k);
@@ -164,8 +202,15 @@ export function extractResumeSkillSet(resume) {
   // Also include user's own explicit skills verbatim
   for (const raw of [...(resume?.technicalProficiencies || []), ...(resume?.coreCompetencies || [])]) {
     const clean = String(raw || '').trim();
-    if (clean.length >= 2 && clean.length <= 40) matched.add(clean);
+    if (clean.length >= 2 && clean.length <= 45) matched.add(clean);
   }
+  // Smart synonym credit (strictly truthful — only when directly implied by verified text)
+  if (/\b(top secret|ts\/sci|secret clearance|active clearance)\b/i.test(bag)) matched.add('Security Clearance');
+  if (/\b(proposal coordinator|proposal specialist|proposal manager|proposal administrator)\b/i.test(bag)) {
+    matched.add('Proposal Coordination');
+  }
+  if (/\bfederal\b/i.test(bag) && /\bprocurement\b/i.test(bag)) matched.add('Federal Procurement');
+  if (/\bgovernment contract/i.test(bag)) matched.add('GovCon');
   return matched;
 }
 
@@ -187,7 +232,12 @@ export function getProfileMeta(resume) {
   const years = (resume?.experience || [])
     .flatMap((r) => (String(r.dates || '').match(/\b(19|20)\d{2}\b/g) || []).map(Number));
   const minYr = years.length ? Math.min(...years) : null;
-  const maxYr = years.length ? Math.max(...years, ...(resume?.experience || []).some((r) => /present|current/i.test(r.dates || '')) ? [new Date().getFullYear()] : []) : null;
+  const maxYr = years.length
+    ? Math.max(
+        ...years,
+        ...(resume?.experience || []).some((r) => /present|current/i.test(r.dates || '')) ? [new Date().getFullYear()] : []
+      )
+    : null;
   const yearsCount = minYr && maxYr && maxYr > minYr ? Math.min(30, maxYr - minYr) : Math.max(2, (resume?.experience || []).length * 2);
   const yearsLabel = `${yearsCount}+ years`;
 
@@ -210,79 +260,434 @@ export function getProfileMeta(resume) {
   };
 }
 
+// Multi-field domain classifier weighted heavily toward actual role titles, headline & certifications
+const DOMAIN_SIGNALS = {
+  proposal: {
+    label: 'Proposal, Bid & Capture Management',
+    titleRx: /\b(proposal|bid|rfp|rfi|rfq|capture|grant writer|grants manager|tender|solicitation|pricing coordinator|volume lead)\b/i,
+    bodyRx: /\b(proposal|proposals|rfp|rfi|rfq|apmp|shipley|color review|pink team|red team|gold team|compliance matri|capture manager|past performance|boilerplate|desktop publishing|federal procurement|state procurement|government contractor|govcon|solicitation|bid and proposal|volume lead|subcontractor|teaming partner)\b/gi,
+    museCategory: 'Project Management',
+    searchTerms: ['Proposal', 'RFP', 'Bid Manager', 'Capture'],
+  },
+  engineering: {
+    label: 'Software Engineering & Cloud',
+    titleRx: /\b(software engineer|developer|frontend|backend|full[- ]?stack|devops|sre|site reliability|platform engineer|cloud architect|systems engineer|embedded|firmware)\b/i,
+    bodyRx: /\b(react|typescript|javascript|python|kubernetes|docker|microservices|terraform|ci\/cd|graphql|rest api|aws|azure|gcp|node\.js|java|golang|rust|postgresql|system design|production code)\b/gi,
+    museCategory: 'Software Engineering',
+    searchTerms: ['Software Engineer', 'Developer', 'Full Stack'],
+  },
+  data: {
+    label: 'Data Analytics & Business Intelligence',
+    titleRx: /\b(data scientist|data analyst|business intelligence|bi developer|analytics engineer|analytics manager|machine learning|quantitative)\b/i,
+    bodyRx: /\b(sql|tableau|power bi|looker|snowflake|dbt|bigquery|redshift|spark|etl|machine learning|data visualization|statistical|predictive model|a\/b testing)\b/gi,
+    museCategory: 'Data and Analytics',
+    searchTerms: ['Data Analyst', 'Business Intelligence', 'Analytics'],
+  },
+  productOps: {
+    label: 'Product, Program & Agile Operations',
+    titleRx: /\b(product operations|product manager|product owner|program manager|project manager|scrum master|agile delivery|technical program|chief of staff|business operations|bizops)\b/i,
+    bodyRx: /\b(product operations|roadmap|launch readiness|agile|scrum|jira|confluence|productboard|raci|uat|sprint|backlog|program management|kpi dashboard|release management|pmp|cspo|csm)\b/gi,
+    museCategory: 'Product Management',
+    searchTerms: ['Product Operations', 'Program Manager', 'Project Manager'],
+  },
+  marketing: {
+    label: 'Marketing, Growth & Brand',
+    titleRx: /\b(marketing|brand manager|growth manager|demand gen|seo specialist|content strategist|copywriter|social media|digital marketing|product marketing)\b/i,
+    bodyRx: /\b(seo|sem|demand generation|paid media|lifecycle marketing|email marketing|hubspot|marketo|google analytics|brand strategy|campaign|funnel|conversion rate|content strategy|copywriting)\b/gi,
+    museCategory: 'Marketing',
+    searchTerms: ['Marketing Manager', 'Growth Marketing', 'Content Strategy'],
+  },
+  design: {
+    label: 'UX, Product & Visual Design',
+    titleRx: /\b(ux designer|ui designer|product designer|graphic designer|visual designer|ux researcher|interaction designer|creative director|design lead)\b/i,
+    bodyRx: /\b(figma|sketch|wirefram|prototyp|design system|user research|usability testing|accessibility|wcag|adobe creative|user journey|interaction design)\b/gi,
+    museCategory: 'Design and UX',
+    searchTerms: ['Product Designer', 'UX Designer', 'UX Researcher'],
+  },
+  finance: {
+    label: 'Finance, Accounting & Risk',
+    titleRx: /\b(financial analyst|fp&a|accountant|controller|auditor|finance manager|treasury|investment|underwriter|risk analyst|actuary|bookkeeper)\b/i,
+    bodyRx: /\b(financial modeling|fp&a|gaap|accounting|general ledger|budgeting|forecasting|variance analysis|audit|sox|reconciliation|balance sheet|p&l|banking|mortgage|risk management)\b/gi,
+    museCategory: 'Accounting and Finance',
+    searchTerms: ['Financial Analyst', 'Finance Manager', 'Accounting'],
+  },
+  healthcare: {
+    label: 'Healthcare, Clinical & Public Health',
+    titleRx: /\b(nurse|rn\b|np\b|clinical|healthcare|medical|pharmacist|therapist|public health|epidemiolog|care coordinator|health informatics|patient)\b/i,
+    bodyRx: /\b(hipaa|epic|ehr|emr|patient care|clinical operations|clinical trials|medical coding|icd-10|public health|care coordination|fda compliance|hospital|triage|health plan)\b/gi,
+    museCategory: 'Healthcare',
+    searchTerms: ['Healthcare', 'Clinical Operations', 'Public Health'],
+  },
+  legal: {
+    label: 'Legal, Contracts & Regulatory Compliance',
+    titleRx: /\b(attorney|counsel|lawyer|paralegal|legal|contracts manager|contracts specialist|subcontracts|compliance officer|regulatory|privacy officer|policy analyst)\b/i,
+    bodyRx: /\b(contract negotiation|legal research|litigation|paralegal|regulatory compliance|far\/dfars|policy analysis|corporate governance|gdpr|privacy|subcontract|ndas|redlining|juris doctor)\b/gi,
+    museCategory: 'Legal',
+    searchTerms: ['Contracts Manager', 'Compliance', 'Legal'],
+  },
+  hr: {
+    label: 'Human Resources, Recruiting & People Ops',
+    titleRx: /\b(human resources|hr manager|hr generalist|hrbp|recruiter|talent acquisition|people operations|compensation|benefits|learning & development|instructional designer)\b/i,
+    bodyRx: /\b(recruiting|talent acquisition|hris|workday|employee relations|onboarding|performance management|compensation|benefits|learning & development|instructional design|workforce planning|shrm)\b/gi,
+    museCategory: 'Human Resources and Recruitment',
+    searchTerms: ['Recruiter', 'People Operations', 'Human Resources'],
+  },
+  sales: {
+    label: 'Sales, Business Development & Partnerships',
+    titleRx: /\b(account executive|sales manager|sales representative|business development|bdr|sdr|partnerships manager|revenue|territory manager)\b/i,
+    bodyRx: /\b(quota|pipeline|enterprise sales|outbound|prospecting|closing|arr|mrr|salesforce|cold outreach|deal desk|negotiation|territory|business development|strategic partnerships)\b/gi,
+    museCategory: 'Sales',
+    searchTerms: ['Account Executive', 'Business Development', 'Sales'],
+  },
+  comms: {
+    label: 'Communications, PR & Editorial',
+    titleRx: /\b(communications|public relations|pr manager|editor|technical writer|journalist|media relations|internal communications|event manager|publications)\b/i,
+    bodyRx: /\b(public relations|press release|media relations|corporate communications|internal communications|crisis communications|editorial|technical writing|technical editing|proofreading|publications|event management)\b/gi,
+    museCategory: 'Public Relations',
+    searchTerms: ['Communications', 'Technical Writer', 'Editorial'],
+  },
+  supplyChain: {
+    label: 'Supply Chain, Logistics & Procurement',
+    titleRx: /\b(supply chain|logistics|procurement|buyer|purchasing|inventory|warehouse|operations planner|demand planner|manufacturing)\b/i,
+    bodyRx: /\b(supply chain|logistics|inventory management|demand planning|warehouse|freight|erp|sap|procurement|sourcing|vendor negotiation|lean manufacturing|six sigma|fulfillment)\b/gi,
+    museCategory: 'Operations',
+    searchTerms: ['Supply Chain', 'Procurement', 'Logistics'],
+  },
+  education: {
+    label: 'Education, Nonprofit & Research',
+    titleRx: /\b(teacher|instructor|professor|curriculum|academic|nonprofit|program officer|research associate|community|fundraising|development director|advocacy)\b/i,
+    bodyRx: /\b(curriculum|classroom|student outcomes|program evaluation|nonprofit|fundraising|donor relations|community outreach|grant|qualitative research|academic research|sociology|higher education)\b/gi,
+    museCategory: 'Education',
+    searchTerms: ['Program Coordinator', 'Nonprofit', 'Research'],
+  },
+  client: {
+    label: 'Customer Success & Client Implementation',
+    titleRx: /\b(customer success|client success|implementation manager|implementation consultant|solutions consultant|account manager|client services|onboarding specialist)\b/i,
+    bodyRx: /\b(customer success|gainsight|zendesk|client implementation|renewal|churn|nps|qbr|client onboarding|solutions consulting|saas implementation|account retention|enablement)\b/gi,
+    museCategory: 'Account Management',
+    searchTerms: ['Customer Success', 'Implementation', 'Account Manager'],
+  },
+};
+
+export function detectPrimaryDomain(resume) {
+  const titleText = [
+    resume?.contact?.headline || '',
+    ...(resume?.experience || []).map((r) => r.role || ''),
+  ].join(' ');
+  const certText = (resume?.certifications || []).join(' ');
+  const bodyText = [
+    titleText,
+    certText,
+    resume?.summary || '',
+    ...(resume?.coreCompetencies || []),
+    ...(resume?.technicalProficiencies || []),
+    resume?.unlistedNotes || '',
+    ...(resume?.experience || []).flatMap((r) => [r.company || '', ...(r.facts || []).map((f) => f.text || '')]),
+  ].join(' ');
+
+  const scores = {};
+  for (const [key, cfg] of Object.entries(DOMAIN_SIGNALS)) {
+    let score = 0;
+    // Heavy weight on actual job titles & headline (prevents incidental words like "client" in bullets from hijacking domain)
+    const titleMatches = (titleText.match(new RegExp(cfg.titleRx.source, 'gi')) || []).length;
+    score += titleMatches * 14;
+    if (cfg.titleRx.test(resume?.experience?.[0]?.role || '') || cfg.titleRx.test(resume?.contact?.headline || '')) {
+      score += 18;
+    }
+    const certMatches = (certText.match(new RegExp(cfg.bodyRx.source, 'gi')) || []).length;
+    score += certMatches * 8;
+    const bodyMatches = (bodyText.match(cfg.bodyRx) || []).length;
+    score += Math.min(28, bodyMatches * 2.5);
+    scores[key] = score;
+  }
+
+  const ranked = Object.entries(scores).sort((a, b) => b[1] - a[1]);
+  const topKey = ranked[0] && ranked[0][1] >= 10 ? ranked[0][0] : 'general';
+  const secondaryKey = ranked[1] && ranked[1][1] >= 10 ? ranked[1][0] : null;
+
+  const hasClearance = /\b(top secret|ts\/sci|secret clearance|security clearance|active clearance|cleared)\b/i.test(bodyText);
+  const isGovCon =
+    hasClearance ||
+    /\b(federal|government contract|govcon|dod|department of defense|intelligence community|national security|far\/dfars|state procurement|federal procurement|usajobs)\b/i.test(
+      bodyText
+    );
+
+  return {
+    primary: topKey,
+    secondary: secondaryKey,
+    label: DOMAIN_SIGNALS[topKey]?.label || 'Cross-Functional Professional',
+    scores,
+    hasClearance,
+    isGovCon,
+    museCategory: DOMAIN_SIGNALS[topKey]?.museCategory || '',
+    searchTerms: DOMAIN_SIGNALS[topKey]?.searchTerms || [],
+  };
+}
+
 // Dynamic Strengths, Best-Fit Titles & Hidden High-Match Roles computed from ANY uploaded resume!
 export function buildDynamicStrengths(resume) {
   const meta = getProfileMeta(resume);
+  const domain = detectPrimaryDomain(resume);
   const allFacts = (resume?.experience || []).flatMap((r) =>
     (r.facts || []).map((f) => ({ id: f.id, text: f.text, role: r.role, company: r.company }))
   );
-  const skills = extractResumeSkillSet(resume);
-  const fullText = [
-    resume?.summary || '',
-    meta.primaryRole,
-    ...meta.allSkills,
-    ...allFacts.map((f) => f.text),
-  ]
-    .join(' ')
-    .toLowerCase();
 
   const pickEvidence = (rx, fallbackStart = 0) => {
     const hits = allFacts.filter((f) => rx.test(f.text)).slice(0, 4).map((f) => f.id);
     if (hits.length) return hits;
-    return allFacts.slice(fallbackStart, fallbackStart + 3).map((f) => f.id);
+    const slice = allFacts.slice(fallbackStart, fallbackStart + 3).map((f) => f.id);
+    return slice.length ? slice : allFacts.slice(0, 3).map((f) => f.id);
   };
 
-  // Detect primary track dynamically
-  const isEng = /(software engineer|developer|frontend|backend|full stack|devops|architect|react|typescript|kubernetes|microservices)/i.test(fullText);
-  const isData = /(data scientist|data analyst|analytics|tableau|power bi|looker|snowflake|sql|machine learning|splunk)/i.test(fullText);
-  const isProductOps = /(product operations|program manager|project manager|agile|scrum|jira|launch readiness|roadmap|product owner|raci)/i.test(fullText);
-  const isMarketing = /(marketing|brand|seo|demand generation|content strategy|copywriting|campaigns|paid media|social media)/i.test(fullText);
-  const isDesign = /(ux designer|product designer|figma|wirefram|prototyp|design system|user research)/i.test(fullText);
-  const isFinance = /(financial modeling|fp&a|accounting|gaap|audit|budgeting|forecasting|fintech|banking|mortgage)/i.test(fullText);
-  const isClient = /(salesforce|crm|customer success|client|implementation|account manager|onboarding|enablement|stakeholder|training)/i.test(fullText);
-
-  const superpowers = [
-    {
-      title: isEng
-        ? 'End-to-End Technical Delivery & Scalable Systems'
-        : isMarketing
-          ? 'Full-Funnel Campaign Execution & Brand Growth'
-          : isDesign
-            ? 'Human-Centered Product Design & Systems Thinking'
-            : isFinance
-              ? 'Structured Financial & Operational Decision Support'
-              : 'Cross-Functional Execution & Structured Delivery',
-      detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you turn complex priorities into repeatable execution plans and tangible outcomes.`,
-      evidenceIds: pickEvidence(/led|managed|directed|built|delivered|launched|designed|owned/i, 0),
-    },
-    {
-      title: isData
-        ? 'Data-Driven Visibility, Dashboards & Root-Cause Insight'
-        : 'Measurable Outcomes & Practical Problem Solving',
-      detail: `You back decisions with real evidence${meta.topSkills.length ? ` using tools like ${meta.topSkills.slice(0, 4).join(', ')}` : ''}, helping teams spot bottlenecks early and improve reliability.`,
-      evidenceIds: pickEvidence(/\d+%|sql|tableau|looker|power bi|splunk|dashboard|metric|kpi|analy|root-cause|reduc|cut|sav/i, 1),
-    },
-    {
-      title: isClient
-        ? 'Stakeholder Alignment, Client Trust & Smooth Adoption'
-        : 'Clear Communication & Cross-Team Collaboration',
-      detail: 'You bridge different teams smoothly—translating needs into clear requirements, documentation, workshops, or playbooks that people actually adopt.',
-      evidenceIds: pickEvidence(/stakeholder|client|partner|collaborat|workshop|training|onboard|cross-functional|enablement|adopt/i, 2),
-    },
-    {
-      title: meta.certs.length
-        ? `Verified Credentials & Process Craft (${meta.certs.slice(0, 2).join(' · ')})`
-        : 'Process Improvement & Operational Efficiency',
-      detail: meta.certs.length
-        ? `Backed by ${meta.certShort}, you bring disciplined methods and clean handoffs that reduce friction across teams.`
-        : 'You simplify manual or messy workflows into clean, dependable processes that save teammates time every week.',
-      evidenceIds: pickEvidence(/automat|streamlin|standardiz|process|workflow|raci|document|playbook|hygiene|govern/i, 3),
-    },
-  ];
-
-  // Build Best-Fit Target Titles dynamically from their actual role + skills
   const recentRoles = [...new Set((resume?.experience || []).map((r) => r.role).filter(Boolean))];
+  const isExperienced = meta.yearsCount >= 5;
+
+  // 1. Domain-specific Superpowers
+  let superpowers;
+  if (domain.primary === 'proposal') {
+    superpowers = [
+      {
+        title: 'End-to-End Proposal Lifecycle & Compliance Execution',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you translate complex RFP, RFI, and RFQ requirements into structured outlines, compliance matrices, and on-time submissions.`,
+        evidenceIds: pickEvidence(/rfp|rfi|rfq|proposal|compliance|solicitation|schedule|deadline|matrix|kick-?off/i, 0),
+      },
+      {
+        title: 'Color Review Coordination, Editing & Production Quality',
+        detail: `You keep multi-author bids polished and audit-ready—coordinating color reviews, desktop publishing, formatting, and clean version control across tools like ${meta.topSkills.slice(0, 4).join(', ') || 'SharePoint and Microsoft Office'}.`,
+        evidenceIds: pickEvidence(/color review|sharepoint|format|edit|publish|production|boilerplate|file management|template|proof/i, 1),
+      },
+      {
+        title: 'Cross-Functional SME, Capture & Partner Alignment',
+        detail: 'You keep capture managers, technical SMEs, volume leads, and teaming partners moving in sync under tight submission deadlines without letting deliverables slip.',
+        evidenceIds: pickEvidence(/capture|sme|subject matter|subcontract|team|partner|stakeholder|lead|facilitat|coordinat|correspond/i, 2),
+      },
+      {
+        title: meta.certs.length
+          ? `Verified Credentials & High-Trust Readiness (${meta.certs.slice(0, 2).join(' · ')})`
+          : 'Structured Bid Operations & Knowledge Management',
+        detail: meta.certs.length
+          ? `Backed by ${meta.certShort}, you bring industry-recognized proposal methodology${domain.hasClearance ? ' and active cleared readiness' : ''} that employers actively filter for.`
+          : 'You maintain reusable past-performance libraries, resumes, and clean document repositories that make every subsequent bid faster and stronger.',
+        evidenceIds: pickEvidence(/apmp|clearance|federal|state|government|repository|past performance|resume|archiv|track|database/i, 3),
+      },
+    ];
+  } else if (domain.primary === 'healthcare') {
+    superpowers = [
+      {
+        title: 'Patient-Centered Clinical & Care Execution',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you deliver dependable care coordination and operational follow-through in fast-moving healthcare settings.`,
+        evidenceIds: pickEvidence(/patient|clinical|care|triage|protocol|treatment|health|provider/i, 0),
+      },
+      {
+        title: 'Regulatory Compliance, HIPAA & Documentation Accuracy',
+        detail: `You maintain strict documentation quality, safety standards, and electronic records fluency${meta.topSkills.length ? ` (${meta.topSkills.slice(0, 4).join(', ')})` : ''}.`,
+        evidenceIds: pickEvidence(/hipaa|ehr|epic|compliance|audit|chart|document|fda|regulatory|quality/i, 1),
+      },
+      {
+        title: 'Multidisciplinary Team & Stakeholder Communication',
+        detail: 'You bridge clinicians, administrators, and families clearly so care plans and operational workflows stay aligned.',
+        evidenceIds: pickEvidence(/collaborat|team|physician|nurse|stakeholder|educat|family|coordinat/i, 2),
+      },
+      {
+        title: meta.certs.length ? `Verified Healthcare Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Operational Reliability & Workflow Improvement',
+        detail: meta.certs.length
+          ? `Backed by ${meta.certShort}, you combine verified clinical training with disciplined day-to-day execution.`
+          : 'You streamline intake, scheduling, and follow-up processes to reduce bottlenecks and improve patient outcomes.',
+        evidenceIds: pickEvidence(/improv|reduc|streamlin|schedul|workflow|process|metric|\d+%/i, 3),
+      },
+    ];
+  } else if (domain.primary === 'legal') {
+    superpowers = [
+      {
+        title: 'Contract, Policy & Regulatory Precision',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you review complex legal or contractual terms carefully and spot compliance risk before it escalates.`,
+        evidenceIds: pickEvidence(/contract|agreement|compliance|regulat|policy|legal|clause|redlin|far|dfars/i, 0),
+      },
+      {
+        title: 'Structured Research, Drafting & Document Control',
+        detail: `You produce clear, thorough written analysis and maintain organized case, contract, or governance records${meta.topSkills.length ? ` using ${meta.topSkills.slice(0, 4).join(', ')}` : ''}.`,
+        evidenceIds: pickEvidence(/draft|research|review|document|brief|filing|record|audit|govern/i, 1),
+      },
+      {
+        title: 'Cross-Department Advisory & Negotiation Support',
+        detail: 'You translate dense regulatory or contractual obligations into practical guidance that business and leadership teams can act on quickly.',
+        evidenceIds: pickEvidence(/advise|negotiat|stakeholder|counsel|vendor|partner|client|team/i, 2),
+      },
+      {
+        title: meta.certs.length ? `Verified Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Risk Mitigation & Audit Readiness',
+        detail: meta.certs.length
+          ? `Supported by ${meta.certShort}, you bring trusted governance discipline to high-stakes matters.`
+          : 'You keep renewals, deadlines, and compliance deliverables tracked cleanly so teams stay audit-ready.',
+        evidenceIds: pickEvidence(/risk|deadline|track|audit|renew|standard|process|control/i, 3),
+      },
+    ];
+  } else if (domain.primary === 'hr') {
+    superpowers = [
+      {
+        title: 'Full-Cycle Talent & People Operations',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you keep hiring, onboarding, and employee programs running smoothly and equitably.`,
+        evidenceIds: pickEvidence(/recruit|hir|onboard|talent|people|employee|hr|candidate|interview/i, 0),
+      },
+      {
+        title: 'HR Systems, Policy Consistency & People Data',
+        detail: `You combine people-first judgment with clean systems hygiene${meta.topSkills.length ? ` across ${meta.topSkills.slice(0, 4).join(', ')}` : ''}.`,
+        evidenceIds: pickEvidence(/hris|workday|metric|report|policy|comp|benefit|data|track|\d+%/i, 1),
+      },
+      {
+        title: 'Trusted Partner to Managers & Leadership',
+        detail: 'You coach hiring managers and teams through performance, employee relations, and organizational changes with calm clarity.',
+        evidenceIds: pickEvidence(/manager|leader|coach|partner|relation|training|workshop|enable/i, 2),
+      },
+      {
+        title: meta.certs.length ? `Verified HR Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Scalable Onboarding & Enablement Craft',
+        detail: meta.certs.length
+          ? `Backed by ${meta.certShort}, you pair certified HR practice with empathetic execution.`
+          : 'You build repeatable playbooks and programs that improve retention and new-hire ramp speed.',
+        evidenceIds: pickEvidence(/program|playbook|retention|process|streamlin|design|curriculum/i, 3),
+      },
+    ];
+  } else if (domain.primary === 'comms') {
+    superpowers = [
+      {
+        title: 'Clear Editorial Voice & High-Stakes Writing',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you turn complex or technical material into sharp, audience-ready narratives.`,
+        evidenceIds: pickEvidence(/writ|edit|draft|publish|story|press|communicat|copy|content/i, 0),
+      },
+      {
+        title: 'Multi-Channel Campaign & Publication Coordination',
+        detail: `You manage editorial calendars, review cycles, and consistent messaging${meta.topSkills.length ? ` with ${meta.topSkills.slice(0, 4).join(', ')}` : ''}.`,
+        evidenceIds: pickEvidence(/calendar|campaign|media|event|channel|newsletter|social|launch|schedul/i, 1),
+      },
+      {
+        title: 'Executive, SME & Stakeholder Alignment',
+        detail: 'You interview subject-matter experts and senior leaders effectively, capturing accurate facts while keeping timelines on track.',
+        evidenceIds: pickEvidence(/executive|leader|sme|stakeholder|partner|interview|collaborat|review/i, 2),
+      },
+      {
+        title: meta.certs.length ? `Verified Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Brand Consistency & Quality Control',
+        detail: 'You catch inconsistencies, tighten structure, and maintain clear style standards before anything goes public.',
+        evidenceIds: pickEvidence(/style|brand|proof|quality|guideline|standard|format|review/i, 3),
+      },
+    ];
+  } else if (domain.primary === 'supplyChain') {
+    superpowers = [
+      {
+        title: 'End-to-End Supply Chain & Procurement Execution',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you keep sourcing, inventory, and fulfillment schedules reliable under pressure.`,
+        evidenceIds: pickEvidence(/supply|procure|vendor|inventory|logistics|order|ship|fulfill|sourc/i, 0),
+      },
+      {
+        title: 'Cost Control, Forecasting & Operational Metrics',
+        detail: `You use real operational data${meta.topSkills.length ? ` (${meta.topSkills.slice(0, 4).join(', ')})` : ''} to reduce lead times, prevent stockouts, and control spend.`,
+        evidenceIds: pickEvidence(/\d+%|\$|cost|sav|forecast|plan|erp|sap|excel|kpi|metric|lead time/i, 1),
+      },
+      {
+        title: 'Vendor & Cross-Functional Operations Coordination',
+        detail: 'You coordinate suppliers, carriers, and internal operations teams so handoffs stay accurate and visible.',
+        evidenceIds: pickEvidence(/vendor|supplier|carrier|partner|warehouse|team|coordinat|negotiat/i, 2),
+      },
+      {
+        title: meta.certs.length ? `Verified Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Process Discipline & Continuous Improvement',
+        detail: 'You simplify manual tracking and bottlenecks into standardized, dependable workflows.',
+        evidenceIds: pickEvidence(/process|standard|lean|six sigma|quality|improv|streamlin|automat/i, 3),
+      },
+    ];
+  } else if (domain.primary === 'education') {
+    superpowers = [
+      {
+        title: 'Program Design, Facilitation & Community Impact',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you plan and deliver structured programs that support real participant outcomes.`,
+        evidenceIds: pickEvidence(/program|curriculum|teach|student|community|workshop|facilitat|research/i, 0),
+      },
+      {
+        title: 'Research, Evaluation & Evidence-Based Reporting',
+        detail: `You gather qualitative and quantitative findings cleanly to measure progress and inform leadership decisions.`,
+        evidenceIds: pickEvidence(/research|evaluat|report|data|survey|assess|analy|metric|grant/i, 1),
+      },
+      {
+        title: 'Empathetic Communication & Multi-Stakeholder Coordination',
+        detail: 'You engage diverse audiences, partners, and teams with clarity, patience, and strong organization.',
+        evidenceIds: pickEvidence(/partner|stakeholder|outreach|collaborat|advis|mentor|coordinat|communicat/i, 2),
+      },
+      {
+        title: meta.certs.length ? `Verified Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Resource Management & Organized Execution',
+        detail: 'You juggle schedules, documentation, and competing deadlines calmly without losing sight of mission quality.',
+        evidenceIds: pickEvidence(/schedul|document|budget|grant|organi|track|manag|admin/i, 3),
+      },
+    ];
+  } else if (domain.primary === 'sales') {
+    superpowers = [
+      {
+        title: 'Pipeline Growth & Consultative Deal Execution',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you build trusted buyer relationships and move opportunities cleanly from discovery to close.`,
+        evidenceIds: pickEvidence(/sales|pipeline|quota|revenue|close|prospect|account|deal|arr|client/i, 0),
+      },
+      {
+        title: 'Measurable Revenue Impact & Territory Discipline',
+        detail: `You track conversion metrics and forecasting rigorously${meta.topSkills.length ? ` using ${meta.topSkills.slice(0, 4).join(', ')}` : ''}.`,
+        evidenceIds: pickEvidence(/\d+%|\$|quota|forecast|crm|salesforce|hubspot|growth|expand|renew/i, 1),
+      },
+      {
+        title: 'Executive Discovery & Cross-Team Deal Alignment',
+        detail: 'You coordinate solutions, marketing, and leadership stakeholders to craft tailored proposals that resonate with buyers.',
+        evidenceIds: pickEvidence(/proposal|executive|stakeholder|partner|present|demo|negotiat|solution/i, 2),
+      },
+      {
+        title: meta.certs.length ? `Verified Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Account Retention & Long-Term Client Trust',
+        detail: 'You pair responsive follow-through with practical business value so accounts stay and expand.',
+        evidenceIds: pickEvidence(/retain|retention|renew|expand|upsell|relationship|client|account/i, 3),
+      },
+    ];
+  } else {
+    // Engineering, Data, ProductOps, Marketing, Design, Finance, Client, or General
+    const p = domain.primary;
+    superpowers = [
+      {
+        title:
+          p === 'engineering'
+            ? 'End-to-End Technical Delivery & Scalable Systems'
+            : p === 'marketing'
+              ? 'Full-Funnel Campaign Execution & Brand Growth'
+              : p === 'design'
+                ? 'Human-Centered Product Design & Systems Thinking'
+                : p === 'finance'
+                  ? 'Structured Financial & Operational Decision Support'
+                  : 'Cross-Functional Execution & Structured Delivery',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you turn complex priorities into repeatable execution plans and tangible outcomes.`,
+        evidenceIds: pickEvidence(/led|managed|directed|built|delivered|launched|designed|owned|coordinated/i, 0),
+      },
+      {
+        title:
+          p === 'data'
+            ? 'Data-Driven Visibility, Dashboards & Root-Cause Insight'
+            : 'Measurable Outcomes & Practical Problem Solving',
+        detail: `You back decisions with real evidence${meta.topSkills.length ? ` using tools like ${meta.topSkills.slice(0, 4).join(', ')}` : ''}, helping teams spot bottlenecks early and improve reliability.`,
+        evidenceIds: pickEvidence(/\d+%|sql|tableau|looker|power bi|splunk|dashboard|metric|kpi|analy|root-cause|reduc|cut|sav/i, 1),
+      },
+      {
+        title:
+          p === 'client'
+            ? 'Stakeholder Alignment, Client Trust & Smooth Adoption'
+            : 'Clear Communication & Cross-Team Collaboration',
+        detail: 'You bridge different teams smoothly, translating needs into clear requirements, documentation, workshops, or playbooks that people actually adopt.',
+        evidenceIds: pickEvidence(/stakeholder|client|partner|collaborat|workshop|training|onboard|cross-functional|enablement|adopt/i, 2),
+      },
+      {
+        title: meta.certs.length
+          ? `Verified Credentials & Process Craft (${meta.certs.slice(0, 2).join(' · ')})`
+          : 'Process Improvement & Operational Efficiency',
+        detail: meta.certs.length
+          ? `Backed by ${meta.certShort}, you bring disciplined methods and clean handoffs that reduce friction across teams.`
+          : 'You simplify manual or messy workflows into clean, dependable processes that save teammates time every week.',
+        evidenceIds: pickEvidence(/automat|streamlin|standardiz|process|workflow|raci|document|playbook|hygiene|govern/i, 3),
+      },
+    ];
+  }
+
+  // 2. Domain-specific Best-Fit Target Titles & Hidden High-Match Roles
   const bestFitTitles = [];
+  const hiddenHighMatchRoles = [];
+
   if (recentRoles[0]) {
     bestFitTitles.push({
       title: recentRoles[0],
@@ -290,170 +695,487 @@ export function buildDynamicStrengths(resume) {
       why: `Directly mirrors your most recent scope at ${meta.primaryEmployer} (${meta.yearsLabel} overall track record).`,
     });
   }
-  if (isProductOps) {
-    bestFitTitles.push(
-      { title: 'Senior Product Operations Manager', salaryBand: '$125k - $165k', why: 'Matches your cross-functional planning, launch readiness, Agile workflows, and KPI tracking.' },
-      { title: 'Technical Program Manager / Agile Delivery Lead', salaryBand: '$130k - $170k', why: 'Aligns with your end-to-end release coordination, risk/RACI governance, and multi-team delivery.' }
-    );
-  }
-  if (isEng) {
-    bestFitTitles.push(
-      { title: 'Senior Software Engineer / Full-Stack Engineer', salaryBand: '$140k - $185k', why: 'Direct match to your hands-on production engineering, system architecture, and code delivery.' },
-      { title: 'Solutions Engineer / Forward-Deployed Engineer', salaryBand: '$135k - $175k', why: 'Combines your technical build skills with direct stakeholder and customer problem-solving.' }
-    );
-  }
-  if (isData) {
-    bestFitTitles.push(
-      { title: 'Senior Business Intelligence / Analytics Manager', salaryBand: '$120k - $158k', why: 'Matches your SQL, executive dashboarding, KPI reporting, and insight-to-action track record.' }
-    );
-  }
-  if (isMarketing) {
-    bestFitTitles.push(
-      { title: 'Senior Growth / Lifecycle Marketing Manager', salaryBand: '$115k - $155k', why: 'Aligns with your campaign execution, messaging clarity, and funnel performance ownership.' }
-    );
-  }
-  if (isDesign) {
-    bestFitTitles.push(
-      { title: 'Senior Product Designer / UX Lead', salaryBand: '$130k - $170k', why: 'Matches your end-to-end UX discovery, prototyping, and cross-functional product partnership.' }
-    );
-  }
-  if (isFinance) {
-    bestFitTitles.push(
-      { title: 'Senior Financial / Strategic Operations Manager', salaryBand: '$120k - $160k', why: 'Directly connects your analytical rigor, modeling/reporting, and executive communication.' }
-    );
-  }
-  if (isClient) {
-    bestFitTitles.push(
-      { title: 'Enterprise Client Implementation / Solutions Consultant', salaryBand: '$120k - $158k', why: 'Leverages your stakeholder advising, CRM/workflow setup, and user enablement experience.' }
-    );
-  }
-  // Ensure at least 4 distinct best-fit titles
-  const fallbackBest = [
-    { title: 'Business Operations & Strategy Manager', salaryBand: '$120k - $155k', why: `Your ${meta.yearsLabel} connecting operational metrics, process improvement, and leadership priorities fit BizOps directly.` },
-    { title: 'Senior Business Systems Analyst', salaryBand: '$115k - $148k', why: 'Strong fit for translating business needs into scalable workflows, documentation, and adoption.' },
-    { title: 'Cross-Functional Project / Delivery Lead', salaryBand: '$118k - $152k', why: 'Aligns with your proven ability to keep multi-team initiatives organized and on schedule.' },
-  ];
-  for (const fb of fallbackBest) {
-    if (bestFitTitles.length >= 4) break;
-    if (!bestFitTitles.some((x) => x.title.toLowerCase() === fb.title.toLowerCase())) bestFitTitles.push(fb);
-  }
 
-  // Build Hidden High-Match Roles (adjacent & higher-paying transferable paths)
-  const hiddenHighMatchRoles = [];
-  if (isProductOps || isClient || isData) {
-    hiddenHighMatchRoles.push(
-      { title: 'Chief of Staff (Product / Operations / GTM)', salaryBand: '$140k - $180k', why: 'Executives hire Chiefs of Staff who already run quarterly planning, KPI dashboards, cross-team alignment, and crisp operational cadence.' },
-      { title: 'Revenue Operations (RevOps) / Business Systems Lead', salaryBand: '$130k - $168k', why: 'Companies pay a premium for builders who connect CRM data, reporting dashboards, and manual workflow automation.' },
-      { title: 'Customer Solutions Architect / Enterprise Onboarding Lead', salaryBand: '$130k - $165k', why: 'SaaS teams need trusted advisors who can translate business pain into configured solutions and smooth customer rollout.' },
-      { title: 'Digital Transformation & Change Enablement Lead', salaryBand: '$125k - $160k', why: 'Your documentation, office hours, and cross-team rollout work directly match high-impact transformation leadership.' }
-    );
-  }
-  if (isEng) {
-    hiddenHighMatchRoles.unshift(
-      { title: 'Developer Advocate / Technical Product Manager', salaryBand: '$145k - $185k', why: 'Engineers who communicate clearly with stakeholders and understand user workflows command top offers in TPM and DevRel.' }
-    );
-  }
-  if (isMarketing) {
-    hiddenHighMatchRoles.unshift(
-      { title: 'Product Marketing Manager (PMM)', salaryBand: '$130k - $170k', why: 'Bridges product launches, customer insights, and sales enablement—often 15–25% higher comp than generalist marketing.' }
-    );
-  }
-  if (isDesign) {
-    hiddenHighMatchRoles.unshift(
-      { title: 'Design Operations (DesignOps) / Product Strategy Lead', salaryBand: '$135k - $175k', why: 'Combines your design craft with scalable systems, research cadence, and cross-functional planning.' }
-    );
+  const pushUnique = (arr, items) => {
+    for (const item of items) {
+      if (arr.length >= 4) break;
+      const tLow = item.title.toLowerCase();
+      if (!arr.some((x) => x.title.toLowerCase() === tLow || x.title.toLowerCase().includes(tLow.split('/')[0].trim()))) {
+        arr.push(item);
+      }
+    }
+  };
+
+  if (domain.primary === 'proposal') {
+    const govPrefix = domain.isGovCon ? 'Federal / GovCon ' : '';
+    const clearedNote = domain.hasClearance
+      ? ' Your active security clearance puts you in a scarce, higher-compensated tier.'
+      : '';
+    pushUnique(bestFitTitles, [
+      {
+        title: isExperienced ? `${govPrefix}Proposal Manager` : `Senior ${govPrefix}Proposal Coordinator`,
+        salaryBand: domain.hasClearance ? '$115k - $155k' : '$95k - $135k',
+        why: `Natural step up from your end-to-end RFP analysis, proposal schedule management, and color review coordination.${clearedNote}`,
+      },
+      {
+        title: `${govPrefix}Proposal Specialist / Bid Coordinator`,
+        salaryBand: domain.hasClearance ? '$95k - $130k' : '$82k - $115k',
+        why: 'Direct match to your hands-on solicitation breakdown, SharePoint administration, formatting, and proposal production.',
+      },
+      {
+        title: 'Proposal Operations Specialist / Volume Lead',
+        salaryBand: domain.hasClearance ? '$105k - $142k' : '$90k - $125k',
+        why: 'Matches your compliance tracking, SME follow-ups, boilerplate management, and final submission quality checks.',
+      },
+      {
+        title: 'RFP & Bid Management Lead',
+        salaryBand: '$100k - $138k',
+        why: 'Strong fit for commercial and public-sector bid desks seeking APMP-grounded proposal structure and deadline reliability.',
+      },
+    ]);
+
+    pushUnique(hiddenHighMatchRoles, [
+      {
+        title: domain.isGovCon ? 'Capture Coordinator / Junior Capture Manager' : 'Strategic Bid & Capture Coordinator',
+        salaryBand: domain.hasClearance ? '$115k - $155k' : '$100k - $138k',
+        why: `Teams promote strong proposal coordinators into pre-RFP capture because you already understand solicitation compliance, win themes, and teaming partner alignment.${clearedNote}`,
+      },
+      {
+        title: 'Proposal Knowledge & Content Library Manager',
+        salaryBand: '$100k - $135k',
+        why: 'Your SharePoint administration, file management, past-performance tracking, and reusable boilerplate work directly match high-demand Proposal Ops / Knowledge Management roles.',
+      },
+      {
+        title: domain.isGovCon ? 'GovCon Contracts & Subcontracts Administrator' : 'Procurement & Contracts Specialist',
+        salaryBand: domain.hasClearance ? '$105k - $142k' : '$92k - $128k',
+        why: 'Reading complex RFP sections, coordinating subcontractors, and enforcing compliance checklists transfer seamlessly into contracts and procurement administration.',
+      },
+      {
+        title: 'Technical Editor / Grant & Proposals Operations Lead',
+        salaryBand: '$90k - $125k',
+        why: 'Research institutes, nonprofits, and enterprise consultancies pay well for professionals who can organize multi-author submissions, edit technical content, and run review cycles.',
+      },
+    ]);
+  } else if (domain.primary === 'engineering') {
+    pushUnique(bestFitTitles, [
+      { title: 'Senior Software Engineer / Full-Stack Engineer', salaryBand: '$140k - $185k', why: 'Direct match to your hands-on production engineering, architecture, and code delivery.' },
+      { title: 'Solutions Engineer / Forward-Deployed Engineer', salaryBand: '$135k - $175k', why: 'Combines your technical build skills with direct stakeholder and customer problem-solving.' },
+      { title: 'Platform / Systems Engineer', salaryBand: '$140k - $185k', why: 'Matches your infrastructure, reliability, and API/service integration track record.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Technical Product Manager (TPM)', salaryBand: '$145k - $185k', why: 'Engineers who communicate clearly with stakeholders and understand user workflows command strong TPM offers.' },
+      { title: 'Developer Advocate / Solutions Architect', salaryBand: '$140k - $180k', why: 'High-impact customer-facing engineering path rewarding technical depth plus clear explanation.' },
+      { title: 'Engineering Operations / Release Lead', salaryBand: '$135k - $175k', why: 'Blends engineering rigor with CI/CD quality, reliability, and cross-team delivery.' },
+      { title: 'AI / Automation Integration Engineer', salaryBand: '$145k - $190k', why: 'Applies your core software engineering skills to high-demand workflow and API integration roles.' },
+    ]);
+  } else if (domain.primary === 'data') {
+    pushUnique(bestFitTitles, [
+      { title: 'Senior Data Analyst / Analytics Manager', salaryBand: '$115k - $155k', why: 'Direct fit for your SQL, executive dashboarding, KPI reporting, and insight-to-action track record.' },
+      { title: 'Business Intelligence (BI) Developer / Lead', salaryBand: '$120k - $158k', why: 'Matches your reporting architecture, data visualization, and metric governance experience.' },
+      { title: 'Analytics Engineer', salaryBand: '$125k - $165k', why: 'Connects data modeling, clean pipelines, and reliable stakeholder reporting.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Product Analytics Lead / Decision Scientist', salaryBand: '$135k - $175k', why: 'Product teams pay a premium for analysts who turn usage patterns into clear roadmap priorities.' },
+      { title: 'Revenue Operations (RevOps) Analytics Lead', salaryBand: '$125k - $165k', why: 'Applies your data modeling and dashboarding directly to high-visibility commercial metrics.' },
+      { title: 'Strategy & Business Operations (BizOps) Analyst', salaryBand: '$120k - $158k', why: 'Executives rely on data-fluent operators to diagnose bottlenecks and track quarterly goals.' },
+      { title: 'Data Governance & Reporting Operations Lead', salaryBand: '$120k - $155k', why: 'Strong fit for keeping metric definitions, pipelines, and executive reporting clean across teams.' },
+    ]);
+  } else if (domain.primary === 'productOps') {
+    pushUnique(bestFitTitles, [
+      { title: 'Senior Product Operations Manager', salaryBand: '$125k - $165k', why: 'Matches your cross-functional planning, launch readiness, Agile workflows, and KPI tracking.' },
+      { title: 'Technical Program Manager / Agile Delivery Lead', salaryBand: '$130k - $170k', why: 'Aligns with your end-to-end release coordination, risk/RACI governance, and multi-team delivery.' },
+      { title: 'Business Operations & Strategy Manager', salaryBand: '$120k - $158k', why: 'Directly connects your operational cadence, stakeholder alignment, and process improvement.' },
+      { title: 'Product Strategy & Launch Operations Lead', salaryBand: '$128k - $168k', why: 'Combines release readiness, cross-functional enablement, and executive roadmap visibility.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Chief of Staff (Product / Operations / GTM)', salaryBand: '$140k - $180k', why: 'Executives hire Chiefs of Staff who already run quarterly planning, KPI dashboards, and cross-team alignment.' },
+      { title: 'Revenue Operations (RevOps) / Business Systems Lead', salaryBand: '$130k - $168k', why: 'Companies pay a premium for builders who connect CRM data, reporting dashboards, and workflow automation.' },
+      { title: 'Customer Solutions Architect / Enterprise Onboarding Lead', salaryBand: '$130k - $165k', why: 'Teams need trusted advisors who can translate business pain into configured workflows and smooth rollout.' },
+      { title: 'Digital Transformation & Change Enablement Lead', salaryBand: '$125k - $160k', why: 'Your documentation, office hours, and cross-team rollout work match high-impact transformation leadership.' },
+    ]);
+  } else if (domain.primary === 'marketing') {
+    pushUnique(bestFitTitles, [
+      { title: 'Senior Growth / Lifecycle Marketing Manager', salaryBand: '$115k - $155k', why: 'Aligns with your campaign execution, messaging clarity, and funnel performance ownership.' },
+      { title: 'Demand Generation / Digital Marketing Manager', salaryBand: '$110k - $150k', why: 'Matches your audience targeting, multi-channel optimization, and conversion tracking.' },
+      { title: 'Brand & Content Marketing Lead', salaryBand: '$105k - $145k', why: 'Strong match for your storytelling, editorial calendar, and campaign launch execution.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Product Marketing Manager (PMM)', salaryBand: '$130k - $170k', why: 'Bridges product launches, customer insights, and sales enablement, often at 15-25% higher comp.' },
+      { title: 'Marketing Operations (MOps) Manager', salaryBand: '$120k - $158k', why: 'Rewards marketers who manage CRM automation, attribution reporting, and campaign tooling.' },
+      { title: 'Customer Marketing & Advocacy Lead', salaryBand: '$115k - $150k', why: 'Turns customer stories, lifecycle messaging, and retention campaigns into measurable expansion.' },
+      { title: 'Partner / Co-Marketing Manager', salaryBand: '$115k - $152k', why: 'Combines campaign execution with cross-company stakeholder coordination.' },
+    ]);
+  } else if (domain.primary === 'design') {
+    pushUnique(bestFitTitles, [
+      { title: 'Senior Product Designer / UX Lead', salaryBand: '$130k - $170k', why: 'Matches your end-to-end UX discovery, prototyping, and cross-functional product partnership.' },
+      { title: 'UI/UX & Design Systems Designer', salaryBand: '$125k - $165k', why: 'Aligns with your reusable components, accessibility standards, and engineering handoffs.' },
+      { title: 'UX Researcher / Service Designer', salaryBand: '$120k - $158k', why: 'Strong fit for translating user research and testing insights into clear product decisions.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Design Operations (DesignOps) Lead', salaryBand: '$135k - $175k', why: 'Combines your design craft with scalable systems, research cadence, and cross-functional planning.' },
+      { title: 'Product Manager (Design-Led)', salaryBand: '$140k - $180k', why: 'User-obsessed designers who already scope workflows and prioritize features transition naturally into PM.' },
+      { title: 'Accessibility & Inclusive Design Specialist', salaryBand: '$125k - $162k', why: 'High-demand niche valuing structured UI audits, design systems, and compliance standards.' },
+      { title: 'Brand & Experience Strategist', salaryBand: '$120k - $158k', why: 'Applies visual and research rigor to customer journeys and high-level experience strategy.' },
+    ]);
+  } else if (domain.primary === 'finance') {
+    pushUnique(bestFitTitles, [
+      { title: 'Senior Financial Analyst / FP&A Manager', salaryBand: '$115k - $155k', why: 'Directly connects your financial modeling, forecasting, variance analysis, and leadership reporting.' },
+      { title: 'Senior Accountant / Finance Operations Manager', salaryBand: '$105k - $145k', why: 'Matches your GAAP accuracy, reconciliations, budgeting, and audit readiness.' },
+      { title: 'Strategic Finance / Business Partner', salaryBand: '$125k - $165k', why: 'Combines analytical rigor with advising department leads on spend and growth trade-offs.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Revenue Operations / Deal Desk Manager', salaryBand: '$120k - $160k', why: 'Companies value finance-trained thinkers who bring pricing discipline and clean forecasting to deals.' },
+      { title: 'Procurement & Vendor Finance Lead', salaryBand: '$115k - $150k', why: 'Applies budgeting, contract analysis, and cost modeling to high-impact vendor spend management.' },
+      { title: 'Risk, Compliance & Internal Controls Lead', salaryBand: '$115k - $155k', why: 'Directly leverages audit readiness, documentation rigor, and regulatory reporting.' },
+      { title: 'Financial Systems / ERP Implementation Analyst', salaryBand: '$120k - $158k', why: 'Bridges accounting workflows with NetSuite, SAP, Workday, or reporting automation.' },
+    ]);
+  } else if (domain.primary === 'healthcare') {
+    pushUnique(bestFitTitles, [
+      { title: 'Clinical Operations Coordinator / Manager', salaryBand: '$85k - $125k', why: 'Direct match to your clinical workflows, care coordination, and compliance discipline.' },
+      { title: 'Healthcare Program / Quality Coordinator', salaryBand: '$82k - $118k', why: 'Matches your HIPAA documentation standards, patient safety focus, and team alignment.' },
+      { title: 'Care Management / Patient Services Lead', salaryBand: '$80k - $115k', why: 'Aligns with your cross-disciplinary communication and structured follow-through.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Health Informatics / EHR Implementation Specialist', salaryBand: '$95k - $135k', why: 'Hospitals and health-tech vendors actively hire clinical-fluent staff to train teams and configure Epic/EHR workflows.' },
+      { title: 'Clinical Research Coordinator / Regulatory Specialist', salaryBand: '$88k - $125k', why: 'Your documentation precision, protocol compliance, and patient coordination map directly to clinical trials.' },
+      { title: 'Healthcare Compliance & Quality Assurance Analyst', salaryBand: '$90k - $128k', why: 'Payers and hospital networks need detail-oriented healthcare pros for accreditation and audit readiness.' },
+      { title: 'Digital Health Customer Success / Clinical Enablement', salaryBand: '$95k - $135k', why: 'Remote health-tech companies pay well for domain insiders who speak clinicians’ language.' },
+    ]);
+  } else if (domain.primary === 'legal') {
+    pushUnique(bestFitTitles, [
+      { title: 'Contracts Manager / Contracts Specialist', salaryBand: '$98k - $140k', why: 'Direct match to your contract review, compliance tracking, and stakeholder coordination.' },
+      { title: 'Regulatory Compliance / Risk Analyst', salaryBand: '$95k - $135k', why: 'Aligns with your policy interpretation, audit documentation, and governance rigor.' },
+      { title: 'Legal Operations Specialist / Senior Paralegal', salaryBand: '$88k - $125k', why: 'Matches your structured legal research, drafting, and matter/document management.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Commercial Deal Desk & Procurement Negotiator', salaryBand: '$110k - $150k', why: 'Enterprise teams need contract-fluent pros who can accelerate vendor and customer redlines safely.' },
+      { title: 'Privacy & Governance Program Manager', salaryBand: '$115k - $155k', why: 'Your policy analysis and regulatory rigor transfer directly into high-growth privacy/AI governance teams.' },
+      { title: 'Public Policy & Government Affairs Analyst', salaryBand: '$95k - $135k', why: 'Combines regulatory fluency with clear brief writing and cross-agency coordination.' },
+      { title: 'Vendor Risk & Subcontracts Administrator', salaryBand: '$100k - $138k', why: 'Direct fit for managing compliance clauses, renewals, and supplier obligations.' },
+    ]);
+  } else if (domain.primary === 'hr') {
+    pushUnique(bestFitTitles, [
+      { title: 'People Operations / HR Manager', salaryBand: '$95k - $135k', why: 'Direct fit for your HR systems, employee lifecycle support, and manager partnership.' },
+      { title: 'Senior Talent Acquisition Partner / Recruiter', salaryBand: '$95k - $135k', why: 'Matches your full-cycle hiring coordination, structured interviews, and stakeholder alignment.' },
+      { title: 'HR Business Partner (HRBP) / Generalist', salaryBand: '$95k - $138k', why: 'Connects policy guidance, employee relations, and organizational planning.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'People Analytics & HRIS Systems Specialist', salaryBand: '$105k - $145k', why: 'Organizations pay a premium for HR professionals who keep Workday/HRIS data and reporting clean.' },
+      { title: 'Learning & Development / Enablement Program Manager', salaryBand: '$100k - $138k', why: 'Turns your onboarding, coaching, and facilitation experience into company-wide growth programs.' },
+      { title: 'Employer Brand & Recruiting Operations Lead', salaryBand: '$105k - $142k', why: 'Improves hiring velocity, ATS workflows, and candidate experience across every department.' },
+      { title: 'Change Management & Internal Communications Lead', salaryBand: '$105k - $140k', why: 'Uses your people-first communication skills to guide teams smoothly through organizational shifts.' },
+    ]);
+  } else if (domain.primary === 'sales') {
+    pushUnique(bestFitTitles, [
+      { title: 'Account Executive / Enterprise Sales Manager', salaryBand: '$115k - $175k OTE', why: 'Direct match to your pipeline development, consultative discovery, and deal execution.' },
+      { title: 'Business Development Manager', salaryBand: '$105k - $155k', why: 'Matches your territory planning, outbound outreach, and strategic opportunity growth.' },
+      { title: 'Strategic Account Manager', salaryBand: '$105k - $150k', why: 'Aligns with your executive relationship management, renewals, and account expansion.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Strategic Partnerships & Alliances Manager', salaryBand: '$120k - $165k', why: 'Applies your relationship building and negotiation to channel and co-selling agreements.' },
+      { title: 'Sales Enablement Manager', salaryBand: '$115k - $155k', why: 'Turns your real buyer knowledge into playbooks, onboarding, and messaging that lift team win rates.' },
+      { title: 'Customer Success Manager (Enterprise)', salaryBand: '$105k - $145k', why: 'Lower-stress quota profile rewarding consultative account leadership and renewal ownership.' },
+      { title: 'Capture / Commercial Bid Lead', salaryBand: '$115k - $158k', why: 'Combines buyer discovery with coordinating tailored enterprise proposals.' },
+    ]);
+  } else if (domain.primary === 'comms') {
+    pushUnique(bestFitTitles, [
+      { title: 'Corporate Communications Manager', salaryBand: '$95k - $135k', why: 'Direct match to your executive messaging, multi-channel writing, and stakeholder coordination.' },
+      { title: 'Senior Technical Writer / Editorial Lead', salaryBand: '$95k - $132k', why: 'Aligns with your clear editing, SME interviewing, and structured publication management.' },
+      { title: 'Public Relations / Media Relations Specialist', salaryBand: '$85k - $125k', why: 'Matches your brand narrative discipline, press/editorial craft, and deadline reliability.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Internal Communications & Change Comms Lead', salaryBand: '$105k - $142k', why: 'Large organizations pay well for clear writers who align employees during transitions and launches.' },
+      { title: 'Proposal & Bid Writer / Content Strategist', salaryBand: '$95k - $132k', why: 'Your editing rigor, SME interviews, and deadline focus translate directly to high-value proposals.' },
+      { title: 'Knowledge Management & Documentation Lead', salaryBand: '$100k - $135k', why: 'Companies need strong editors to organize playbooks, help centers, and internal wikis.' },
+      { title: 'Executive Communications Speechwriter / Advisor', salaryBand: '$115k - $155k', why: 'Turns sharp storytelling and calm stakeholder partnering into direct leadership visibility.' },
+    ]);
+  } else if (domain.primary === 'supplyChain') {
+    pushUnique(bestFitTitles, [
+      { title: 'Supply Chain Operations Manager', salaryBand: '$100k - $140k', why: 'Direct match to your inventory, vendor coordination, and fulfillment planning.' },
+      { title: 'Procurement & Sourcing Specialist', salaryBand: '$90k - $128k', why: 'Aligns with your supplier management, purchasing accuracy, and cost control.' },
+      { title: 'Demand / Logistics Planner', salaryBand: '$88k - $125k', why: 'Matches your forecasting discipline, ERP tracking, and schedule reliability.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Vendor Management & Strategic Sourcing Lead', salaryBand: '$110k - $148k', why: 'Applies supplier negotiation and SLA oversight across IT, services, and enterprise spend.' },
+      { title: 'Operations & Process Improvement Lead', salaryBand: '$105k - $142k', why: 'Rewards root-cause problem solving, cycle-time reduction, and cross-site standardization.' },
+      { title: 'ERP / Supply Chain Systems Analyst', salaryBand: '$105k - $145k', why: 'Bridges real warehouse/procurement workflows with SAP, Oracle, or NetSuite configuration.' },
+      { title: 'Fulfillment & Business Continuity Coordinator', salaryBand: '$95k - $132k', why: 'Uses risk planning and vendor coordination to keep critical operations resilient.' },
+    ]);
+  } else if (domain.primary === 'education') {
+    pushUnique(bestFitTitles, [
+      { title: 'Program Coordinator / Program Manager', salaryBand: '$75k - $110k', why: 'Direct fit for your structured program delivery, scheduling, and stakeholder outreach.' },
+      { title: 'Research & Evaluation Specialist', salaryBand: '$78k - $115k', why: 'Matches your qualitative/quantitative analysis, reporting, and evidence-based synthesis.' },
+      { title: 'Curriculum & Training Specialist', salaryBand: '$78k - $112k', why: 'Aligns with your instructional communication, facilitation, and learner support.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Corporate Learning & Development (L&D) / Enablement Specialist', salaryBand: '$90k - $128k', why: 'Companies actively hire educators to design onboarding, training workshops, and playbooks.' },
+      { title: 'Grants & Institutional Proposals Coordinator', salaryBand: '$85k - $120k', why: 'Combines research, structured writing, and compliance reporting for foundations and nonprofits.' },
+      { title: 'UX Research / Insights Associate', salaryBand: '$92k - $130k', why: 'Qualitative interviewing, sociology/research methods, and synthesizing human insights transfer directly.' },
+      { title: 'Community Operations & Partnerships Manager', salaryBand: '$85k - $122k', why: 'Turns outreach, event coordination, and empathetic facilitation into mission-driven operations.' },
+    ]);
+  } else if (domain.primary === 'client') {
+    pushUnique(bestFitTitles, [
+      { title: 'Enterprise Customer Success Manager', salaryBand: '$110k - $150k', why: 'Direct match to your client advising, onboarding, adoption, and renewal alignment.' },
+      { title: 'Client Implementation / Onboarding Lead', salaryBand: '$110k - $148k', why: 'Aligns with your structured project rollout, CRM configuration, and customer training.' },
+      { title: 'Solutions Consultant / Client Services Manager', salaryBand: '$115k - $155k', why: 'Matches your ability to translate customer needs into practical configured solutions.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Customer Operations & Enablement Lead', salaryBand: '$118k - $155k', why: 'Builds the playbooks, health dashboards, and onboarding systems that scale customer teams.' },
+      { title: 'Solutions Architect / Technical Account Manager', salaryBand: '$125k - $165k', why: 'Higher-comp path for client leaders who enjoy pairing business advice with systems depth.' },
+      { title: 'Change Management & Adoption Consultant', salaryBand: '$115k - $155k', why: 'Your training, office hours, and stakeholder alignment directly match enterprise adoption roles.' },
+      { title: 'Partner Success & Alliances Manager', salaryBand: '$115k - $152k', why: 'Applies account nurturing and joint execution to strategic partner ecosystems.' },
+    ]);
+  } else {
+    // Truly dynamic general fallback grounded in the candidate's actual roles & skills (never hardcoded SaaS/RevOps!)
+    const skillStr = meta.topSkills.slice(0, 3).join(', ') || 'cross-functional coordination';
+    const baseRole = recentRoles[0] || 'Operations Specialist';
+    pushUnique(bestFitTitles, [
+      { title: `Senior ${baseRole.replace(/^Senior\s+/i, '')}`, salaryBand: 'Next-Level Growth Band', why: `Natural step up building directly on your ${meta.yearsLabel} in ${baseRole} and ${skillStr}.` },
+      { title: 'Operations & Program Coordinator', salaryBand: 'Market Competitive', why: `Aligns with your structured execution, documentation, and hands-on skills in ${skillStr}.` },
+      { title: 'Project Delivery & Stakeholder Specialist', salaryBand: 'Market Competitive', why: 'Matches your proven ability to keep multi-team deliverables organized and on schedule.' },
+      { title: 'Business Process & Documentation Lead', salaryBand: 'Market Competitive', why: 'Strong fit for turning complex requirements into clean, dependable workflows.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Operations & Enablement Manager', salaryBand: 'Step-Up Band', why: `Your track record combining ${skillStr} with reliable coordination prepares you to lead operational playbooks.` },
+      { title: 'Project Management Office (PMO) Specialist', salaryBand: 'Step-Up Band', why: 'Organizations value detail-oriented coordinators who keep schedules, deliverables, and reviews moving cleanly.' },
+      { title: 'Knowledge & Workflow Systems Lead', salaryBand: 'Step-Up Band', why: 'Applies your documentation and file/process organization directly to higher-impact systems roles.' },
+      { title: 'Client & Partner Operations Coordinator', salaryBand: 'Step-Up Band', why: 'Uses your clear communication and deadline follow-through in external-facing delivery teams.' },
+    ]);
   }
 
   return {
+    domain,
     superpowers: superpowers.slice(0, 4),
     bestFitTitles: bestFitTitles.slice(0, 4),
     hiddenHighMatchRoles: hiddenHighMatchRoles.slice(0, 4),
   };
 }
 
-// Dynamic Boolean Search Launchers tailored to ANY uploaded resume's titles, skills & location
+// Dynamic Boolean Search Launchers tailored to ANY uploaded resume's actual field, titles, skills & location
 export function buildDynamicLaunchers(resume) {
   const meta = getProfileMeta(resume);
   const strengths = buildDynamicStrengths(resume);
+  const domain = strengths.domain;
   const titles = strengths.bestFitTitles
     .slice(0, 3)
-    .map((t) => t.title.split('/')[0].trim())
+    .map((t) => t.title.split('/')[0].replace(/^(Federal|GovCon)\s+/i, '').trim())
     .filter(Boolean);
-  const skills = meta.topSkills.slice(0, 3);
+  const skills = meta.topSkills.slice(0, 2);
   const titleBool = `(${titles.map((t) => `"${t}"`).join(' OR ')})`;
   const skillBool = skills.length ? ` AND (${skills.map((s) => `"${s}"`).join(' OR ')})` : '';
   const loc = meta.location || 'United States';
+  const cityToken = loc.split(',')[0].trim() || 'Remote';
 
-  return [
+  const launchers = [
     {
       platform: 'LinkedIn Jobs',
       description: `${loc} & Remote roles matching ${titles.slice(0, 2).join(' & ')}`,
-      url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(titleBool + skillBool)}&location=${encodeURIComponent(loc)}`,
+      url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(titleBool + (domain.primary === 'proposal' ? '' : skillBool))}&location=${encodeURIComponent(loc)}`,
     },
     {
       platform: 'Indeed',
-      description: `Direct openings near ${loc} aligned with ${skills.slice(0, 3).join(', ') || 'your top skills'}`,
-      url: `https://www.indeed.com/jobs?q=${encodeURIComponent(titleBool + ' ' + skills.join(' '))}&l=${encodeURIComponent(loc)}`,
-    },
-    {
-      platform: 'Greenhouse Boards',
-      description: 'Direct company ATS postings via Google boolean search',
-      url: `https://www.google.com/search?q=${encodeURIComponent(`site:boards.greenhouse.io ${titleBool} ${skills.slice(0, 2).map((s) => `"${s}"`).join(' ')} ("Remote" OR "${loc.split(',')[0]}")`)}`,
-    },
-    {
-      platform: 'Lever Boards',
-      description: 'Direct Lever ATS postings tailored to your extracted skills',
-      url: `https://www.google.com/search?q=${encodeURIComponent(`site:jobs.lever.co ${titleBool} ${skills.slice(0, 2).map((s) => `"${s}"`).join(' ')}`)}`,
+      description: `Direct openings near ${loc} aligned with ${titles[0] || meta.primaryRole}`,
+      url: `https://www.indeed.com/jobs?q=${encodeURIComponent(titleBool + (skills[0] ? ` "${skills[0]}"` : ''))}&l=${encodeURIComponent(loc)}`,
     },
   ];
+
+  if (domain.hasClearance || domain.isGovCon || domain.primary === 'proposal') {
+    if (domain.hasClearance) {
+      launchers.push({
+        platform: 'ClearanceJobs',
+        description: `Cleared ${titles[0] || meta.primaryRole} openings near ${loc} matching your security clearance`,
+        url: `https://www.clearancejobs.com/jobs?keywords=${encodeURIComponent(titles[0] || meta.primaryRole)}&location=${encodeURIComponent(loc)}`,
+      });
+    } else {
+      launchers.push({
+        platform: 'USAJOBS / Public Sector',
+        description: `Federal & public-sector openings matching ${titles[0] || meta.primaryRole}`,
+        url: `https://www.usajobs.gov/Search/Results?k=${encodeURIComponent(titles[0] || meta.primaryRole)}&l=${encodeURIComponent(loc)}`,
+      });
+    }
+    launchers.push({
+      platform: 'Direct GovCon & Enterprise ATS',
+      description: `Direct company ATS boards (Workday / iCIMS / Greenhouse) for ${titles[0] || meta.primaryRole}`,
+      url: `https://www.google.com/search?q=${encodeURIComponent(`(site:myworkdayjobs.com OR site:icims.com OR site:boards.greenhouse.io) ${titleBool} ("${cityToken}" OR "Remote")`)}`,
+    });
+  } else {
+    launchers.push(
+      {
+        platform: 'Greenhouse Boards',
+        description: 'Direct company ATS postings via Google boolean search',
+        url: `https://www.google.com/search?q=${encodeURIComponent(`site:boards.greenhouse.io ${titleBool} ${skills.map((s) => `"${s}"`).join(' ')} ("Remote" OR "${cityToken}")`)}`,
+      },
+      {
+        platform: 'Lever Boards',
+        description: 'Direct Lever ATS postings tailored to your extracted skills',
+        url: `https://www.google.com/search?q=${encodeURIComponent(`site:jobs.lever.co ${titleBool} ${skills.map((s) => `"${s}"`).join(' ')}`)}`,
+      }
+    );
+  }
+
+  return launchers;
 }
 
-// Generate personalized benchmark starter jobs when a user uploads their own resume
+// Generate field-authentic benchmark starter jobs tailored to ANY uploaded resume's actual profession!
 export function buildDynamicStarterJobs(resume) {
   const meta = getProfileMeta(resume);
   const strengths = buildDynamicStrengths(resume);
+  const domain = strengths.domain;
   const primaryTitle = strengths.bestFitTitles[0]?.title || meta.primaryRole;
+  const secondTitle = strengths.bestFitTitles[1]?.title || strengths.bestFitTitles[0]?.title || meta.primaryRole;
   const hiddenTitle = strengths.hiddenHighMatchRoles[0]?.title || 'Operations & Strategy Lead';
   const s1 = meta.topSkills.slice(0, 5);
-  const s2 = meta.topSkills.slice(1, 6);
+  const s2 = meta.topSkills.slice(0, 4);
   const loc = meta.location ? `${meta.location} (Hybrid / Remote)` : 'Remote (US)';
+  const launchers = buildDynamicLaunchers(resume);
 
+  const lowMatchJob =
+    domain.primary === 'engineering'
+      ? {
+          id: `bench-low-${Date.now()}`,
+          source: 'Low-Match Filter Example',
+          company: 'Metro Regional Medical Center',
+          title: 'Director of Pediatric Intensive Care Nursing (RN)',
+          location: 'On-site',
+          salary: '$145,000 - $175,000',
+          applyUrl: 'https://www.linkedin.com/jobs/',
+          description:
+            'Seeking a licensed Registered Nurse (RN, BSN/MSN) with 8+ years of pediatric ICU clinical care, Epic EHR clinical charting, HIPAA hospital compliance, and bedside triage leadership.',
+        }
+      : {
+          id: `bench-low-${Date.now()}`,
+          source: 'Low-Match Filter Example',
+          company: 'Apex Robotics Lab',
+          title: 'Staff Embedded C++ Firmware Architect',
+          location: 'On-site',
+          salary: '$195,000 - $230,000',
+          applyUrl: 'https://www.linkedin.com/jobs/',
+          description:
+            'Seeking a hands-on Staff Embedded Systems Engineer designing real-time RTOS firmware in C++, Rust, Kubernetes edge clusters, and custom PCB bring-up.',
+        };
+
+  if (domain.primary === 'proposal') {
+    const clearedLine = domain.hasClearance
+      ? '\n- Active Secret or Top Secret security clearance strongly preferred.'
+      : '';
+    return [
+      {
+        id: `bench-1-${Date.now()}`,
+        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
+        company: domain.isGovCon ? 'Meridian Federal Systems (Sample Benchmark)' : 'Summit Advisory Group (Sample Benchmark)',
+        title: secondTitle,
+        location: loc,
+        salary: strengths.bestFitTitles[1]?.salaryBand || '$95,000 - $130,000',
+        applyUrl: launchers[0].url,
+        hiringContact: 'Proposal Operations Hiring Lead',
+        description: `We are seeking an experienced ${secondTitle} to coordinate compliant, high-scoring ${domain.isGovCon ? 'federal and state government' : 'enterprise'} RFP, RFI, and RFQ submissions.\n\nKey Responsibilities:\n- Analyze RFP solicitation documents, build compliance matrices, and maintain proposal schedules from kickoff through final submission.\n- Coordinate Pink, Red, and Gold color reviews, consolidate reviewer comments, and partner with technical SMEs, capture leads, and volume leads.\n- Manage proposal SharePoint workspaces, file management, boilerplate libraries, resume tailoring, and final desktop publishing / proposal production in Microsoft Office.${s1.length ? `\n- Apply hands-on expertise across ${s1.join(', ')}.` : ''}\n\nQualifications:\n- ${Math.max(3, meta.yearsCount - 1)}+ years of hands-on proposal coordination or bid management experience.\n- APMP Foundation certification or structured proposal lifecycle training preferred.${clearedLine}`,
+      },
+      {
+        id: `bench-2-${Date.now()}`,
+        source: 'Hidden High-Match Benchmark',
+        company: domain.isGovCon ? 'Vanguard Defense & Mission Solutions (Sample Benchmark)' : 'Harbor Consulting Partners (Sample Benchmark)',
+        title: hiddenTitle,
+        location: loc,
+        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$105,000 - $140,000',
+        applyUrl: launchers[2]?.url || launchers[0].url,
+        hiringContact: 'Director of Capture & Proposals',
+        description: `Seeking a ${hiddenTitle} to bridge pre-RFP capture planning, proposal operations, and partner readiness.\n\nWhat You Will Do:\n- Support capture managers with opportunity tracking, solicitation analysis, past performance write-ups, and teaming partner coordination.\n- Maintain SharePoint proposal repositories, compliance checklists, color review schedules, and reusable boilerplate content.\n- Edit technical and management volumes for compliance, formatting consistency, and clear win themes using ${s2.join(', ') || 'Microsoft Office and SharePoint'}.${clearedLine}`,
+      },
+      lowMatchJob,
+    ];
+  }
+
+  if (domain.primary === 'healthcare') {
+    return [
+      {
+        id: `bench-1-${Date.now()}`,
+        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
+        company: 'Beacon Health Network (Sample Benchmark)',
+        title: primaryTitle,
+        location: loc,
+        salary: strengths.bestFitTitles[0]?.salaryBand || '$85,000 - $120,000',
+        applyUrl: launchers[0].url,
+        description: `Hiring a ${primaryTitle} to support patient-centered clinical operations, care coordination, and HIPAA-compliant documentation.\n\nKey Responsibilities:\n- Coordinate multidisciplinary clinical workflows, patient follow-ups, and quality assurance standards.\n- Maintain accurate electronic health records and compliance metrics using ${s1.join(', ') || 'EHR and clinical tools'}.\n- Partner with clinicians and operations leaders to improve access and patient outcomes.`,
+      },
+      {
+        id: `bench-2-${Date.now()}`,
+        source: 'Hidden High-Match Benchmark',
+        company: 'CareBridge Digital Health (Sample Benchmark)',
+        title: hiddenTitle,
+        location: 'Remote (US)',
+        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$95,000 - $132,000',
+        applyUrl: launchers[1].url,
+        description: `Seeking a ${hiddenTitle} to translate real clinical workflows into smooth EHR adoption, provider training, and healthcare compliance excellence.\n\nQualifications:\n- ${Math.max(2, meta.yearsCount - 1)}+ years in healthcare or clinical operations with ${s2.join(', ') || 'HIPAA and care coordination'}.`,
+      },
+      lowMatchJob,
+    ];
+  }
+
+  if (domain.primary === 'legal') {
+    return [
+      {
+        id: `bench-1-${Date.now()}`,
+        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
+        company: 'Northstar Enterprise Group (Sample Benchmark)',
+        title: secondTitle,
+        location: loc,
+        salary: strengths.bestFitTitles[1]?.salaryBand || '$98,000 - $138,000',
+        applyUrl: launchers[0].url,
+        description: `Seeking a ${secondTitle} to review commercial and vendor agreements, track regulatory compliance, and advise internal stakeholders.\n\nKey Responsibilities:\n- Draft, redline, and administer contracts, NDAs, and compliance documentation.\n- Maintain contract repositories, renewal calendars, and audit-ready governance controls using ${s1.join(', ') || 'contract lifecycle tools'}.`,
+      },
+      {
+        id: `bench-2-${Date.now()}`,
+        source: 'Hidden High-Match Benchmark',
+        company: 'Civic Governance Partners (Sample Benchmark)',
+        title: hiddenTitle,
+        location: loc,
+        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$108,000 - $148,000',
+        applyUrl: launchers[1].url,
+        description: `Seeking a ${hiddenTitle} to lead vendor compliance reviews, policy interpretation, and cross-functional risk governance.\n\nRequirements:\n- Proven background in ${s2.join(', ') || 'contract review and regulatory compliance'}.`,
+      },
+      lowMatchJob,
+    ];
+  }
+
+  // Dynamic field-neutral benchmark jobs for all other professions (never hardcodes SaaS/KPIs unless relevant)
+  const domainLabel = domain.label;
   return [
     {
       id: `bench-1-${Date.now()}`,
-      source: 'Profile Match Benchmark (Paste Real Jobs Anytime)',
-      company: 'Target Enterprise Co.',
+      source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
+      company: `Target ${domainLabel.split(',')[0]} Organization (Sample Benchmark)`,
       title: primaryTitle,
       location: loc,
       salary: strengths.bestFitTitles[0]?.salaryBand || 'Competitive Senior Band',
-      applyUrl: buildDynamicLaunchers(resume)[0].url,
-      description: `We are hiring a ${primaryTitle} to lead high-impact initiatives across cross-functional teams.\n\nKey Responsibilities:\n- Own end-to-end planning, execution, stakeholder alignment, and process improvement.\n- Deliver measurable outcomes using ${s1.join(', ') || 'modern operational tools'}.\n- Partner with leadership on reporting, enablement, and scalable workflows.\n\nQualifications:\n- ${Math.max(3, meta.yearsCount - 1)}+ years of relevant experience.\n- Hands-on fluency with ${s1.join(', ') || 'core domain tools'}${meta.certs.length ? ` (${meta.certs[0]} preferred)` : ''}.`,
+      applyUrl: launchers[0].url,
+      description: `We are hiring a ${primaryTitle} to own key initiatives across ${domainLabel}.\n\nKey Responsibilities:\n- Own end-to-end planning, execution, stakeholder alignment, and quality standards.\n- Deliver measurable outcomes using ${s1.join(', ') || 'core domain tools and workflows'}.\n- Partner with leadership and cross-functional teammates on documentation, reporting, and continuous improvement.\n\nQualifications:\n- ${Math.max(2, meta.yearsCount - 1)}+ years of relevant experience.\n- Hands-on fluency with ${s1.join(', ') || 'core tools'}${meta.certs.length ? ` (${meta.certs[0]} preferred)` : ''}.`,
     },
     {
       id: `bench-2-${Date.now()}`,
       source: 'Hidden High-Match Benchmark',
-      company: 'Growth SaaS Partner',
+      company: `Growth ${domainLabel.split(',')[0]} Partner (Sample Benchmark)`,
       title: hiddenTitle,
-      location: 'Remote (US)',
+      location: loc,
       salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || 'Competitive Senior Band',
-      applyUrl: buildDynamicLaunchers(resume)[2].url,
-      description: `Seeking a ${hiddenTitle} to connect strategy, cross-functional operations, and measurable adoption.\n\nWhat You Will Do:\n- Translate leadership priorities into clear execution playbooks and KPI dashboards.\n- Collaborate across Product, Engineering, Operations, and Client teams using ${s2.join(', ') || 'analytics and workflow tools'}.\n- Drive continuous improvement, change management, and documentation.`,
+      applyUrl: launchers[2]?.url || launchers[0].url,
+      description: `Seeking a ${hiddenTitle} to connect strategy, daily operations, and measurable quality across teams.\n\nWhat You Will Do:\n- Translate leadership priorities into clear execution plans, workflows, and stakeholder handoffs.\n- Apply hands-on experience with ${s2.join(', ') || 'core tools and structured processes'}.\n- Maintain clean documentation, review standards, and dependable delivery schedules.`,
     },
-    {
-      id: `bench-low-${Date.now()}`,
-      source: 'Low-Match Filter Example',
-      company: 'Apex Robotics Lab',
-      title: 'Staff Embedded C++ Firmware Architect',
-      location: 'On-site',
-      salary: '$195,000 - $230,000',
-      applyUrl: 'https://www.linkedin.com/jobs/',
-      description: 'Seeking a hands-on Staff Embedded Systems Engineer designing real-time RTOS firmware in C++, Rust, Kubernetes edge clusters, and custom PCB bring-up.',
-    },
+    lowMatchJob,
   ];
 }
 
+// Generic job-level modifiers excluded from single-word title matching so "Warehouse Coordinator" doesn't match "Proposal Coordinator"
+const GENERIC_TITLE_WORDS = new Set([
+  'senior', 'junior', 'lead', 'staff', 'principal', 'manager', 'associate', 'specialist',
+  'coordinator', 'administrator', 'assistant', 'director', 'head', 'chief', 'intern',
+  'analyst', 'consultant', 'engineer', 'officer', 'representative', 'executive', 'team',
+  'global', 'regional', 'corporate', 'enterprise', 'operations', 'services', 'solutions',
+  'business', 'strategic', 'technical', 'client', 'project', 'program', 'level',
+]);
+
 export function scoreJobAgainstResume(job, resume) {
   const meta = getProfileMeta(resume);
+  const domain = detectPrimaryDomain(resume);
   const resumeSkills = extractResumeSkillSet(resume);
   const jdText = `${job.title || ''} ${job.company || ''} ${job.description || ''}`;
   const jdLower = jdText.toLowerCase();
@@ -462,7 +1184,7 @@ export function scoreJobAgainstResume(job, resume) {
   for (const sk of SKILL_VOCAB) {
     if (hasSkillInText(jdLower, sk)) jdSkills.push(sk);
   }
-  // Also match candidate's own unique custom skills if they appear in the JD
+  // Also match candidate's own unique custom skills & certs if they appear in the JD
   for (const sk of resumeSkills) {
     if (!jdSkills.some((x) => x.toLowerCase() === sk.toLowerCase()) && hasSkillInText(jdLower, sk)) {
       jdSkills.push(sk);
@@ -476,56 +1198,72 @@ export function scoreJobAgainstResume(job, resume) {
     (s) => ![...resumeSkills].some((rs) => rs.toLowerCase() === s.toLowerCase())
   );
 
-  // Score components: Hard Skills (55 pts) + Role/Title Alignment (25 pts) + Industry/Location Alignment (20 pts)
-  const skillRatio = jdSkills.length ? matchedSkills.length / jdSkills.length : 0.6;
+  // Score components: Hard Skills (55 pts) + Role/Domain Alignment (25 pts) + Industry/Location Alignment (20 pts)
+  const skillRatio = jdSkills.length ? matchedSkills.length / jdSkills.length : 0.45;
   const skillPoints = Math.round(Math.min(55, skillRatio * 58));
 
   const titleLower = (job.title || '').toLowerCase();
+  const domainCfg = DOMAIN_SIGNALS[domain.primary];
+  const domainTitleHit = domainCfg ? domainCfg.titleRx.test(titleLower) : false;
+  const domainBodyHits = domainCfg ? (jdLower.match(domainCfg.bodyRx) || []).length : 0;
+
+  // Domain-specific (non-generic) tokens from candidate's actual roles & best-fit titles
   const candidateTitleTokens = [
     meta.primaryRole,
+    resume?.contact?.headline || '',
     ...(resume?.experience || []).map((r) => r.role),
     ...(buildDynamicStrengths(resume).bestFitTitles || []).map((t) => t.title),
   ]
     .join(' ')
     .toLowerCase()
     .split(/[^a-z]+/)
-    .filter((w) => w.length >= 4 && !['senior', 'lead', 'staff', 'principal', 'manager', 'associate', 'specialist', 'director'].includes(w));
+    .filter((w) => w.length >= 3 && !GENERIC_TITLE_WORDS.has(w));
   const uniqueTitleTokens = [...new Set(candidateTitleTokens)];
-  const titleHits = uniqueTitleTokens.filter((tok) => titleLower.includes(tok)).length;
+  const titleHits = uniqueTitleTokens.filter((tok) => new RegExp(`\\b${escapeRx(tok)}`, 'i').test(titleLower)).length;
 
-  let rolePoints = 11;
-  if (titleHits >= 2) rolePoints = 25;
-  else if (titleHits === 1) rolePoints = 20;
-  else if (/(operations|analyst|manager|consultant|lead|strategy|program|product|engineer|designer|marketing)/i.test(titleLower) && matchedSkills.length >= 3) {
-    rolePoints = 18;
-  }
-  if (/(embedded|firmware|registered nurse|surgeon|truck driver)/i.test(titleLower) && !/(embedded|firmware|nurse|clinical)/i.test(meta.primaryRole.toLowerCase())) {
-    rolePoints = 5;
+  let rolePoints = 8;
+  if (domainTitleHit || titleHits >= 2) rolePoints = 25;
+  else if (titleHits === 1 && (domainBodyHits >= 2 || matchedSkills.length >= 2)) rolePoints = 21;
+  else if (domainBodyHits >= 4 && matchedSkills.length >= 3) rolePoints = 19;
+  else if (titleHits === 1) rolePoints = 15;
+
+  // Penalize clearly mismatched specialized fields (e.g. Embedded Firmware or ICU Nurse for non-matching candidate)
+  const isSpecializedMismatch =
+    (/(embedded|firmware|pcb|rtos)/i.test(titleLower) && domain.primary !== 'engineering') ||
+    (/(registered nurse|pediatric|surgeon|dentist|pharmacist|truck driver|warehouse picker)/i.test(titleLower) &&
+      domain.primary !== 'healthcare');
+  if (isSpecializedMismatch) {
+    rolePoints = 4;
   }
 
-  let industryPoints = 12;
-  if (matchedSkills.length >= 4) industryPoints = 19;
-  else if (matchedSkills.length >= 2) industryPoints = 16;
+  let industryPoints = 8;
+  if (matchedSkills.length >= 4 || domainBodyHits >= 4) industryPoints = 19;
+  else if (matchedSkills.length >= 2 || domainBodyHits >= 2) industryPoints = 15;
+  else if (matchedSkills.length === 1) industryPoints = 11;
+
   const jobLocLower = `${job.location || ''} ${jdLower}`;
   if (jobLocLower.includes('remote') || meta.locTokens.some((tok) => jobLocLower.includes(tok))) {
     industryPoints = Math.min(20, industryPoints + 1);
   }
+  if (isSpecializedMismatch) {
+    industryPoints = Math.min(8, industryPoints);
+  }
 
-  const totalScore = Math.max(20, Math.min(98, skillPoints + rolePoints + industryPoints));
+  const totalScore = Math.max(15, Math.min(98, skillPoints + rolePoints + industryPoints));
 
   const experienceAlignment =
     rolePoints >= 23
-      ? `Strong Role & Scope Fit (${meta.yearsLabel} across ${meta.primaryRole} track)`
+      ? `Strong Role & Field Fit (${meta.yearsLabel} across ${meta.primaryRole} track)`
       : rolePoints >= 17
-        ? 'Solid Transferable Fit (core skills and cross-functional experience transfer well)'
-        : 'Stretch / Different Specialization (review missing technical requirements before applying)';
+        ? 'Solid Transferable Fit (core domain skills and experience transfer well)'
+        : 'Stretch / Different Specialization (review missing field requirements before applying)';
 
   const whyStrong = matchedSkills.length
     ? `Your background directly covers ${matchedSkills.slice(0, 6).join(', ')}${matchedSkills.length > 6 ? `, and ${matchedSkills.length - 6} more skills` : ''} requested in this posting${meta.certShort ? `, reinforced by ${meta.certShort}` : ''}.`
-    : `Your ${meta.yearsLabel} of structured execution, stakeholder collaboration, and measurable delivery align well with this team's scope.`;
+    : `Your ${meta.yearsLabel} of structured execution, stakeholder collaboration, and dependable delivery align well with this team's scope.`;
 
   const honestGaps = missingSkills.length
-    ? `Not explicitly listed on your current resume: ${missingSkills.slice(0, 4).join(', ')}. Address these honestly by emphasizing related tools you picked up quickly (${meta.topSkills.slice(0, 4).join(', ') || 'your core stack'}).`
+    ? `Not explicitly listed on your current resume: ${missingSkills.slice(0, 4).join(', ')}. Address these honestly by emphasizing related skills you already bring (${meta.topSkills.slice(0, 4).join(', ') || 'your core toolkit'}).`
     : 'No major hard-skill gaps detected. Confirm compensation band and hybrid/remote expectations during the recruiter screen.';
 
   return {
@@ -536,32 +1274,38 @@ export function scoreJobAgainstResume(job, resume) {
     matchedSkills,
     missingSkills,
     jdSkills,
+    domainRelevant: domainTitleHit || titleHits >= 1 || domainBodyHits >= 2 || matchedSkills.length >= 2,
     experienceAlignment,
     whyStrong,
     honestGaps,
   };
 }
 
-// Live Public Job Fetcher dynamically parameterized to the uploaded resume's role keywords!
+// Live Public Job Fetcher dynamically parameterized AND strictly filtered to the candidate's ACTUAL field!
 export async function fetchLivePublicJobs(resume) {
   const meta = getProfileMeta(resume);
-  const searchTerm = (meta.primaryRole || 'operations')
-    .replace(/\b(senior|sr\.?|lead|principal|staff|ii|iii|iv|associate)\b/gi, '')
+  const domain = detectPrimaryDomain(resume);
+  const cleanPrimary = (meta.primaryRole || '')
+    .replace(/\b(senior|sr\.?|junior|jr\.?|lead|principal|staff|ii|iii|iv|associate)\b/gi, '')
     .split(/[|,/]/)[0]
     .trim()
-    .slice(0, 40) || 'operations';
+    .slice(0, 40);
 
-  const fetched = [];
+  const searchTerms = [...new Set([cleanPrimary, ...(domain.searchTerms || [])].filter(Boolean))].slice(0, 3);
+  const primarySearch = searchTerms[0] || 'operations';
+  const secondarySearch = searchTerms[1] || primarySearch;
+
+  const fetchedRaw = [];
   const errors = [];
 
   const queries = [
     {
       name: 'Remotive',
       fn: async () => {
-        const res = await fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(searchTerm)}&limit=12`);
+        const res = await fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(primarySearch)}&limit=15`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        return (data.jobs || []).slice(0, 8).map((j) => ({
+        return (data.jobs || []).slice(0, 12).map((j) => ({
           id: `remotive-${j.id}`,
           source: 'Live · Remotive API',
           company: j.company_name || 'Company',
@@ -574,19 +1318,66 @@ export async function fetchLivePublicJobs(resume) {
         }));
       },
     },
+    ...(secondarySearch !== primarySearch
+      ? [
+          {
+            name: 'Remotive (Domain)',
+            fn: async () => {
+              const res = await fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(secondarySearch)}&limit=12`);
+              if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              const data = await res.json();
+              return (data.jobs || []).slice(0, 10).map((j) => ({
+                id: `remotive-${j.id}`,
+                source: 'Live · Remotive API',
+                company: j.company_name || 'Company',
+                title: j.title || 'Role',
+                location: j.candidate_required_location || 'Remote',
+                salary: j.salary || 'Listed on posting',
+                applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
+                hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
+                description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
+              }));
+            },
+          },
+        ]
+      : []),
+    {
+      name: 'The Muse',
+      fn: async () => {
+        const catParam = domain.museCategory ? `&category=${encodeURIComponent(domain.museCategory)}` : '';
+        const res = await fetch(`https://www.themuse.com/api/public/jobs?page=1${catParam}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        return (data.results || []).slice(0, 15).map((j) => ({
+          id: `muse-${j.id}`,
+          source: 'Live · The Muse API',
+          company: j.company?.name || 'Company',
+          title: j.name || 'Role',
+          location: (j.locations || []).map((l) => l.name).join(', ') || 'US / Remote',
+          salary: 'Check posting',
+          applyUrl: sanitizeUrl(j.refs?.landing_page, 'https://www.themuse.com/jobs'),
+          hiringContact: `Recruiting Team at ${j.company?.name || 'Company'}`,
+          description: String(j.contents || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
+        }));
+      },
+    },
     {
       name: 'Arbeitnow',
       fn: async () => {
         const res = await fetch('https://www.arbeitnow.com/api/job-board-api');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        const kw = searchTerm.toLowerCase().split(/\s+/).filter((w) => w.length >= 4);
+        const domainTokens = searchTerms
+          .join(' ')
+          .toLowerCase()
+          .split(/[^a-z]+/)
+          .filter((w) => w.length >= 3 && !GENERIC_TITLE_WORDS.has(w));
         return (data.data || [])
           .filter((j) => {
             const hay = `${j.title} ${j.description}`.toLowerCase();
-            return kw.length ? kw.some((w) => hay.includes(w)) : true;
+            return domainTokens.length ? domainTokens.some((w) => new RegExp(`\\b${escapeRx(w)}`, 'i').test(hay)) : false;
           })
-          .slice(0, 6)
+          .slice(0, 8)
           .map((j, idx) => ({
             id: `arbeitnow-${j.slug || idx}`,
             source: 'Live · Arbeitnow API',
@@ -600,35 +1391,34 @@ export async function fetchLivePublicJobs(resume) {
           }));
       },
     },
-    {
-      name: 'The Muse',
-      fn: async () => {
-        const res = await fetch('https://www.themuse.com/api/public/jobs?page=1');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        return (data.results || []).slice(0, 6).map((j) => ({
-          id: `muse-${j.id}`,
-          source: 'Live · The Muse API',
-          company: j.company?.name || 'Company',
-          title: j.name || 'Role',
-          location: (j.locations || []).map((l) => l.name).join(', ') || 'US / Remote',
-          salary: 'Check posting',
-          applyUrl: sanitizeUrl(j.refs?.landing_page, 'https://www.themuse.com/jobs'),
-          hiringContact: `Recruiting Team at ${j.company?.name || 'Company'}`,
-          description: String(j.contents || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
-        }));
-      },
-    },
   ];
 
   const settled = await Promise.allSettled(queries.map((q) => q.fn()));
+  const seenIds = new Set();
   settled.forEach((res, i) => {
-    if (res.status === 'fulfilled') fetched.push(...res.value);
-    else errors.push(`${queries[i].name}: ${res.reason?.message || 'unavailable'}`);
+    if (res.status === 'fulfilled') {
+      for (const item of res.value) {
+        if (!seenIds.has(item.id)) {
+          seenIds.add(item.id);
+          fetchedRaw.push(item);
+        }
+      }
+    } else {
+      errors.push(`${queries[i].name}: ${res.reason?.message || 'unavailable'}`);
+    }
   });
 
+  // Score every fetched posting and filter OUT unrelated roles so random fields never appear!
+  const scoredAll = fetchedRaw.map((j) => scoreJobAgainstResume(j, resume));
+  const relevantJobs = scoredAll
+    .filter((j) => j.domainRelevant && j.score >= 55)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 12);
+
   return {
-    jobs: fetched.map((j) => scoreJobAgainstResume(j, resume)),
+    jobs: relevantJobs,
+    filteredOutCount: Math.max(0, scoredAll.length - relevantJobs.length),
+    fieldLabel: domain.label,
     errors,
   };
 }
@@ -682,11 +1472,11 @@ export function buildTailoredPacket(job, resume) {
   const topMatched = scored.matchedSkills.slice(0, 6);
   const toolPhrase = topMatched.length
     ? topMatched.join(', ')
-    : meta.topSkills.join(', ') || 'cross-functional workflows and analytics';
+    : meta.topSkills.join(', ') || 'cross-functional coordination and structured delivery';
 
-  const certClause = meta.certShort ? ` Certified in ${meta.certShort}.` : '';
+  const certClause = meta.certShort ? ` Credentials include ${meta.certShort}.` : '';
   const tailoredSummary = scrubAiGiveaways(
-    `${meta.primaryRole} with ${meta.yearsLabel} of experience across organizations including ${meta.primaryEmployer}, delivering measurable outcomes aligned with ${scored.title} priorities.${certClause} Hands-on background in ${toolPhrase}, known for clear cross-functional alignment and practical execution.`,
+    `${meta.primaryRole} with ${meta.yearsLabel} of experience across organizations including ${meta.primaryEmployer}, delivering dependable outcomes aligned with ${scored.title} priorities.${certClause} Hands-on background in ${toolPhrase}, known for clear cross-functional alignment and practical execution.`,
     false
   );
 
@@ -753,7 +1543,7 @@ export function buildTailoredPacket(job, resume) {
     : `delivered high-impact cross-functional initiatives at ${meta.primaryEmployer}`;
 
   const warmDoorNote = scrubAiGiveaways(
-    `Hi there,\n\nI just applied for the ${scored.title} opening at ${scored.company} and wanted to share a quick note. Over the past ${meta.yearsLabel}, most recently as ${meta.primaryRole} at ${meta.primaryEmployer}, I have focused on ${topMatched.slice(0, 3).join(', ') || 'cross-functional execution and measurable impact'} and ${topProof}. I enjoy stepping into complex teams, bringing clarity to priorities, and shipping work people genuinely value. I would welcome a brief 15-minute chat whenever your schedule opens up.\n\nWarm regards,\n${meta.fullName}`,
+    `Hi there,\n\nI just applied for the ${scored.title} opening at ${scored.company} and wanted to share a quick note. Over the past ${meta.yearsLabel}, most recently as ${meta.primaryRole} at ${meta.primaryEmployer}, I have focused on ${topMatched.slice(0, 3).join(', ') || 'cross-functional execution and dependable delivery'} and ${topProof}. I enjoy stepping into busy teams, bringing clarity to deadlines, and delivering high-quality work people can rely on. I would welcome a brief 15-minute chat whenever your schedule opens up.\n\nWarm regards,\n${meta.fullName}`,
     false
   );
 
@@ -766,7 +1556,7 @@ export function buildTailoredPacket(job, resume) {
       id: 'q-why',
       question: `Why do you want to work at ${scored.company}?`,
       answer: scrubAiGiveaways(
-        `After ${meta.yearsLabel} building experience in ${meta.primaryRole} at ${meta.primaryEmployer}, I am looking for a team where I can make an immediate, practical impact. ${scored.company}'s focus on ${scored.title.toLowerCase()} matches the work I do best: partnering closely across teams, bringing clean structure to execution, and delivering measurable results using ${topMatched.slice(0, 4).join(', ') || 'proven tools and workflows'}.`,
+        `After ${meta.yearsLabel} building experience in ${meta.primaryRole} at ${meta.primaryEmployer}, I am looking for a team where I can make an immediate, practical impact. ${scored.company}'s focus on ${scored.title.toLowerCase()} matches the work I do best: partnering closely across teams, bringing clean structure to complex deliverables, and delivering reliable results using ${topMatched.slice(0, 4).join(', ') || 'proven tools and workflows'}.`,
         false
       ),
     },
@@ -774,7 +1564,7 @@ export function buildTailoredPacket(job, resume) {
       id: 'q-exp',
       question: 'Tell us about your most relevant experience for this role.',
       answer: scrubAiGiveaways(
-        `Most recently at ${meta.primaryEmployer} as ${meta.primaryRole}, I ${topProof}.${rankedHighlights[1]?.text ? ' ' + rankedHighlights[1].text : ''} Across my career, I have combined hands-on fluency in ${toolPhrase} with clear cross-functional communication so projects launch smoothly and stick.`,
+        `Most recently at ${meta.primaryEmployer} as ${meta.primaryRole}, I ${topProof}.${rankedHighlights[1]?.text ? ' ' + rankedHighlights[1].text : ''} Across my career, I have combined hands-on fluency in ${toolPhrase} with clear cross-functional communication so deliverables stay compliant, organized, and on schedule.`,
         false
       ),
     },
@@ -841,18 +1631,18 @@ export function buildInterviewCheatSheet(job, packet, resume) {
   const topFacts = [...allFacts].sort((a, b) => b.relevance - a.relevance).slice(0, 5);
 
   const prompts = [
-    `Tell me about a high-impact initiative you led that directly prepares you for ${title}.`,
-    'Walk me through a time you used data, tools, or process improvements to solve a recurring bottleneck.',
-    'How do you align cross-functional partners when priorities or expectations compete?',
-    'Describe a project where you turned an ambiguous need into a clear, shippable plan.',
-    'Tell me about how you drive adoption, quality, or lasting results after launch.',
+    `Tell me about a high-impact deliverable or initiative you owned that directly prepares you for ${title}.`,
+    'Walk me through a time you used organization, tools, or process improvements to solve a recurring bottleneck.',
+    'How do you align cross-functional partners when deadlines or priorities compete?',
+    'Describe a complex requirement you turned into a clear, compliant, on-time deliverable.',
+    'Tell me about how you protect quality, accuracy, and follow-through under tight timelines.',
   ];
 
   const starStories = topFacts.map((f, idx) => ({
     question: prompts[idx] || `Tell me about your work as ${f.role} at ${f.company}.`,
     factIds: [f.factId],
     situation: `While serving as ${f.role} at ${f.company} (${f.dates}), the team needed dependable execution and clear alignment around key deliverables.`,
-    task: `Take ownership of the initiative and deliver measurable progress without losing stakeholder alignment.`,
+    task: `Take ownership of the deliverable and maintain high accuracy without losing stakeholder alignment.`,
     action: f.text,
     result: `Delivered verified impact documented under ${f.factId}, directly demonstrating readiness for ${title} at ${company}.`,
   }));
@@ -861,13 +1651,13 @@ export function buildInterviewCheatSheet(job, packet, resume) {
     company,
     title,
     elevatorPitch: scrubAiGiveaways(
-      `I bring ${meta.yearsLabel} of experience, most recently as ${meta.primaryRole} at ${meta.primaryEmployer}.${meta.certShort ? ` I also hold ${meta.certShort}.` : ''} My strength is combining hands-on execution in ${meta.topSkills.slice(0, 4).join(', ') || 'my core craft'} with calm, clear cross-functional partnership so complex projects stay on track and deliver real results. That is why the ${title} role at ${company} caught my attention.`,
+      `I bring ${meta.yearsLabel} of experience, most recently as ${meta.primaryRole} at ${meta.primaryEmployer}.${meta.certShort ? ` My credentials include ${meta.certShort}.` : ''} My strength is combining hands-on execution in ${meta.topSkills.slice(0, 4).join(', ') || 'my core craft'} with calm, clear cross-functional partnership so complex deliverables stay organized, compliant, and on schedule. That is why the ${title} role at ${company} caught my attention.`,
       false
     ),
     starStories,
     smartQuestionsToAsk: [
-      `What are the top one or two bottlenecks you hope the person in this ${title} role will untangle in the first 90 days?`,
-      `How do stakeholders and partner teams currently collaborate on planning, handoffs, and measuring success at ${company}?`,
+      `What are the top one or two priorities you hope the person in this ${title} role will tackle in the first 90 days?`,
+      `How do stakeholders and partner teams currently collaborate on schedules, reviews, and handoffs at ${company}?`,
       `Looking ahead a year from now, what results would tell you this hire was an unmistakable win for the team?`,
     ],
   };
@@ -897,7 +1687,7 @@ Extra verified context: ${resume.unlistedNotes || 'None'}
 Certifications: ${(resume.certifications || []).join(', ')}
 Technical tools: ${(resume.technicalProficiencies || []).join(', ')}
 2. ZERO AI BUZZWORDS: NEVER use em-dashes (—), NEVER use semicolons in bullets, and NEVER use any of these words: ${BANNED_AI_WORDS.join(', ')}.
-3. STRICT VERB TENSE BY ROLE DATES: Every bullet with requiredTense="past" MUST start with a strong PAST-TENSE verb (Led, Managed, Designed, Developed, Built, Delivered). Only roles with requiredTense="present" may use present tense. Vary opening verbs naturally.
+3. STRICT VERB TENSE BY ROLE DATES: Every bullet with requiredTense="past" MUST start with a strong PAST-TENSE verb (Led, Managed, Designed, Developed, Built, Delivered, Coordinated). Only roles with requiredTense="present" may use present tense. Vary opening verbs naturally.
 4. RESUME VOICE: Never use first-person pronouns ("I", "my", "me") inside tailoredSummary or resume bullets. Keep calm, direct, natural human English.
 
 Job Description:

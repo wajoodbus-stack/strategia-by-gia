@@ -79,6 +79,19 @@ const VERB_PAIRS = [
   ['host', 'hosted'],
   ['teach', 'taught'],
   ['mentor', 'mentored'],
+  ['adjudicate', 'adjudicated'],
+  ['distribute', 'distributed'],
+  ['compile', 'compiled'],
+  ['format', 'formatted'],
+  ['edit', 'edited'],
+  ['submit', 'submitted'],
+  ['correspond', 'corresponded'],
+  ['perform', 'performed'],
+  ['learn', 'learned'],
+  ['research', 'researched'],
+  ['negotiate', 'negotiated'],
+  ['publish', 'published'],
+  ['schedule', 'scheduled'],
 ];
 
 const PRESENT_TO_PAST = new Map();
@@ -211,6 +224,14 @@ export function normalizeBulletEditorial(text, roleDates, isCurrentFlag = null) 
         ? `${capitalize(firstCheck.next)} and ${secondCheck.next}`
         : capitalize(firstCheck.next);
       out = replacement + out.slice(m[0].length);
+      // If a current-role bullet opened in 3rd-person singular ("Coordinates ... and distributes ..."), align parallel verbs cleanly
+      if (wantCurrent && THIRD_PERSON_TO_BASE.has(firstWord.toLowerCase())) {
+        const NOUN_HOMOGRAPHS = new Set(['supports', 'reviews', 'plans', 'tracks', 'leads', 'schedules', 'guides', 'runs', 'designs', 'builds', 'formats', 'edits', 'hosts', 'drives', 'partners', 'acts', 'monitors', 'documents', 'presents', 'audits', 'launches', 'scales', 'converts', 'produces', 'trains']);
+        out = out.replace(/(,\s*|\band\s+)([a-z]+)\b/g, (full, sep, w) => {
+          const base = THIRD_PERSON_TO_BASE.get(w);
+          return base && !NOUN_HOMOGRAPHS.has(w) ? `${sep}${base}` : full;
+        });
+      }
       changes.push(
         wantCurrent
           ? `Converted verb to present tense ("${replacement}") for a current role.`
