@@ -1843,13 +1843,22 @@ export function buildInterviewCheatSheet(job, packet, resume) {
 }
 
 // Zero-Hallucination Metric Verifier: ensures every number/percentage/dollar metric in an AI rewrite
-// already exists in the candidate's verified Master Profile text.
+// already exists in the candidate's verified Master Profile text (also matching spelled-out small numbers).
+const SPELLED_NUMS = {
+  one: '1', two: '2', three: '3', four: '4', five: '5',
+  six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+  eleven: '11', twelve: '12',
+};
+
 export function verifyTruthLockedNumbers(candidateText, verifiedSourceText) {
   const extractNums = (txt) =>
     (String(txt || '').match(/\b\d+(?:[.,]\d+)?%?\b/g) || []).map((n) => n.replace(/,/g, '').toLowerCase());
   const sourceSet = new Set(extractNums(verifiedSourceText));
+  const lowerSrc = String(verifiedSourceText || '').toLowerCase();
+  for (const [word, digit] of Object.entries(SPELLED_NUMS)) {
+    if (new RegExp(`\\b${word}\\b`).test(lowerSrc)) sourceSet.add(digit);
+  }
   const candidateNums = extractNums(candidateText);
-  // Ignore trivial single-digit prose numbers (1, 2) only if they aren't percentages or attached to units; check all metrics cleanly
   const invented = candidateNums.filter((n) => !sourceSet.has(n));
   return {
     passed: invented.length === 0,
@@ -1857,7 +1866,62 @@ export function verifyTruthLockedNumbers(candidateText, verifiedSourceText) {
   };
 }
 
-// Optional Live Gemini AI Refinement (strictly fact-locked + number-verified + tense-validated + header auth)
+// Resilient Gemini JSON Caller with automatic model fallback on 503/429 high-demand spikes
+export async function callGeminiJsonWithFallback(prompt, apiKey, preferredModel = 'gemini-3.5-flash-lite') {
+  const key = String(apiKey || '').trim();
+  if (!key) throw new Error('No Gemini API key configured.');
+
+  const candidates = [
+    ...new Set([
+      preferredModel || 'gemini-3.5-flash-lite',
+      'gemini-3.5-flash',
+      'gemini-3.1-flash-lite',
+      'gemini-flash-lite-latest',
+      'gemini-flash-latest',
+    ]),
+  ];
+
+  let lastErr = new Error('Gemini request failed.');
+  for (const model of candidates) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': key,
+          },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { responseMimeType: 'application/json' },
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data?.error?.message || `Gemini HTTP ${res.status}`;
+        lastErr = new Error(msg);
+        // Retry next fallback model on transient capacity/demand/availability errors
+        if ([429, 500, 502, 503, 504, 404].includes(res.status) || /high demand|overloaded|temporarily|unavailable/i.test(msg)) {
+          continue;
+        }
+        throw lastErr;
+      }
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+      return { parsed: JSON.parse(cleaned || '{}'), modelUsed: model };
+    } catch (err) {
+      lastErr = err;
+      if (/API key|invalid|permission|quota exceeded/i.test(String(err?.message || '')) && !/high demand|overloaded/i.test(String(err?.message || ''))) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr;
+}
+
+// Live Gemini AI Tailoring & Executive Editing (strictly fact-locked + number-verified + tense-validated + header auth)
 export async function refinePacketWithGemini(packet, job, resume, apiKey, model = 'gemini-3.5-flash-lite') {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('No Gemini API key configured.');
@@ -1867,6 +1931,7 @@ export async function refinePacketWithGemini(packet, job, resume, apiKey, model 
     (r.facts || []).map((f) => ({
       id: f.id,
       role: r.role,
+      company: r.company,
       dates: r.dates,
       requiredTense: isCurrentRole(r.dates, r.isCurrent) ? 'present' : 'past',
       text: f.text,
@@ -1881,47 +1946,44 @@ export async function refinePacketWithGemini(packet, job, resume, apiKey, model 
     meta.yearsLabel,
   ].join(' ');
 
-  const prompt = `You are a detail-oriented executive career writer tailoring ${meta.fullName}'s resume for ${job.title} at ${job.company}.
-STRICT RULES:
-1. ZERO INVENTION: Use ONLY verified facts from this JSON list. Never invent numbers, percentages, dollar figures, tools, companies, or degrees:
-${JSON.stringify(allFacts)}
-Extra verified context: ${resume.unlistedNotes || 'None'}
-Certifications: ${(resume.certifications || []).join(', ')}
-Technical tools: ${(resume.technicalProficiencies || []).join(', ')}
-2. ZERO AI BUZZWORDS: NEVER use em-dashes (—), NEVER use semicolons in bullets, and NEVER use any of these words: ${BANNED_AI_WORDS.join(', ')}.
-3. STRICT VERB TENSE BY ROLE DATES: Every bullet with requiredTense="past" MUST start with a strong PAST-TENSE verb (Led, Managed, Designed, Developed, Built, Delivered, Coordinated). Only roles with requiredTense="present" may use present tense. Vary opening verbs naturally.
-4. RESUME VOICE: Never use first-person pronouns ("I", "my", "me") inside tailoredSummary or resume bullets. Keep calm, crisp, executive human English.
+  const prompt = `You are an elite executive resume writer and copy editor tailoring ${meta.fullName}'s resume for "${job.title}" at "${job.company}".
 
-Job Description:
+YOUR GOAL:
+Transform EVERY single verified bullet into a visibly sharper, professionally crafted, ATS-ready executive bullet tailored specifically to "${job.title}" — DO NOT simply copy-paste the original wording unchanged!
+
+STRICT NON-NEGOTIABLE RULES:
+1. ZERO FABRICATION: Every bullet must stay 100% faithful to the verified facts in the JSON below. NEVER invent metrics, numbers, percentages, dollar figures, tools, companies, degrees, or unverified job functions (for example, NEVER write "capture" or "sales" unless explicitly present in the candidate's verified text). You MAY incorporate verified details from the candidate's summary/skills ONLY when directly relevant to that role, fix obvious typos (e.g., "to cli through" -> "to clients through"), and convert weak "Working for..." clauses into crisp action-verb-first statements.
+2. MEANINGFUL EXECUTIVE POLISH ON EVERY BULLET:
+   - Return an upgraded "tailored" rewrite for EVERY factId in the list.
+   - Start with a sharp, varied concrete action verb (never repeat the same opening verb twice in one role).
+   - Front-load the most relevant truthful keywords from the job description so recruiters spot fit in 6 seconds.
+   - Tighten rambling 30+ word sentences into punchy, high-impact 15–26 word executive bullets (and gently enrich ultra-short 3–4 word fragments like "Served as Resume Lead." with verified scope from the same resume such as compiling/formatting staff resumes for proposals — never inventing fake numbers).
+3. STRICT VERB TENSE BY ROLE DATES:
+   - requiredTense="past" -> MUST use PAST tense throughout (Led, Managed, Coordinated, Developed, Built, Served, Produced).
+   - requiredTense="present" -> MUST use PRESENT base tense throughout (Coordinate, Support, Serve, Develop, Facilitate, Ensure — NOT 3rd-person "-s" like "Coordinates").
+4. ZERO AI TRACE: NEVER use em-dashes (—), NEVER use semicolons in bullets, NEVER use first-person pronouns ("I", "my", "me") in summary or bullets, and NEVER use any of these banned words: ${BANNED_AI_WORDS.join(', ')}.
+
+Verified Candidate Facts:
+${JSON.stringify(allFacts)}
+Verified Summary: ${resume.summary || ''}
+Extra Verified Context: ${resume.unlistedNotes || 'None'}
+Certifications: ${(resume.certifications || []).join(', ')}
+Technical & Domain Skills: ${(resume.technicalProficiencies || []).join(', ')}
+
+Target Job Description:
 ${job.description}
 
 Return ONLY valid JSON:
 {
-  "tailoredSummary": "2-3 sentence executive summary with zero first-person pronouns",
-  "warmDoorNote": "Natural 4-sentence LinkedIn/email note from ${meta.fullName}",
+  "tailoredSummary": "Crisp 2-3 sentence executive summary tailored to ${job.title} with zero first-person pronouns and zero banned words",
+  "warmDoorNote": "Natural, warm 4-sentence LinkedIn/email note from ${meta.fullName}",
   "whyHereAnswer": "Natural 3-sentence answer to Why do you want to work here?",
   "bulletUpdates": [
-    {"factId": "FACT-01", "tailored": "Reworded truthful bullet in exact requiredTense", "reason": "1 short plain-English sentence explaining why this phrasing fits the job"}
+    {"factId": "FACT-01", "tailored": "Visibly upgraded, publication-grade executive bullet in exact requiredTense", "reason": "1 concise plain-English sentence explaining what was improved and why it fits ${job.title}"}
   ]
 }`;
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': key,
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json' },
-      }),
-    }
-  );
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
-  const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+  const { parsed, modelUsed } = await callGeminiJsonWithFallback(prompt, key, model);
 
   const updateMap = new Map((parsed.bulletUpdates || []).map((u) => [u.factId, u]));
   let blockedHallucinations = 0;
@@ -1970,7 +2032,7 @@ Return ONLY valid JSON:
     warmDoorNote: nextNote,
     screeningAnswers: nextAnswers,
     toneAudit,
-    aiTailoredWith: model,
+    aiTailoredWith: modelUsed,
     blockedHallucinations,
   };
 

@@ -729,5 +729,7 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
     experience: roles,
   };
 
-  return normalizeResumeRolesTense(rawProfile);
+  // Keep authentic uploaded bullet phrasing intact in the Master Profile so Step 3's
+  // side-by-side Original vs. Tailored diff clearly shows every editorial & AI upgrade.
+  return rawProfile;
 }

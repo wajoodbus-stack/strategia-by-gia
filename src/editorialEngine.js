@@ -1,6 +1,6 @@
 // Deep Editorial Checker, Verb Tense Normalizer & 6-Pillar Resume Quality Grader
 // Strictly truth-locked (zero hardcoded PII, zero fabrication).
-import { BANNED_AI_WORDS, scrubAiGiveaways, auditHumanTone, verifyTruthLockedNumbers } from './jobEngine.js';
+import { BANNED_AI_WORDS, scrubAiGiveaways, auditHumanTone, verifyTruthLockedNumbers, callGeminiJsonWithFallback } from './jobEngine.js';
 
 // Comprehensive dictionary of [presentBase, pastTense] resume action verbs
 const VERB_PAIRS = [
@@ -200,9 +200,30 @@ const PRESENT_CLAUSE_FIXES = [
 
 // Truth-locked deterministic normalizer for a single resume bullet
 export function normalizeBulletEditorial(text, roleDates, isCurrentFlag = null) {
-  let out = scrubAiGiveaways(text, true);
+  let out = tightenExecutiveProse(scrubAiGiveaways(text, true));
   const changes = [];
   const wantCurrent = isCurrentRole(roleDates, isCurrentFlag);
+
+  // 0. Fix common minor resume grammar slips (without ever inventing facts)
+  const beforeGrammar = out;
+  out = out
+    .replace(/\bin the developing,\s*/gi, 'in developing, ')
+    .replace(/\.\.+/g, '.')
+    .replace(/\s+,/g, ',')
+    .trim();
+  if (out !== beforeGrammar) {
+    changes.push('Cleaned grammar and punctuation.');
+  }
+
+  // 0b. Reframe introductory "Working for/on <context>, <action clause>" into action-verb-first executive bullets
+  const introMatch = out.match(/^Working\s+(for|on|at|with|in)\s+([^,]{6,120}),\s+([a-zA-Z]+.*)$/);
+  if (introMatch) {
+    const prep = introMatch[1].toLowerCase();
+    const context = introMatch[2].trim();
+    const actionBody = introMatch[3].replace(/[.!?]+$/, '').trim();
+    out = `${capitalize(actionBody)} ${prep} ${context}.`;
+    changes.push('Reframed introductory context clause to lead directly with a strong action verb.');
+  }
 
   // 1. Clean weak/passive openers
   if (WEAK_OPENER_TEST.test(out)) {
@@ -657,15 +678,18 @@ export async function runGeminiEditorialPolish(packet, job, resume, apiKey, mode
     })),
   }));
 
-  const prompt = `You are a senior executive resume editor performing a deep line-by-line editorial polish for ${job.title} at ${job.company}.
+  const prompt = `You are a senior executive resume editor performing a publication-grade editorial rewrite for "${job.title}" at "${job.company}".
+
+YOUR GOAL:
+Elevate EVERY bullet in "Roles & Bullets" into crisp, authoritative, professionally crafted executive resume prose tailored to "${job.title}" — DO NOT return unchanged copies of weak or wordy bullets!
 
 EDITORIAL RULES (NON-NEGOTIABLE):
-1. ZERO FABRICATION: Every bullet must remain 100% grounded in its "verifiedOriginal" text. NEVER invent metrics, percentages, tools, companies, or degrees.
+1. ZERO FABRICATION: Every bullet must stay 100% faithful to its "verifiedOriginal" text and candidate facts. NEVER invent metrics, percentages, dollar figures, tools, companies, or degrees. You MAY fix obvious typos (e.g., "to cli through" -> "to clients through"), remove weak introductory "Working for..." clauses so the bullet starts with a strong action verb, and tighten rambling sentences.
 2. STRICT VERB TENSE BY ROLE DATES:
-   - For EVERY role marked "PAST TENSE (completed job)", EVERY bullet MUST begin with a strong PAST-TENSE verb (e.g., Led, Managed, Designed, Developed, Facilitated, Built, Served, Coordinated, Delivered). NEVER use present tense like "Lead", "Serve", "Design", "Manage".
-   - For any role marked "PRESENT TENSE (current job)", EVERY bullet MUST begin with a strong PRESENT-TENSE verb.
-3. VARIED ACTION VERBS: Never start more than 2 bullets in the same role with the same opening verb.
-4. CRISP, SCANNABLE LENGTH: Keep bullets concise (ideally 16–28 words), active voice, single trailing period, zero first-person pronouns ("I", "my", "me").
+   - For EVERY role marked "PAST TENSE (completed job)", EVERY bullet MUST use strong PAST-TENSE verbs throughout (Led, Managed, Designed, Developed, Facilitated, Built, Served, Coordinated, Delivered). NEVER use present tense like "Lead", "Serve", "Design", "Manage".
+   - For any role marked "PRESENT TENSE (current job)", EVERY bullet MUST use strong PRESENT base-form verbs throughout (Coordinate, Support, Serve, Develop, Facilitate, Direct — NOT 3rd-person "-s" like "Coordinates").
+3. VARIED ACTION VERBS: Never start two bullets in the same role with the same opening verb.
+4. CRISP, SCANNABLE EXECUTIVE CRAFT: Target 15–26 words per bullet, active voice, front-loaded impact and truthful job keywords, single trailing period, zero first-person pronouns ("I", "my", "me").
 5. ZERO AI TRACE: NEVER use em-dashes (—), NEVER use semicolons in bullets, and NEVER use any of these banned words: ${BANNED_AI_WORDS.join(', ')}.
 
 Current Editorial Findings to Resolve (${currentAudit.issues.length} items):
@@ -677,32 +701,16 @@ ${packet.tailoredSummary}
 Roles & Bullets:
 ${JSON.stringify(roleContext)}
 
-Return ONLY valid JSON:
+Return ONLY valid JSON with an entry in "bulletEdits" for EVERY factId:
 {
-  "polishedSummary": "Concise 2-3 sentence executive summary with zero first-person pronouns and zero banned words",
-  "editorSummaryNote": "1-2 plain-English sentences summarizing the editorial improvements made",
+  "polishedSummary": "Concise 2-3 sentence executive summary tailored to ${job.title} with zero first-person pronouns and zero banned words",
+  "editorSummaryNote": "1-2 plain-English sentences summarizing the concrete editorial upgrades made",
   "bulletEdits": [
-    {"factId": "FACT-01", "polished": "Polished truthful bullet in exact required verb tense", "editNote": "Short reason (e.g., Fixed past tense and tightened phrasing)"}
+    {"factId": "FACT-01", "polished": "Professionally crafted, executive-edited truthful bullet in exact required verb tense", "editNote": "Short plain-English summary of what was tightened or elevated"}
   ]
 }`;
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': key,
-      },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json' },
-      }),
-    }
-  );
-  const data = await res.json();
-  if (!res.ok) throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
-  const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+  const { parsed, modelUsed } = await callGeminiJsonWithFallback(prompt, key, model);
 
   const verifiedPool = [
     resume?.summary || '',

@@ -225,17 +225,17 @@ export default function App() {
     return buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS);
   });
 
-  // Session-only optional Gemini API credentials (cleared automatically when tab closes)
+  // Unlocked Gemini API key (persisted locally on this device only so it stays working automatically; cleared via Clear My Local Data)
   const [geminiApiKey, setGeminiApiKey] = useState(() => {
     try {
-      return sessionStorage.getItem(SS_GEMINI_KEY) || '';
+      return sessionStorage.getItem(SS_GEMINI_KEY) || localStorage.getItem(SS_GEMINI_KEY) || '';
     } catch {
       return '';
     }
   });
   const [geminiModel, setGeminiModel] = useState(() => {
     try {
-      const saved = sessionStorage.getItem(SS_GEMINI_MODEL);
+      const saved = sessionStorage.getItem(SS_GEMINI_MODEL) || localStorage.getItem(SS_GEMINI_MODEL);
       if (saved && saved !== 'gemini-2.5-flash' && saved !== 'gemini-2.5-pro') return saved;
       return 'gemini-3.5-flash-lite';
     } catch {
@@ -273,6 +273,7 @@ export default function App() {
 
   const fileInputRef = useRef(null);
   const backupInputRef = useRef(null);
+  const autoAiAttemptedRef = useRef(new Set());
 
   useEffect(() => {
     try {
@@ -282,11 +283,37 @@ export default function App() {
 
   useEffect(() => {
     try {
-      if (geminiApiKey) sessionStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
-      else sessionStorage.removeItem(SS_GEMINI_KEY);
+      if (geminiApiKey) {
+        sessionStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
+        localStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
+      } else {
+        sessionStorage.removeItem(SS_GEMINI_KEY);
+        localStorage.removeItem(SS_GEMINI_KEY);
+      }
       sessionStorage.setItem(SS_GEMINI_MODEL, geminiModel);
+      localStorage.setItem(SS_GEMINI_MODEL, geminiModel);
     } catch {}
   }, [geminiApiKey, geminiModel]);
+
+  // Zero-click automatic Gemini 3.5 AI unlock via private #unlock=... URL hash (never sent to servers; stripped immediately from URL bar)
+  useEffect(() => {
+    const rawHash = window.location.hash || '';
+    const match = rawHash.match(/(?:^#|&)unlock=([^&]+)/i);
+    if (!match) return;
+    const code = decodeURIComponent(match[1]).trim();
+    // Immediately scrub the access code from the visible URL bar & browser history
+    try {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch {}
+    if (!code) return;
+    unlockBuiltInGeminiKey(code)
+      .then((unlocked) => {
+        setGeminiApiKey(unlocked.apiKey);
+        setGeminiModel(unlocked.defaultModel || 'gemini-3.5-flash-lite');
+        setVaultMsg(`✓ Built-in Gemini AI (${unlocked.defaultModel}) unlocked automatically on this device.`);
+      })
+      .catch(() => {});
+  }, []);
 
   // Close any open modal or drawer on Escape key
   useEffect(() => {
@@ -429,9 +456,12 @@ export default function App() {
   const handleClearAllLocalData = () => {
     try {
       localStorage.removeItem(LS_KEY);
+      localStorage.removeItem(SS_GEMINI_KEY);
+      localStorage.removeItem(SS_GEMINI_MODEL);
       sessionStorage.removeItem(SS_GEMINI_KEY);
       sessionStorage.removeItem(SS_GEMINI_MODEL);
     } catch {}
+    autoAiAttemptedRef.current.clear();
     setGeminiApiKey('');
     setState(buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS));
     setSettingsOpen(false);
@@ -578,19 +608,51 @@ export default function App() {
   const handleGeminiRefine = async () => {
     if (!effectiveGeminiKey) {
       setSettingsOpen(true);
-      return notify('Add a free Gemini API key in Settings for live AI refinement — local smart tailoring is already active.');
+      return notify('Unlock Built-In Gemini AI or paste a Gemini API key in Settings — local smart tailoring is already active.');
     }
+    if (!activeJob || !activePacket) return;
     setAiBusy(true);
     try {
-      const updated = await refinePacketWithGemini(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel);
+      const updated = recomputeAudit(
+        await refinePacketWithGemini(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel),
+        state.resume
+      );
       setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: updated } }));
-      notify('Gemini refined your tailored summary, bullets, and notes with zero banned AI words.');
+      notify(`Gemini (${geminiModel}) tailored your summary, bullets, and notes with zero banned AI words.`);
     } catch (err) {
       notify(`Gemini error: ${err.message}`);
     } finally {
       setAiBusy(false);
     }
   };
+
+  // Automatically run live Gemini 3.5 tailoring when entering Step 3 or Step 4 so bullets are visibly AI-crafted without manual clicking!
+  useEffect(() => {
+    if (!effectiveGeminiKey || (step !== 3 && step !== 4) || !activeJob || !activePacket || aiBusy) return;
+    if (activePacket.aiTailoredWith) return;
+    const attemptKey = `${state.resume?.contact?.fullName || ''}:${activeJob.id}`;
+    if (autoAiAttemptedRef.current.has(attemptKey)) return;
+    autoAiAttemptedRef.current.add(attemptKey);
+
+    let cancelled = false;
+    setAiBusy(true);
+    refinePacketWithGemini(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel)
+      .then((updated) => {
+        if (cancelled) return;
+        const audited = recomputeAudit(updated, state.resume);
+        setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: audited } }));
+        notify(`Gemini 3.5 automatically tailored and polished your bullets for ${activeJob.title}.`);
+      })
+      .catch((err) => {
+        if (!cancelled) notify(`Gemini auto-tailor paused: ${err.message}`);
+      })
+      .finally(() => {
+        if (!cancelled) setAiBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveGeminiKey, step, activeJob?.id, activePacket?.aiTailoredWith, state.resume?.contact?.fullName, geminiModel]);
 
   const handleAutoFixEditorial = () => {
     if (!activeJob || !activePacket) return;
@@ -1665,6 +1727,26 @@ export default function App() {
               </div>
             </section>
 
+            {aiBusy && (
+              <div
+                role="status"
+                style={{
+                  padding: '12px 16px',
+                  borderRadius: 12,
+                  background: 'var(--surface-tint)',
+                  border: '1.5px solid var(--accent)',
+                  color: 'var(--accent)',
+                  fontSize: '0.86rem',
+                  fontWeight: 700,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
+                }}
+              >
+                <Sparkles size={16} /> Gemini 3.5 AI is tailoring and executive-editing your bullets for {activeJob.title}…
+              </div>
+            )}
+
             {activePacket.tailoredRoles.map((role, ri) => (
               <section key={role.roleId} className="card stack">
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
@@ -1672,13 +1754,20 @@ export default function App() {
                     <strong>{role.role}</strong> · <span style={{ color: 'var(--ink-2)' }}>{role.company} ({role.dates})</span>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {activePacket.aiTailoredWith && (
+                      <span className="badge badge-rose">
+                        <Sparkles size={11} /> AI Tailored ({activePacket.aiTailoredWith})
+                      </span>
+                    )}
                     <span className={`badge ${isCurrentRole(role.dates, role.isCurrent) ? 'badge-green' : 'badge-gray'}`}>
                       {isCurrentRole(role.dates, role.isCurrent) ? 'Present Tense' : 'Past Tense'}
                     </span>
                     <span className="badge badge-gray">{role.bullets.length} Verified Bullets</span>
                   </div>
                 </div>
-                {role.bullets.map((b, bi) => (
+                {role.bullets.map((b, bi) => {
+                  const isUpgraded = String(b.tailored || '').trim() !== String(b.original || '').trim();
+                  return (
                   <div key={b.factId} className="diff-row">
                     <div
                       className="diff-pane"
@@ -1697,15 +1786,22 @@ export default function App() {
                       className="diff-pane"
                       style={{ borderColor: b.useTailored ? 'var(--accent)' : 'var(--border)', opacity: b.useTailored ? 1 : 0.65 }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 5 }}>
                         <div className="label" style={{ margin: 0, color: 'var(--accent)' }}>
-                          Tailored Bullet (Editable)
+                          Tailored &amp; Edited Bullet
                         </div>
-                        {b.useTailored ? (
-                          <span className="badge badge-green">✓ Active in Resume</span>
-                        ) : (
-                          <span className="badge badge-gray">Reverted to Original</span>
-                        )}
+                        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                          {isUpgraded && (
+                            <span className="badge badge-rose">
+                              {activePacket.aiTailoredWith ? '✓ AI Upgraded' : '✓ Edited'}
+                            </span>
+                          )}
+                          {b.useTailored ? (
+                            <span className="badge badge-green">✓ Active in Resume</span>
+                          ) : (
+                            <span className="badge badge-gray">Reverted to Original</span>
+                          )}
+                        </div>
                       </div>
                       <textarea
                         className="textarea"
@@ -1745,7 +1841,8 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </section>
             ))}
           </div>
