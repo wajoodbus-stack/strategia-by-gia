@@ -499,6 +499,8 @@ export default function AdminCommandCenter({
                 ['fullbodyListen', '5\'10" Full-Body Listening (.png)', 'image/png,image/webp'],
                 ['fullbodyBlink', '5\'10" Full-Body Blink (.png)', 'image/png,image/webp'],
                 ['fullbodyCelebrating', '5\'10" Full-Body Celebrate (.png)', 'image/png,image/webp'],
+                ['fullbodyDance1', '5\'10" Full-Body Dance Beat 1 (.png)', 'image/png,image/webp'],
+                ['fullbodyDance2', '5\'10" Full-Body Dance Beat 2 (.png)', 'image/png,image/webp'],
                 ['idle', 'Close-Up Idle (.png)', 'image/png,image/webp'],
                 ['blink', 'Close-Up Blink (.png)', 'image/png,image/webp'],
                 ['visemeA', 'Close-Up Lip-Sync "Ah/Eh" (.png)', 'image/png,image/webp'],

@@ -49,26 +49,30 @@ export const VERIFIED_ATS_BOARDS = {
   proposal: [
     { ats: 'gh', slug: 'axon', name: 'Axon' },
     { ats: 'gh', slug: 'esri', name: 'Esri' },
-    { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
-    { ats: 'ashby', slug: 'saronic', name: 'Saronic' },
-    { ats: 'gh', slug: 'andurilindustries', name: 'Anduril Industries' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
-    { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
-    { ats: 'gh', slug: 'celonis', name: 'Celonis' },
-    { ats: 'gh', slug: 'zscaler', name: 'Zscaler' },
+    { ats: 'gh', slug: 'stripe', name: 'Stripe' },
+    { ats: 'gh', slug: 'datadog', name: 'Datadog' },
     { ats: 'gh', slug: 'okta', name: 'Okta' },
     { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
     { ats: 'gh', slug: 'gitlab', name: 'GitLab' },
+    { ats: 'gh', slug: 'zscaler', name: 'Zscaler' },
     { ats: 'gh', slug: 'rubrik', name: 'Rubrik' },
-    { ats: 'gh', slug: 'planetlabs', name: 'Planet Labs' },
-    { ats: 'gh', slug: 'air', name: 'American Institutes for Research (AIR)' },
-    { ats: 'gh', slug: 'navapbc', name: 'Nava Public Benefit Corp' },
-    { ats: 'gh', slug: 'oddball', name: 'Oddball' },
+    { ats: 'gh', slug: 'elastic', name: 'Elastic' },
+    { ats: 'gh', slug: 'samsara', name: 'Samsara' },
+    { ats: 'gh', slug: 'smartsheet', name: 'Smartsheet' },
+    { ats: 'gh', slug: 'dropbox', name: 'Dropbox' },
+    { ats: 'gh', slug: 'asana', name: 'Asana' },
+    { ats: 'gh', slug: 'celonis', name: 'Celonis' },
+    { ats: 'gh', slug: 'andurilindustries', name: 'Anduril Industries' },
+    { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
     { ats: 'gh', slug: 'rti', name: 'RTI International' },
+    { ats: 'gh', slug: 'air', name: 'American Institutes for Research (AIR)' },
+    { ats: 'gh', slug: 'planetlabs', name: 'Planet Labs' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
-    { ats: 'ashby', slug: 'cohere', name: 'Cohere' },
+    { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
+    { ats: 'lever', slug: 'veeva', name: 'Veeva Systems' },
   ],
   healthcare: [
     { ats: 'gh', slug: 'flatironhealth', name: 'Flatiron Health' },
@@ -693,9 +697,31 @@ export async function fetchDirectAtsJobs({
   };
 
   uniqueJobs.sort((a, b) => preRank(b) - preRank(a));
-  const shortlist = uniqueJobs.slice(0, Math.max(limit, 18));
 
-  // Phase B: Hydrate full job descriptions for top 16 Greenhouse shortlist jobs in parallel (~350ms)
+  // Company-diversified shortlist BEFORE Greenhouse hydration so one small board
+  // can NEVER monopolize the top 16 hydrated roles!
+  const targetLen = Math.max(limit, 24);
+  const shortlist = [];
+  const perCompany = new Map();
+  const deferred = [];
+  for (const job of uniqueJobs) {
+    const ck = String(job.company || '').toLowerCase().trim();
+    const c = perCompany.get(ck) || 0;
+    if (c === 0) {
+      shortlist.push(job);
+      perCompany.set(ck, 1);
+    } else if (c < 2) {
+      deferred.push(job);
+      perCompany.set(ck, c + 1);
+    }
+    if (shortlist.length >= targetLen) break;
+  }
+  for (const job of deferred) {
+    if (shortlist.length >= targetLen) break;
+    shortlist.push(job);
+  }
+
+  // Phase B: Hydrate full job descriptions for top 16 diverse Greenhouse shortlist jobs in parallel (~350ms)
   if (hydrateGreenhouseDescriptions) {
     const ghToHydrate = shortlist.filter((j) => j.ats === 'Greenhouse' && j.ghJobId && !j.description).slice(0, 16);
     await Promise.allSettled(

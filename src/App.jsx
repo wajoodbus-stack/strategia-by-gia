@@ -20,8 +20,11 @@ import {
   Users,
   MessageCircle,
   Share2,
+  Building2,
+  Star,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
+import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
 import { sanitizeUrl } from './urlUtils.js';
 import { unlockBuiltInGeminiKey } from './aiVault.js';
 import { extractTextFromFile, parseResumeTextToProfile } from './resumeParser.js';
@@ -328,7 +331,8 @@ export default function App() {
   const [cityFilter, setCityFilter] = useState('');
   const [roleTypeFilter, setRoleTypeFilter] = useState('All'); // 'All' | 'Direct Fit' | 'Career Pivot'
   const [freshnessDays, setFreshnessDays] = useState(30); // 0 = Any, 1 = 24h, 3, 7, 30
-  const [sortBy, setSortBy] = useState('score'); // 'score' | 'newest' | 'salary'
+  const [companyTierFilter, setCompanyTierFilter] = useState('all'); // 'all' | 'reputable' | 'enterprise' | 'hideSmall'
+  const [sortBy, setSortBy] = useState('balanced'); // 'balanced' | 'score' | 'companyRating' | 'newest' | 'salary'
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [bulkInput, setBulkInput] = useState('');
   const [fetchingLive, setFetchingLive] = useState(false);
@@ -634,22 +638,35 @@ export default function App() {
 
   const visibleJobs = useMemo(() => {
     const cityLow = cityFilter.trim().toLowerCase();
-    const list = state.jobs.filter((j) => {
+    const enriched = state.jobs.map((j) => ({
+      ...j,
+      companyIntel: j.companyIntel || getCompanyIntelligence(j.company, j),
+    }));
+    const list = enriched.filter((j) => {
       if (jobViewMode === 'top80' && j.score < 80) return false;
       if ((jobViewMode === 'verified' || verifiedOnly) && !j.verifiedDirect) return false;
       if (j.score < minScore) return false;
       if (workModeFilter !== 'All' && (j.workMode || 'On-Site') !== workModeFilter) return false;
       if (roleTypeFilter !== 'All' && (j.roleType || 'Direct Fit') !== roleTypeFilter) return false;
+      if (companyTierFilter === 'enterprise' && j.companyIntel.sizeCategory !== 'enterprise') return false;
+      if (companyTierFilter === 'reputable' && !['enterprise', 'established'].includes(j.companyIntel.sizeCategory)) return false;
+      if (companyTierFilter === 'hideSmall' && j.companyIntel.isSmallOrUnverified) return false;
       if (cityLow && !`${j.location || ''} ${j.company || ''}`.toLowerCase().includes(cityLow)) return false;
       if (freshnessDays > 0 && typeof j.daysAgo === 'number' && j.daysAgo > freshnessDays) return false;
       return true;
     });
+    if (sortBy === 'balanced') {
+      return diversifyAndRankJobs(list, { uniqueTopN: 10, maxPerCompanyTotal: 2 });
+    }
     return [...list].sort((a, b) => {
+      if (sortBy === 'companyRating') {
+        return (b.companyIntel.overall || 0) - (a.companyIntel.overall || 0) || (b.companyIntel.reputationScore || 0) - (a.companyIntel.reputationScore || 0) || b.score - a.score;
+      }
       if (sortBy === 'newest') return (a.daysAgo ?? 99) - (b.daysAgo ?? 99) || b.score - a.score;
       if (sortBy === 'salary') return (b.salaryNum || 0) - (a.salaryNum || 0) || b.score - a.score;
-      return b.score - a.score || (a.daysAgo ?? 99) - (b.daysAgo ?? 99);
+      return b.score - a.score || (b.companyIntel.reputationScore || 0) - (a.companyIntel.reputationScore || 0);
     });
-  }, [state.jobs, jobViewMode, verifiedOnly, minScore, workModeFilter, roleTypeFilter, cityFilter, freshnessDays, sortBy]);
+  }, [state.jobs, jobViewMode, verifiedOnly, minScore, workModeFilter, roleTypeFilter, companyTierFilter, cityFilter, freshnessDays, sortBy]);
 
   const getOrBuildPacket = (jobId) => {
     const job = state.jobs.find((j) => j.id === jobId) || state.jobs[0];
@@ -717,13 +734,20 @@ export default function App() {
 
       setState((prev) => {
         const queuedSet = new Set(prev.queuedJobIds || []);
-        const keptExisting = prev.jobs.filter((j) => (!j.verifiedDirect && !String(j.source || '').startsWith('Live ·')) || queuedSet.has(j.id));
+        const keptExisting = prev.jobs.filter((j) => {
+          if (queuedSet.has(j.id)) return true;
+          // Once real live roles arrive, replace unqueued demo/sample/starter templates so only real employers appear!
+          if (res.jobs.length > 0 && (/^(sample|starter|j-)/i.test(String(j.id || '')) || /sample|starter/i.test(String(j.source || '')))) {
+            return false;
+          }
+          return !j.verifiedDirect && !String(j.source || '').startsWith('Live ·');
+        });
         const keptIds = new Set(keptExisting.map((j) => j.id));
         const freshNew = res.jobs.filter((j) => !keptIds.has(j.id));
-        const merged = [...freshNew, ...keptExisting].sort((a, b) => b.score - a.score);
+        const merged = diversifyAndRankJobs([...freshNew, ...keptExisting], { uniqueTopN: 10, maxPerCompanyTotal: 2 });
         setLiveStatus(
           res.jobs.length
-            ? `✓ Discovered ${res.jobs.length} live roles (${res.directCount} Verified Direct Employer ATS${res.jsearchCount ? `, ${res.jsearchCount} JSearch` : ''}) across ${res.boardsScanned} official ATS boards + expansion feeds. Click "Run Batched AI Deep Match" to evaluate top roles in 1 credit.`
+            ? `✓ Discovered ${res.jobs.length} live roles (${res.directCount} Verified Direct Employer ATS${res.jsearchCount ? `, ${res.jsearchCount} JSearch` : ''}) across ${res.boardsScanned} official ATS boards. Top 10 are strictly diversified across 10 unique companies & rated by employer quality.`
             : `Scanned ${res.boardsScanned} official ATS boards (${res.totalFreshFound} fresh roles) — try expanding Date Posted to "Any / 30d" or paste real postings on the right.`
         );
         return { ...prev, jobs: merged };
@@ -1176,7 +1200,7 @@ export default function App() {
                   customAssets={customAvatarAssets}
                   showBadge
                   allowCameraToggle
-                  caption={uploadBusy ? 'Reading your resume calmly...' : 'Gia · Here to carry the search'}
+                  caption={uploadBusy ? 'Reading your resume calmly...' : 'Hover or click Gia to dance ✦'}
                 />
                 <div style={{ flex: '1 1 360px', minWidth: 0 }}>
                   <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 9 }}>
@@ -1196,15 +1220,15 @@ export default function App() {
                       </span>
                     )}
                   </div>
-                  <h1 style={{ fontSize: '1.85rem', lineHeight: 1.18 }}>
+                  <h1 style={{ fontSize: '1.88rem', lineHeight: 1.18 }}>
                     {state.resume.isSample
                       ? 'You breathe. StrateGia carries the search.'
                       : `Take a breath, ${meta.firstName}. Your calm blueprint is ready.`}
                   </h1>
                   <p style={{ fontSize: '0.92rem', color: 'var(--ink-2)', marginTop: 9, lineHeight: 1.6 }}>
                     {state.resume.isSample
-                      ? 'Built for the days you are mentally too drained to format another bullet or sift through 200 noisy listings. Drop your PDF, Word (.docx), or TXT resume once — StrateGia finds real 80%+ matches, rewrites truthful human bullets, and coaches you forward at $0.'
-                      : 'Parsed locally into your isolated workspace. Let StrateGia handle the matching, tailoring, and application prep while you protect your energy — or ask 3D Gia any career question.'}
+                      ? 'Built for the nights you are mentally too drained to format another bullet or sift through 200 noisy listings. Upload your PDF, Word (.docx), or TXT resume once — StrateGia rates reputable employers, tailors truthful human resumes, and coaches you forward at $0.'
+                      : 'Parsed locally into your isolated workspace. Let StrateGia carry the matching, company research, and resume tailoring while you protect your energy — or ask 3D Gia any career question.'}
                   </p>
                   <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', alignItems: 'center', marginTop: 16 }}>
                     <button
@@ -1242,6 +1266,51 @@ export default function App() {
                   {uploadError}
                 </p>
               )}
+            </section>
+
+            {/* BRAND STRATEGIST 4 QUIET LUXURY RELIEF PILLARS */}
+            <section className="grid-4" aria-label="StrateGia Career Relief Promise">
+              {[
+                {
+                  badge: '01 · Cognitive Relief',
+                  title: 'Built for Mentally Drained Days',
+                  desc: 'One resume upload powers matching, employer ratings, tailoring & interview prep automatically.',
+                  tone: 'badge-green',
+                },
+                {
+                  badge: '02 · Radical Truth',
+                  title: 'Zero AI Clichés or Fabrication',
+                  desc: 'Locked strictly to your verified facts — sounds like your sharpest self, never a chatbot.',
+                  tone: 'badge-rose',
+                },
+                {
+                  badge: '03 · Reputable Employers',
+                  title: 'Rated by Size, Culture & Balance',
+                  desc: 'Diversified Top 10 employers rated on stability, work-life balance, environment & pay.',
+                  tone: 'badge-gold',
+                },
+                {
+                  badge: '04 · Zero-Subscription Dignity',
+                  title: '$0 Subscriptions, Always',
+                  desc: '8 free daily AI credits built in plus 60-second $0 personal key unlock — zero paywalls.',
+                  tone: 'badge-green',
+                },
+              ].map((p) => (
+                <div
+                  key={p.badge}
+                  style={{
+                    padding: '15px 16px',
+                    borderRadius: 16,
+                    background: 'rgba(255, 255, 255, 0.88)',
+                    border: '1px solid var(--border)',
+                    boxShadow: '0 4px 14px rgba(28, 36, 33, 0.03)',
+                  }}
+                >
+                  <span className={`badge ${p.tone}`} style={{ fontSize: '0.68rem' }}>{p.badge}</span>
+                  <strong style={{ display: 'block', fontSize: '0.86rem', marginTop: 7, color: 'var(--ink)' }}>{p.title}</strong>
+                  <p style={{ fontSize: '0.77rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.48 }}>{p.desc}</p>
+                </div>
+              ))}
             </section>
 
             <div className="explain-box">
@@ -1913,27 +1982,46 @@ export default function App() {
                       <option value="Career Pivot">Career Pivot</option>
                     </select>
                     <select aria-label="Sort jobs" className="select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                      <option value="score">Best Match</option>
-                      <option value="newest">Newest</option>
+                      <option value="balanced">Best Overall (Diversified)</option>
+                      <option value="companyRating">Highest Company Rating</option>
+                      <option value="score">Highest Resume Match</option>
+                      <option value="newest">Newest Posted</option>
                       <option value="salary">Highest Pay</option>
                     </select>
                   </div>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>
-                  Minimum Match %: <strong>{minScore}%</strong>
-                  <input
-                    type="range"
-                    min={0}
-                    max={90}
-                    step={5}
-                    value={minScore}
-                    onChange={(e) => setMinScore(Number(e.target.value))}
-                  />
-                </label>
-                {(workModeFilter !== 'All' || cityFilter || roleTypeFilter !== 'All' || minScore > 0 || jobViewMode !== 'all') && (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>
+                    Employer Size &amp; Reputation:
+                    <select
+                      aria-label="Filter by employer size and reputation"
+                      className="select"
+                      style={{ width: 'auto', minWidth: 190, padding: '6px 30px 6px 10px', fontSize: '0.8rem' }}
+                      value={companyTierFilter}
+                      onChange={(e) => setCompanyTierFilter(e.target.value)}
+                    >
+                      <option value="all">All Employers (Top 10 Diversified)</option>
+                      <option value="reputable">Established &amp; Enterprise (500+)</option>
+                      <option value="enterprise">Enterprise Only (2,500+)</option>
+                      <option value="hideSmall">Hide Small / Unverified Shops</option>
+                    </select>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>
+                    Minimum Match %: <strong>{minScore}%</strong>
+                    <input
+                      type="range"
+                      min={0}
+                      max={90}
+                      step={5}
+                      value={minScore}
+                      onChange={(e) => setMinScore(Number(e.target.value))}
+                    />
+                  </label>
+                </div>
+                {(workModeFilter !== 'All' || cityFilter || roleTypeFilter !== 'All' || companyTierFilter !== 'all' || minScore > 0 || jobViewMode !== 'all') && (
                   <button
                     type="button"
                     className="btn btn-outline btn-sm"
@@ -1943,9 +2031,10 @@ export default function App() {
                       setWorkModeFilter('All');
                       setCityFilter('');
                       setRoleTypeFilter('All');
+                      setCompanyTierFilter('all');
                       setFreshnessDays(30);
                       setMinScore(0);
-                      setSortBy('score');
+                      setSortBy('balanced');
                     }}
                   >
                     Reset All Filters
@@ -1966,6 +2055,7 @@ export default function App() {
               {visibleJobs.map((job) => {
                 const inQueue = state.queuedJobIds.includes(job.id);
                 const coach = giaJobCoach[job.id];
+                const intel = job.companyIntel || getCompanyIntelligence(job.company, job);
                 return (
                   <article
                     key={job.id}
@@ -1979,6 +2069,9 @@ export default function App() {
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
                           <span className={`badge ${job.score >= 80 ? 'badge-green' : job.score >= 60 ? 'badge-amber' : 'badge-gray'}`}>
                             {job.score}% · {job.score >= 80 ? 'Top AI-Matched' : job.score >= 60 ? 'Good Match' : 'Explore Match'}
+                          </span>
+                          <span className={`badge ${intel.reputationScore >= 88 ? 'badge-green' : intel.isSmallOrUnverified ? 'badge-amber' : 'badge-gold'}`}>
+                            <Star size={11} /> {intel.overall.toFixed(1)}/5 · {intel.sizeTier}
                           </span>
                           {job.aiMatched && <span className="badge badge-gold">✓ Gemini AI Evaluated</span>}
                           <span className={`badge ${job.roleType === 'Career Pivot' ? 'badge-rose' : 'badge-gray'}`}>
@@ -2002,7 +2095,7 @@ export default function App() {
                           type="button"
                           className="btn btn-sm btn-soft"
                           onClick={() => handleAskGiaAboutJob(job)}
-                          title="Have Animated Cartoon Gia explain why you qualify and how to position transferable skills"
+                          title="Have 3D Gia explain why you qualify and how to position transferable skills"
                         >
                           <Sparkles size={12} /> {coach?.data ? 'Hide Gia Coach' : 'Ask Gia: Why Am I Qualified?'}
                         </button>
@@ -2055,14 +2148,54 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* ANIMATED CARTOON GIA POP-IN COACH ON THIS JOB CARD */}
+                    {/* EMPLOYER QUALITY & WORK-LIFE RATING SNAPSHOT */}
+                    <div
+                      style={{
+                        marginTop: 12,
+                        padding: '12px 14px',
+                        borderRadius: 14,
+                        background: intel.isSmallOrUnverified ? 'var(--amber-bg)' : 'var(--surface-tint)',
+                        border: `1px solid ${intel.isSmallOrUnverified ? 'var(--amber-border)' : 'var(--border)'}`,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+                          <Building2 size={14} style={{ color: 'var(--accent)' }} />
+                          <strong style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
+                            Employer Report · {intel.tierGrade}
+                          </strong>
+                          <span style={{ fontSize: '0.76rem', color: 'var(--ink-2)' }}>
+                            ({intel.headcount} · {intel.stage})
+                          </span>
+                        </div>
+                        <a
+                          href={sanitizeUrl(intel.glassdoorUrl)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          style={{ fontSize: '0.74rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                        >
+                          Verify on Glassdoor <ExternalLink size={11} />
+                        </a>
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                        <span className="chip">Work-Life Balance: <strong>{intel.workLifeBalance.toFixed(1)}/5</strong></span>
+                        <span className="chip">Culture &amp; Environment: <strong>{intel.culture.toFixed(1)}/5</strong></span>
+                        <span className="chip">Comp &amp; Benefits: <strong>{intel.compBenefits.toFixed(1)}/5</strong></span>
+                        <span className="chip">Career Growth: <strong>{intel.careerGrowth.toFixed(1)}/5</strong></span>
+                      </div>
+                      <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 7, lineHeight: 1.48 }}>
+                        {intel.summary}
+                      </p>
+                    </div>
+
+                    {/* INTERACTIVE 3D GIA POP-IN COACH ON THIS JOB CARD */}
                     {coach && (
                       <div
                         style={{
                           marginTop: 14,
                           padding: '14px 16px',
                           borderRadius: 14,
-                          background: 'linear-gradient(135deg, #FDF7F9 0%, #FBF4E7 100%)',
+                          background: 'linear-gradient(135deg, #FAF6F2 0%, #FAF4E8 100%)',
                           border: '1.5px solid var(--gold-border)',
                           display: 'flex',
                           gap: 14,
@@ -2073,7 +2206,6 @@ export default function App() {
                         <GiaCartoonAvatar
                           state={coach.loading ? 'thinking' : job.score >= 80 ? 'celebrating' : 'talking'}
                           isSpeaking={!coach.loading && job.score < 80}
-                          speakingText={coach.data?.whyQualified || ''}
                           framing="closeup"
                           size="md"
                           customAssets={customAvatarAssets}

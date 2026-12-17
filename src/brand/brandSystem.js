@@ -66,6 +66,8 @@ export const AVATAR_ASSET_PATHS = {
   fullbodyListen: './assets/gia-avatar/gia-fullbody-listen.png',
   fullbodyBlink: './assets/gia-avatar/gia-fullbody-blink.png',
   fullbodyCelebrating: './assets/gia-avatar/gia-fullbody-celebrating.png',
+  fullbodyDance1: './assets/gia-avatar/gia-fullbody-dance-1.png',
+  fullbodyDance2: './assets/gia-avatar/gia-fullbody-dance-2.png',
 };
 
 export const CUSTOM_AVATAR_STORAGE_KEY = 'strategia_custom_gia_avatar_v2';

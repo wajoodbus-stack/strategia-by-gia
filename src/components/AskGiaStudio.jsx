@@ -67,25 +67,14 @@ export default function AskGiaStudio({
         window.speechSynthesis.cancel();
         const snippet = cleanText.slice(0, 720);
         const utter = new SpeechSynthesisUtterance(snippet);
-        utter.rate = 1.01;
-        utter.pitch = 1.03;
-
-        // Real-time word boundary sync drives 3D Gia's viseme mouth shapes to match spoken sounds!
-        utter.onboundary = (event) => {
-          if (typeof event.charIndex === 'number') {
-            const rest = snippet.slice(event.charIndex);
-            const word = rest.split(/\s+/)[0] || '';
-            if (word) setLiveWord(word);
-          }
-        };
+        utter.rate = 1.0;
+        utter.pitch = 1.02;
         utter.onend = () => {
           setIsSpeaking(false);
-          setLiveWord('');
           setGiaState('idle');
         };
         utter.onerror = () => {
           setIsSpeaking(false);
-          setLiveWord('');
           setGiaState('idle');
         };
         window.speechSynthesis.speak(utter);
@@ -93,12 +82,10 @@ export default function AskGiaStudio({
       } catch {}
     }
 
-    // Even with audio muted, 3D Gia zooms into close-up and lip-syncs naturally to the exact words,
-    // then glides smoothly back to her 5'10" full-body standing gestures!
-    const duration = Math.min(8200, Math.max(3600, cleanText.length * 18));
+    // Calm, glitch-free close-up speaking animation before easing smoothly back to 5'10" full-body standing
+    const duration = Math.min(6800, Math.max(3200, cleanText.length * 14));
     speakTimerRef.current = setTimeout(() => {
       setIsSpeaking(false);
-      setLiveWord('');
       setGiaState('idle');
     }, duration);
   };
@@ -165,14 +152,14 @@ export default function AskGiaStudio({
       <div className="explain-box">
         <div className="explain-kicker">Step 2 · Calm Career Clarity</div>
         <p className="explain-text">
-          Ask <strong>3D Gia</strong> any career question — whether it is a broad question like <em>"What other careers should I consider transitioning to if AI automates parts of my work?"</em> or a tailored roadmap grounded in your verified resume ({domain.label}). When standing by, Gia stays naturally animated in full-body view even with audio muted; when answering, she zooms into close-up with sound-synced lip movement.
+          Ask <strong>3D Gia</strong> any career question — whether it is a broad question like <em>"What other careers should I consider transitioning to if AI automates parts of my work?"</em> or a tailored roadmap grounded in your verified resume ({domain.label}). Hover or click over Gia for an interactive dance break; when answering, she smoothly zooms into her close-up portrait.
         </p>
       </div>
 
       <section
         className="card"
         style={{
-          background: 'linear-gradient(145deg, #FFFFFF 0%, #FAF5F0 58%, #F6ECEF 100%)',
+          background: 'linear-gradient(145deg, #FFFFFF 0%, #FAF6F2 58%, #F8EEF2 100%)',
           padding: '24px 26px',
         }}
       >
@@ -180,8 +167,6 @@ export default function AskGiaStudio({
           <GiaCartoonAvatar
             state={giaState}
             isSpeaking={isSpeaking}
-            speakingText={speakingText}
-            liveWord={liveWord}
             framing="auto"
             size="stage"
             customAssets={customAvatarAssets}
@@ -218,16 +203,15 @@ export default function AskGiaStudio({
                   if (!next && typeof window !== 'undefined' && window.speechSynthesis) {
                     window.speechSynthesis.cancel();
                     setIsSpeaking(false);
-                    setLiveWord('');
                     setGiaState('idle');
                   }
                 }}
               >
                 {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                {voiceEnabled ? 'Voice Audio On (Live Lip-Sync)' : 'Audio Muted (Visual Lip-Sync Active)'}
+                {voiceEnabled ? 'Voice Audio On' : 'Silent Mode (3D Animated)'}
               </button>
               <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                Move cursor over or tap 3D Gia to interact
+                Hover or click 3D Gia to see her dance ✦
               </span>
             </div>
 

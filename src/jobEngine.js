@@ -9,6 +9,7 @@ import {
   auditResumeEditorial,
 } from './editorialEngine.js';
 import { fetchDirectAtsJobs, isAggregatorUrl, formatFreshnessLabel } from './atsDirectory.js';
+import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
 
 export const BANNED_AI_WORDS = [
   'delve',
@@ -1465,6 +1466,7 @@ export function scoreJobAgainstResume(job, resume) {
     experienceAlignment,
     whyStrong,
     honestGaps,
+    companyIntel: getCompanyIntelligence(job.company, job),
   };
 }
 
@@ -1806,15 +1808,12 @@ export async function fetchLivePublicJobs(
     };
   });
 
-  // Sort by fit score + verified direct preference + freshness (return up to 65 real discovered jobs!)
-  const ranked = scoredAll
-    .filter((j) => j.score >= 28)
-    .sort((a, b) => {
-      if (Math.abs(b.score - a.score) >= 5) return b.score - a.score;
-      if (Boolean(b.verifiedDirect) !== Boolean(a.verifiedDirect)) return b.verifiedDirect ? 1 : -1;
-      return (a.daysAgo ?? 99) - (b.daysAgo ?? 99);
-    })
-    .slice(0, 65);
+  // Diversified & reputation-balanced ranking:
+  // Top 10 jobs are GUARANTEED 10 different companies, balancing Qualification Match + Employer Stability/Reputation!
+  const ranked = diversifyAndRankJobs(
+    scoredAll.filter((j) => j.score >= 28),
+    { uniqueTopN: 10, maxPerCompanyTotal: 2 }
+  ).slice(0, 65);
 
   const directCount = ranked.filter((j) => j.verifiedDirect).length;
   const jsearchCount = ranked.filter((j) => String(j.source || '').includes('JSearch')).length;

@@ -50,15 +50,23 @@ try {
   const guardrailOk = allow1 && allow2 && !block1 && !block2 && !genRes.blockedOffTopic && offRes.blockedOffTopic && Boolean(genRes.strategyCard);
   console.log(`Career-Only Guardrail: ${guardrailOk ? 'PASS' : 'FAIL'} (allowGeneralAI=${allow1}, allowBurnout=${allow2}, blockRecipe=${!block1}, blockSports=${!block2}, offTopicBlocked=${offRes.blockedOffTopic})`);
 
-  console.log('\n=== 3. BROAD 30-75+ MULTI-SOURCE LIVE JOB ENGINE CHECK ===');
+  console.log('\n=== 3. BROAD MULTI-SOURCE LIVE JOB ENGINE + COMPANY DIVERSITY & RATINGS ===');
   const live = await jobEngine.fetchLivePublicJobs(sample.SAMPLE_RESUME, { maxAgeDays: 30, includeExpansionFeeds: true });
+  const top10 = live.jobs.slice(0, 10);
+  const top10Companies = top10.map((j) => String(j.company || '').toLowerCase().trim());
+  const uniqueTop10Count = new Set(top10Companies).size;
+  const allHaveCompanyIntel = live.jobs.every(
+    (j) => j.companyIntel && typeof j.companyIntel.overall === 'number' && typeof j.companyIntel.workLifeBalance === 'number' && j.companyIntel.sizeTier
+  );
   console.log(`Live Jobs Returned: ${live.jobs.length} (Direct ATS: ${live.directCount}, Boards Scanned: ${live.boardsScanned})`);
+  console.log(`Top 10 Company Diversity: ${uniqueTop10Count}/${top10.length} UNIQUE companies (${top10.slice(0, 5).map((j) => `${j.company} [${j.companyIntel?.overall}/5 · ${j.companyIntel?.sizeTier}]`).join(', ')})`);
+  console.log(`All Jobs Carry 5-Marker Employer Intelligence Ratings: ${allHaveCompanyIntel}`);
 
-  console.log('\n=== 4. 3D GIA SPRITES, BRAND PURITY & .PRIVATE_REFS EXCLUSION ===');
+  console.log('\n=== 4. 3D GIA SPRITES (16), BRAND PURITY & .PRIVATE_REFS EXCLUSION ===');
   const publicDir = path.resolve('public');
   const distDir = path.resolve('dist');
   const avatarFiles = fs.readdirSync(path.join(publicDir, 'assets', 'gia-avatar')).filter((f) => f.endsWith('.png'));
-  console.log(`3D Pixar-Style Gia Sprites (${avatarFiles.length}/14):`, avatarFiles.join(', '));
+  console.log(`3D Pixar-Style Gia Sprites (${avatarFiles.length}/16):`, avatarFiles.join(', '));
 
   const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
   const logoSrc = fs.readFileSync(path.resolve('src/components/StrateGiaLogo.jsx'), 'utf8');
@@ -79,7 +87,9 @@ try {
     digest.reports.security.passed &&
     digest.reports.branding.passed &&
     guardrailOk &&
-    avatarFiles.length === 14 &&
+    avatarFiles.length === 16 &&
+    uniqueTop10Count === top10.length &&
+    allHaveCompanyIntel &&
     !hasByGia &&
     !privateRefLeaked &&
     live.jobs.length >= 20;
@@ -88,7 +98,7 @@ try {
     console.error('DAILY QA ASSERTION FAILED');
     process.exitCode = 1;
   } else {
-    console.log('\nALL AUTOMATED QA, CAREER GUARDRAIL, BRAND PURITY & ZERO-TRUST SECURITY CHECKS PASSED!');
+    console.log('\nALL AUTOMATED QA, COMPANY DIVERSITY, EMPLOYER RATINGS, DANCE SPRITES & ZERO-TRUST SECURITY CHECKS PASSED!');
   }
 } finally {
   await server.close();
