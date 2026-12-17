@@ -81,7 +81,14 @@ function recomputeAudit(packet, resume) {
 }
 
 function buildStateForResume(resumeInput, seedJobsInput = null) {
-  const resume = normalizeResumeRolesTense(JSON.parse(JSON.stringify(resumeInput)));
+  const cloned = JSON.parse(JSON.stringify(resumeInput));
+  const resume = {
+    ...cloned,
+    experience: (cloned.experience || []).map((r) => ({
+      ...r,
+      isCurrent: isCurrentRole(r.dates, r.isCurrent),
+    })),
+  };
   const rawJobs = seedJobsInput || (resume.isSample ? SAMPLE_JOBS : buildDynamicStarterJobs(resume));
   const jobs = rawJobs.map((j) => scoreJobAgainstResume(j, resume)).sort((a, b) => b.score - a.score);
   const topIds = jobs.filter((j) => j.isTopQualified).slice(0, 3).map((j) => j.id);
@@ -108,6 +115,7 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
     };
   });
   return {
+    schemaVersion: 2,
     resume,
     jobs,
     queuedJobIds: queueIds,
@@ -218,6 +226,10 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed?.resume?.contact?.fullName && Array.isArray(parsed?.jobs)) {
+          // Auto-migrate stale v1 cached workspaces (old 3-job lists / pre-mutated packets) while keeping user's uploaded resume!
+          if (!parsed.schemaVersion || parsed.schemaVersion < 2) {
+            return buildStateForResume(parsed.resume, parsed.resume.isSample ? SAMPLE_JOBS : null);
+          }
           return parsed;
         }
       }
@@ -274,6 +286,7 @@ export default function App() {
   const fileInputRef = useRef(null);
   const backupInputRef = useRef(null);
   const autoAiAttemptedRef = useRef(new Set());
+  const inFlightAiRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -295,24 +308,32 @@ export default function App() {
     } catch {}
   }, [geminiApiKey, geminiModel]);
 
-  // Zero-click automatic Gemini 3.5 AI unlock via private #unlock=... URL hash (never sent to servers; stripped immediately from URL bar)
+  // Zero-click automatic Gemini 3.5 AI unlock via private #unlock=... (or ?unlock=...) link; stripped immediately from URL bar
   useEffect(() => {
     const rawHash = window.location.hash || '';
-    const match = rawHash.match(/(?:^#|&)unlock=([^&]+)/i);
-    if (!match) return;
-    const code = decodeURIComponent(match[1]).trim();
-    // Immediately scrub the access code from the visible URL bar & browser history
-    try {
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    } catch {}
+    const hashMatch = rawHash.match(/(?:^#|&)unlock=([^&]+)/i);
+    const searchParams = new URLSearchParams(window.location.search || '');
+    const rawCode = hashMatch ? decodeURIComponent(hashMatch[1]) : searchParams.get('unlock') || '';
+    const code = rawCode.trim();
     if (!code) return;
+    // Immediately scrub the token from the visible URL bar & browser history
+    try {
+      searchParams.delete('unlock');
+      const cleanQuery = searchParams.toString();
+      window.history.replaceState(null, '', window.location.pathname + (cleanQuery ? `?${cleanQuery}` : ''));
+    } catch {}
     unlockBuiltInGeminiKey(code)
       .then((unlocked) => {
         setGeminiApiKey(unlocked.apiKey);
         setGeminiModel(unlocked.defaultModel || 'gemini-3.5-flash-lite');
         setVaultMsg(`✓ Built-in Gemini AI (${unlocked.defaultModel}) unlocked automatically on this device.`);
+        const tid = Date.now();
+        setToasts((t) => [...t, { id: tid, msg: '✓ Gemini 3.5 AI is active! Resumes will automatically tailor and polish with AI.' }]);
+        setTimeout(() => setToasts((t) => t.filter((x) => x.id !== tid)), 4500);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setVaultMsg(err?.message || 'Could not unlock AI link.');
+      });
   }, []);
 
   // Close any open modal or drawer on Escape key
@@ -371,6 +392,7 @@ export default function App() {
     try {
       const rawText = await extractTextFromFile(file);
       const parsedProfile = parseResumeTextToProfile(rawText, file.name);
+      autoAiAttemptedRef.current.clear();
       const nextState = buildStateForResume(parsedProfile);
       setState(nextState);
       setUploadModalOpen(false);
@@ -393,6 +415,7 @@ export default function App() {
     setUploadError('');
     try {
       const parsedProfile = parseResumeTextToProfile(raw, 'Pasted Resume');
+      autoAiAttemptedRef.current.clear();
       const nextState = buildStateForResume(parsedProfile);
       setState(nextState);
       setPastedResumeText('');
@@ -626,33 +649,42 @@ export default function App() {
     }
   };
 
-  // Automatically run live Gemini 3.5 tailoring when entering Step 3 or Step 4 so bullets are visibly AI-crafted without manual clicking!
+  // Automatically run live Gemini 3.5 tailoring & executive editing with zero manual clicking!
+  // Fires immediately in background after uploading a resume AND whenever viewing Step 3 or Step 4 for an untailored job.
   useEffect(() => {
-    if (!effectiveGeminiKey || (step !== 3 && step !== 4) || !activeJob || !activePacket || aiBusy) return;
+    const shouldAutoRun = !state.resume?.isSample || step === 3 || step === 4;
+    if (!effectiveGeminiKey || !shouldAutoRun || !activeJob || !activePacket || inFlightAiRef.current) return;
     if (activePacket.aiTailoredWith) return;
     const attemptKey = `${state.resume?.contact?.fullName || ''}:${activeJob.id}`;
     if (autoAiAttemptedRef.current.has(attemptKey)) return;
     autoAiAttemptedRef.current.add(attemptKey);
+    inFlightAiRef.current = true;
 
-    let cancelled = false;
+    const targetJobId = activeJob.id;
+    const targetJobTitle = activeJob.title;
+    const snapResume = state.resume;
+    const snapPacket = activePacket;
+    const snapJob = activeJob;
+
     setAiBusy(true);
-    refinePacketWithGemini(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel)
+    refinePacketWithGemini(snapPacket, snapJob, snapResume, effectiveGeminiKey, geminiModel)
       .then((updated) => {
-        if (cancelled) return;
-        const audited = recomputeAudit(updated, state.resume);
-        setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: audited } }));
-        notify(`Gemini 3.5 automatically tailored and polished your bullets for ${activeJob.title}.`);
+        const audited = recomputeAudit(updated, snapResume);
+        setState((prev) => ({
+          ...prev,
+          packets: { ...prev.packets, [targetJobId]: audited },
+        }));
+        notify(`✓ Gemini AI (${audited.aiTailoredWith}) tailored & edited your bullets for ${targetJobTitle}!`);
       })
       .catch((err) => {
-        if (!cancelled) notify(`Gemini auto-tailor paused: ${err.message}`);
+        autoAiAttemptedRef.current.delete(attemptKey);
+        notify(`Gemini auto-tailor paused: ${err.message}`);
       })
       .finally(() => {
-        if (!cancelled) setAiBusy(false);
+        inFlightAiRef.current = false;
+        setAiBusy(false);
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [effectiveGeminiKey, step, activeJob?.id, activePacket?.aiTailoredWith, state.resume?.contact?.fullName, geminiModel]);
+  }, [effectiveGeminiKey, step, activeJob?.id, activePacket?.aiTailoredWith, state.resume?.isSample, state.resume?.contact?.fullName, geminiModel]);
 
   const handleAutoFixEditorial = () => {
     if (!activeJob || !activePacket) return;
@@ -765,14 +797,15 @@ export default function App() {
             >
               <Upload size={14} /> Upload Your Resume
             </button>
-            <button
-              type="button"
-              className={`btn btn-sm ${effectiveGeminiKey ? 'btn-green' : 'btn-soft'}`}
-              title={effectiveGeminiKey ? `Gemini AI active (${geminiModel})` : 'Unlock built-in Gemini 3.5 AI or paste your key'}
-              onClick={() => setSettingsOpen(true)}
-            >
-              <Sparkles size={13} /> {effectiveGeminiKey ? 'Gemini AI Active' : 'Unlock Gemini AI'}
-            </button>
+            {effectiveGeminiKey ? (
+              <span className="badge badge-green" title={`Gemini AI active (${geminiModel}) — automatically tailoring & polishing resumes`}>
+                <Sparkles size={12} /> ✓ Gemini 3.5 AI Active
+              </span>
+            ) : (
+              <span className="badge badge-green" title="Resumes are parsed and stored 100% locally in your browser">
+                <ShieldCheck size={12} /> 100% Private · Local
+              </span>
+            )}
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
             </button>

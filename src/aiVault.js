@@ -1,14 +1,14 @@
 // Zero-Knowledge AES-256-GCM Encrypted Gemini AI Key Vault (PBKDF2-SHA256, 310,000 iterations)
 // Plaintext API keys are NEVER stored in source code or public builds.
-// Decrypted only in browser memory/sessionStorage when the owner enters the AI Access Code.
+// Decrypted only locally in the user browser via private Auto-AI link or Access Code.
 
 export const ENCRYPTED_AI_VAULT = {
-  v: 1,
+  v: 2,
   alg: "AES-256-GCM",
   iterations: 310000,
-  saltB64: "iYzXnUGWJmYv6KWeMj/qZA==",
-  ivB64: "mgI8FV71RdFaMzt3",
-  ciphertextB64: "APLc/8ThdfLf/wyZi7V7+PeB2Jfy9JrwzjpezvxppzqPyUGAKm2T/ffqR5mOqw3lKzLhbvZsujky8OTg9y9nIlKhWlJ3FiGZnWpVii1WHnkZA7Z6AywIFOl/0ifpWAYg7/3m/wH2eJyqOMOUIVrhxSKuK9iceCGOwg==",
+  saltB64: "zA1ruuBtr3mBxd3uhP0PrA==",
+  ivB64: "0OAdEWXQ7FRvpQtI",
+  ciphertextB64: "3kP+cNSTcBoG47LPriF0EXblDUOQ5z8rsr1CUgZvVhu1BoWqgqR79mNTJPSi4ji8yHLBiPsUg8cxFW3UdWe0F0nZi1m68qCGGJC23/T5wqOrEjdI6WVJPTbUtnQ9qpJI63eBMpkhim5PzfPjKXd400Hlaa11a9Biag==",
   defaultModel: "gemini-3.5-flash-lite",
 };
 
