@@ -1,11 +1,11 @@
 // Labor Economist & Future-of-Work Agent (MIT / Wharton Labor Economics Standard)
 // Powers Tab 1's 5-Year AI Resilience & Market Growth Scores, Gia's Resume Leverage Audit,
-// Tab 2's "Ask Gia" Future-of-Work Studio (with Google Search Grounding), and Tab 3's
-// "Ask Gia: Why Am I Qualified?" pop-in coach.
+// Tab 2's "Ask Gia" Future-of-Work Studio (supporting BOTH general career questions AND
+// resume-tailored advice while strictly enforcing a career-only topic guardrail),
+// and Tab 3's "Ask Gia: Why Am I Qualified?" pop-in coach.
 
 import {
   getProfileMeta,
-  detectPrimaryDomain,
   buildDynamicStrengths,
   scrubAiGiveaways,
   callGeminiWithGrounding,
@@ -134,6 +134,35 @@ const DOMAIN_AI_RESILIENCE = {
   },
 };
 
+// Strict Career-Only Topic Guardrail
+// Permits BOTH personalized resume questions AND broad/general career questions
+// (career transitions, AI impact on jobs, upskilling, layoffs, burnout, salaries, workplace,
+// certifications, freelancing, leadership, etc.), while warmly declining unrelated topics.
+const CAREER_TOPIC_RE = /\b(career|careers|job|jobs|work|workplace|role|roles|position|positions|hiring|hire|recruiter|recruiting|resume|cv|cover letter|ats|interview|interviews|salary|salaries|pay|compensation|negotiate|negotiation|offer|offers|raise|promotion|layoff|laid off|unemployed|unemployment|employment|burnout|burnt out|burned out|exhausted|drained|stress|stressed|pivot|pivoting|transition|transitioning|switch|switching|field|fields|industry|industries|profession|professions|upskill|upskilling|reskill|certification|certifications|certificate|degree|masters|mba|bootcamp|course|courses|skill|skills|transferable|portfolio|linkedin|networking|referral|referrals|manager|boss|coworker|coworkers|colleague|team|corporate|startup|remote|hybrid|onsite|freelance|freelancing|consulting|consultant|contractor|side hustle|business|founder|entrepreneur|ai|artificial intelligence|automation|automate|automating|replace|replacing|future of work|market|economy|economic|roadmap|plan|5-year|90-day|gap|career gap|mentor|coach|coaching|product|engineering|software|data|analytics|marketing|sales|finance|accounting|healthcare|nursing|clinical|cybersecurity|legal|paralegal|hr|human resources|operations|supply chain|design|ux|ui|teaching|education|trades|electrician|compliance|governance|project management|program management|proposal|customer success|support|admin|assistant|writing|copywriting|biotech|pharma)\b/i;
+
+const CLEARLY_OFF_TOPIC_RE = /\b(recipe|recipes|bake|baking|cook|cooking|ingredients|cake|pasta|pizza|dinner|breakfast|cocktail|calorie|diet|workout|weight loss|movie|movies|netflix|tv show|celebrity|gossip|kardashian|taylor swift|horoscope|astrology|zodiac|tarot|dating|boyfriend|girlfriend|tinder|hinge|breakup|marriage advice|football|basketball|nfl|nba|mlb|soccer|world cup|super bowl|weather|forecast|temperature|flight|hotel|vacation|itinerary|tourist|video game|minecraft|fortnite|pokemon|crypto|bitcoin|dogecoin|stock pick|buy tesla|president|election|democrat|republican|politics|symptom|symptoms|diagnosis|medication|prescription|headache|rash|write me a poem|tell me a joke|riddle|trivia|capital of|translate this|solve this integral|homework)\b/i;
+
+const SHORT_GREETING_OR_FOLLOWUP_RE = /^(hi|hey|hello|good morning|good afternoon|good evening|thanks|thank you|ok|okay|yes|no|tell me more|expand on that|go deeper|what else|what next|help|i need help|where do i start|i feel overwhelmed|i am exhausted|im exhausted|i'm exhausted|im so tired|i'm so tired)[!.?\s]*$/i;
+
+export function isCareerRelatedQuestion(question = '') {
+  const clean = String(question || '').trim();
+  if (!clean) return false;
+  if (SHORT_GREETING_OR_FOLLOWUP_RE.test(clean)) return true;
+
+  const hasCareerSignal = CAREER_TOPIC_RE.test(clean);
+  const hasOffTopicSignal = CLEARLY_OFF_TOPIC_RE.test(clean);
+
+  // If it clearly mentions off-topic subjects without career framing (e.g., "give me a chocolate cake recipe"), block it.
+  if (hasOffTopicSignal && !hasCareerSignal) return false;
+  // If it explicitly matches career/work/AI-transition vocabulary, allow it.
+  if (hasCareerSignal) return true;
+  // For ambiguous short phrasing that mentions neither (e.g., "how tall is the Eiffel Tower?"), block off-topic trivia.
+  return false;
+}
+
+export const OFF_TOPIC_BOUNDARY_REPLY =
+  'I would love to chat, though I am strictly your dedicated career strategist inside StrateGia. I focus exclusively on career transitions, how AI is changing industries, job searching, resumes, interviews, salaries, upskilling, and easing job-search burnout. Ask me anything about your career or what fields to explore next, and I am right here for you.';
+
 export function getCareerAiResilience(domainKey, roleTitle = '') {
   const base = DOMAIN_AI_RESILIENCE[domainKey] || DOMAIN_AI_RESILIENCE.general;
   const t = String(roleTitle || '').toLowerCase();
@@ -144,7 +173,7 @@ export function getCareerAiResilience(domainKey, roleTitle = '') {
     boost = -14;
   }
   const score = Math.max(45, Math.min(98, base.resilienceScore + boost));
-  const tier = score >= 85 ? 'High AI Resilience' : score >= 75 ? 'Strong Human Moat' : 'Evolving — Upskill Recommended';
+  const tier = score >= 85 ? 'High AI Resilience' : score >= 75 ? 'Strong Human Moat' : 'Evolving · Upskill Recommended';
   return {
     ...base,
     resilienceScore: score,
@@ -152,32 +181,30 @@ export function getCareerAiResilience(domainKey, roleTitle = '') {
   };
 }
 
-// Tab 1: Gia's Resume Leverage Audit (identifies undersold wins, missing metrics, weak verbs, outdated phrasing)
+// Tab 1: Gia's Resume Leverage Audit
 export function buildResumeLeverageAudit(resume) {
   const allFacts = (resume?.experience || []).flatMap((r) =>
     (r.facts || []).map((f) => ({ id: f.id, text: f.text, role: r.role, company: r.company }))
   );
   const findings = [];
 
-  // 1. Missing metrics check
   const noMetricFacts = allFacts.filter((f) => !/\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(f.text));
   if (noMetricFacts.length > Math.max(2, Math.floor(allFacts.length * 0.55))) {
     findings.push({
       severity: 'high',
       category: 'Undersold Impact (Add Numbers)',
       title: `${noMetricFacts.length} of ${allFacts.length} bullets have no concrete numbers or scale yet`,
-      detail: `Recruiters scan for scope in 6 seconds. Consider adding truthful scale in your "Unlisted Wins" box (team size, # of proposals/projects/sites per quarter, hours saved, or on-time rate) for facts like ${noMetricFacts.slice(0, 3).map((x) => x.id).join(', ')}.`,
+      detail: `Recruiters scan for scope in 6 seconds. Add truthful scale in your "Unlisted Wins" box (team size, projects per quarter, hours saved, or on-time rate) for facts like ${noMetricFacts.slice(0, 3).map((x) => x.id).join(', ')}.`,
     });
   } else {
     findings.push({
       severity: 'good',
       category: 'Strong Quantified Proof',
       title: `${allFacts.length - noMetricFacts.length} of ${allFacts.length} bullets already carry concrete metrics`,
-      detail: 'Your resume gives hiring managers tangible proof of scale. StrateGia will lock these exact figures so AI never alters or fabricates them.',
+      detail: 'Your resume gives hiring managers tangible proof of scale. StrateGia locks these exact figures so AI never alters or invents them.',
     });
   }
 
-  // 2. Weak passive/gerund openers
   const weakOpeners = allFacts.filter((f) =>
     /^(working|responsible for|helped|assisted|duties included|tasked with|participated in)\b/i.test(f.text.trim())
   );
@@ -190,18 +217,16 @@ export function buildResumeLeverageAudit(resume) {
     });
   }
 
-  // 3. Short / sparse bullets
   const ultraShort = allFacts.filter((f) => f.text.trim().split(/\s+/).length < 7);
   if (ultraShort.length) {
     findings.push({
       severity: 'medium',
       category: 'Brief Bullets Missing Outcome Context',
       title: `${ultraShort.length} short bullet${ultraShort.length > 1 ? 's' : ''} could show more scope`,
-      detail: `Look at ${ultraShort.slice(0, 3).map((x) => x.id).join(', ')} — adding one clause about who benefited or what system/process you supported lifts ATS match scores immediately.`,
+      detail: `Look at ${ultraShort.slice(0, 3).map((x) => x.id).join(', ')}: adding one short clause about who benefited or what system you supported lifts ATS match scores immediately.`,
     });
   }
 
-  // 4. Summary & Skills readiness
   const skillCount = (resume?.technicalProficiencies || []).length + (resume?.coreCompetencies || []).length;
   if (skillCount < 8) {
     findings.push({
@@ -224,24 +249,24 @@ export function buildResumeLeverageAudit(resume) {
 
 export const ASK_GIA_PRESETS = [
   {
+    id: 'ai-other-careers',
+    label: 'What careers should I transition to if AI changes my role?',
+    prompt: 'What other careers should I consider transitioning to if AI automates parts of my work over the next 5 years?',
+  },
+  {
+    id: 'burned-out-plan',
+    label: 'I am mentally drained — give me a calm weekly plan',
+    prompt: 'I am mentally too drained to apply to dozens of jobs. Give me a calm, low-stress, high-converting weekly plan.',
+  },
+  {
     id: 'ai-5yr',
     label: 'How is AI changing my field over 5 years?',
     prompt: 'How is AI changing the nature of my field, and how should I prepare to excel over the next 5 years?',
   },
   {
-    id: 'roadmap-5yr',
-    label: 'Build my 5-Year Future-Proof Roadmap',
-    prompt: 'Build my personalized 5-Year Future-Proof Career & Upskilling Roadmap based on my real resume.',
-  },
-  {
-    id: 'automate-vs-moat',
-    label: 'What will AI automate vs. my human moat?',
-    prompt: 'Which parts of my job will AI automate vs. which skills make me irreplaceable?',
-  },
-  {
-    id: 'unemployed-battle-plan',
-    label: '90-Day High-Converting Job Search Plan',
-    prompt: "I've been unemployed for 3+ months—give me a high-converting weekly battle plan.",
+    id: 'fast-certs',
+    label: 'High-ROI careers & certs without going back to school',
+    prompt: 'What high-growth, AI-resilient careers can someone pivot into using short certifications without going back for a 4-year degree?',
   },
   {
     id: 'pivot-compare',
@@ -261,25 +286,50 @@ function buildDeterministicGiaResponse(question, resume) {
   let reply = '';
   let strategyCard = null;
 
-  if (/unemployed|3\+ months|battle plan|weekly/i.test(qLow)) {
+  if (/\b(other careers|transition|transitioning|switch|switching|automate|automates|replace|future[- ]proof|safe from ai|certifications?|without going back to school)\b/i.test(qLow)) {
+    const p1 = pivots[0]?.title || 'AI Operations & Workflow Manager';
+    const p2 = pivots[1]?.title || 'Customer Implementation & Enablement Lead';
     reply =
-      `First, take a breath—a 3+ month search in today's market is about hiring friction, not your capability. With ${meta.yearsLabel} across ${domain.label} (most recently ${meta.primaryRole} at ${meta.primaryEmployer}), your goal is shifting from high-volume cold applying to high-precision 80%+ matches.\n\n` +
-      `Here is the weekly rhythm that converts fastest right now:\n` +
-      `1. Focus 70% of energy on roles posted in the past 7–14 days where you score 80%+ in Tab 3 (both ${strengths.bestFitTitles[0]?.title || meta.primaryRole} and adjacent roles like ${pivots[0]?.title || 'Operations Lead'}).\n` +
-      `2. Send 8–10 tailored, human-toned resumes per week using Tab 4 + Tab 5's 4-sentence Warm Door note directly to the hiring manager or team lead—never generic templates.\n` +
-      `3. Protect your energy: cap active job-board searching at 90 minutes/day, then spend 30 minutes sharpening one high-leverage AI workflow skill (${resilience.upskillingLever}).`;
+      `Great question, and you are smart to think ahead. When AI automates routine drafting, data cleanup, or basic scheduling, hiring demand shifts sharply toward roles anchored in human accountability, regulatory trust, complex judgment, and messy real-world coordination.\n\n` +
+      `Here are four high-growth, AI-resilient career tracks worth considering (both generally and paired with your ${domain.label} background):\n` +
+      `1. AI Governance, Compliance & Risk Operations (90+ AI resilience): Organizations urgently need humans to audit AI outputs, manage privacy/regulatory frameworks, and verify quality.\n` +
+      `2. Healthcare & Clinical Operations / Health-Tech Implementation (92+ AI resilience): High human trust, strict regulatory oversight, and strong 5-year job growth without requiring a medical degree.\n` +
+      `3. Revenue Operations, Implementation & Enterprise Customer Success (86+ AI resilience): Translating complex client needs into working systems requires empathy and cross-team ownership.\n` +
+      `4. Your closest personalized bridges: ${p1} and ${p2}, where your verified strengths (${meta.topSkills.slice(0, 3).join(', ') || 'stakeholder coordination'}) already cover most of the job description.`;
 
     strategyCard = {
       id: `card-${Date.now()}`,
-      type: '90-Day Action Plan',
-      title: `90-Day High-Converting Battle Plan for ${meta.firstName}`,
+      type: 'AI-Resilient Career Transition Map',
+      title: `Top AI-Resilient Careers to Consider (${meta.firstName})`,
       createdAt: new Date().toISOString(),
-      horizon: '90 Days',
+      horizon: '2026–2031 Outlook',
+      aiResilienceScore: 91,
+      milestones: [
+        { phase: 'Track 1 · AI Governance & Quality Ops', focus: 'High demand across enterprise & federal teams; bridge with short NIST AI RMF / compliance micro-credentials.' },
+        { phase: 'Track 2 · Healthcare & Regulated Ops', focus: 'Strong growth (+16% 5-yr outlook) where human accountability and stakeholder trust cannot be automated.' },
+        { phase: `Track 3 · Your Fastest Bridge (${p1})`, focus: `Uses your real ${domain.label} skills immediately so you can transition without starting from zero.` },
+      ],
+    };
+  } else if (/drained|burnout|burnt out|burned out|exhausted|overwhelmed|tired|stress|unemployed|3\+ months|battle plan|weekly/i.test(qLow)) {
+    reply =
+      `Take a real breath first. When job searching leaves you mentally too drained to even think, the answer is NEVER to push harder for 6 hours a day. It is to cut 80% of the noise and let StrateGia carry the repetitive work for you.\n\n` +
+      `Here is a calm, low-stress weekly rhythm built for tired brains:\n` +
+      `1. Cap job-search time at 45–60 minutes per day, 4 days a week. Protect your evenings and weekends without guilt.\n` +
+      `2. Ignore giant 200-job feeds. Open Tab 3, filter to 80%+ matches posted in the last 14 days, and queue just 2 strong roles per session.\n` +
+      `3. Let Tab 4 and Tab 5 handle the writing: review the truth-locked bullets in 3 minutes, download your clean PDF, copy the 4-sentence hiring-manager note, and close your laptop.\n` +
+      `4. You already have ${meta.yearsLabel} of real proof as ${meta.primaryRole}. Quality beats frantic volume every single time.`;
+
+    strategyCard = {
+      id: `card-${Date.now()}`,
+      type: 'Calm Low-Stress Weekly Plan',
+      title: `Anti-Burnout 60-Min/Day Career Relief Plan (${meta.firstName})`,
+      createdAt: new Date().toISOString(),
+      horizon: 'Weekly Rhythm',
       aiResilienceScore: resilience.resilienceScore,
       milestones: [
-        { phase: 'Days 1–14 · Calibration', focus: `Lock your truth-verified Master Profile, tailor 6–8 top-matched applications across ${strengths.bestFitTitles.slice(0, 2).map((t) => t.title).join(' & ')}, and send Warm Door notes.` },
-        { phase: 'Days 15–45 · Pipeline Momentum', focus: `Expand into 1 high-upside pivot track (${pivots[0]?.title || 'Adjacent Operations Lead'}) while running 2 mock interview & gap-framing rehearsals/week in Tab 6.` },
-        { phase: 'Days 46–90 · Closing & Leverage', focus: `Turn recruiter screens into final rounds with 1-page STAR cheat sheets and negotiate total compensation using Tab 6's Harvard PON scripts.` },
+        { phase: 'Mon & Tue · 45 Min Precision Queue', focus: `Let StrateGia score live postings and shortlist 2 roles scoring 80%+ across ${strengths.bestFitTitles[0]?.title || meta.primaryRole}.` },
+        { phase: 'Wed & Thu · 45 Min Tailored Packets', focus: 'Approve truth-locked bullets, export clean PDFs, send 2 warm 4-sentence hiring-manager notes, then step away.' },
+        { phase: 'Fri · Rest & 20-Min Confidence Check', focus: `Update your calm tracker in Tab 6 and spend 20 minutes practicing one interview story or exploring ${pivots[0]?.title || 'a future pivot'}.` },
       ],
     };
   } else if (/compare|pivot/i.test(qLow)) {
@@ -289,10 +339,10 @@ function buildDeterministicGiaResponse(question, resume) {
     const r2 = getCareerAiResilience(domain.primary, p2.title);
     reply =
       `Let's compare your core track against your top two realistic pivot paths based strictly on your ${meta.yearsLabel} background:\n\n` +
-      `• Current Core Track — ${meta.primaryRole}: AI Resilience ${resilience.resilienceScore}/100 (${resilience.growthOutlook}). Fastest time-to-offer because recruiters immediately recognize your title and tools (${meta.topSkills.slice(0, 4).join(', ')}).\n` +
-      `• Pivot Option 1 — ${p1.title} (${p1.salaryBand}): AI Resilience ${r1.resilienceScore}/100. ${p1.why}\n` +
-      `• Pivot Option 2 — ${p2.title} (${p2.salaryBand}): AI Resilience ${r2.resilienceScore}/100. ${p2.why}\n\n` +
-      `My strategist recommendation: run a 70/30 split—70% of applications in your core track for speed, and 30% targeting ${p1.title} for upside.`;
+      `• Current Core Track (${meta.primaryRole}): AI Resilience ${resilience.resilienceScore}/100 (${resilience.growthOutlook}). Fastest time-to-offer because recruiters immediately recognize your title and tools (${meta.topSkills.slice(0, 4).join(', ')}).\n` +
+      `• Pivot Option 1 (${p1.title}, ${p1.salaryBand}): AI Resilience ${r1.resilienceScore}/100. ${p1.why}\n` +
+      `• Pivot Option 2 (${p2.title}, ${p2.salaryBand}): AI Resilience ${r2.resilienceScore}/100. ${p2.why}\n\n` +
+      `My calm recommendation: run a 70/30 split. Put 70% of your applications into your core track for interview speed, and 30% into ${p1.title} for long-term upside.`;
 
     strategyCard = {
       id: `card-${Date.now()}`,
@@ -307,12 +357,16 @@ function buildDeterministicGiaResponse(question, resume) {
         { phase: `Pivot 2: ${p2.title}`, focus: `Band ${p2.salaryBand} · AI Resilience ${r2.resilienceScore}/100 · ${p2.why}` },
       ],
     };
+  } else if (/^(hi|hey|hello|good morning|good afternoon|good evening|help|where do i start)/i.test(qLow)) {
+    reply =
+      `Hi ${meta.firstName}, take a breath. You do not have to figure out your whole career in one sitting.\n\n` +
+      `You can ask me general career questions (like which careers are thriving alongside AI, how to pivot without another degree, or how to negotiate pay) OR resume-specific questions grounded in your ${domain.label} background. Tell me what is weighing on you most today and we will break it into one calm next step.`;
   } else {
     reply =
-      `Here is the honest 2026–2031 labor-economics read for your exact track in ${domain.label} (5-Year AI Resilience Score: ${resilience.resilienceScore}/100 · ${resilience.growthOutlook}):\n\n` +
+      `Here is a calm, clear 2026–2031 read grounded in labor-market shifts and your track in ${domain.label} (5-Year AI Resilience Score: ${resilience.resilienceScore}/100, ${resilience.growthOutlook}):\n\n` +
       `• What AI is automating fast: ${resilience.automatable}\n` +
-      `• What makes YOU irreplaceable (your human moat): ${resilience.humanMoat}\n` +
-      `• Your highest-ROI move right now: pair your verified strengths (${meta.topSkills.slice(0, 4).join(', ') || 'cross-functional execution'}) with ${resilience.upskillingLever}. Employers are paying a premium for people who can supervise AI workflows while owning stakeholder judgment and quality accountability.`;
+      `• What makes humans irreplaceable (your moat): ${resilience.humanMoat}\n` +
+      `• Your highest-ROI move right now: pair your verified strengths (${meta.topSkills.slice(0, 4).join(', ') || 'cross-functional execution'}) with ${resilience.upskillingLever}. Employers pay a premium for people who supervise AI workflows while owning stakeholder judgment and final accountability.`;
 
     strategyCard = {
       id: `card-${Date.now()}`,
@@ -322,9 +376,9 @@ function buildDeterministicGiaResponse(question, resume) {
       horizon: '5 Years (2026–2031)',
       aiResilienceScore: resilience.resilienceScore,
       milestones: [
-        { phase: 'Year 1 · Position & Land Strong', focus: `Anchor your resume around human-judgment outcomes (${resilience.humanMoat.slice(0, 110)}) while targeting ${strengths.bestFitTitles.slice(0, 2).map((t) => t.title).join(' or ')}.` },
-        { phase: 'Years 2–3 · AI Workflow Multiplier', focus: `Become the person on your team who owns ${resilience.upskillingLever}—turning 10 hours of manual coordination into repeatable playbooks.` },
-        { phase: 'Years 4–5 · Executive Scope & Upside', focus: `Step into strategic leadership or cross-industry pivots like ${pivots[0]?.title || 'Director of Operations'} where accountability and stakeholder judgment command top-decile pay.` },
+        { phase: 'Year 1 · Position & Land Calmly', focus: `Anchor your resume around human-judgment outcomes (${resilience.humanMoat.slice(0, 110)}) while targeting ${strengths.bestFitTitles.slice(0, 2).map((t) => t.title).join(' or ')}.` },
+        { phase: 'Years 2–3 · AI Workflow Multiplier', focus: `Become the trusted owner of ${resilience.upskillingLever}, turning manual work into repeatable playbooks.` },
+        { phase: 'Years 4–5 · Executive Scope & Upside', focus: `Step into strategic leadership or resilient pivots like ${pivots[0]?.title || 'Director of Operations'} where human judgment commands top pay.` },
       ],
     };
   }
@@ -334,12 +388,26 @@ function buildDeterministicGiaResponse(question, resume) {
     strategyCard,
     grounded: false,
     groundingSources: [],
+    blockedOffTopic: false,
     mode: 'Instant Labor-Economics Model',
   };
 }
 
 export async function askGiaStrategist({ question, resume, history = [], apiKey = '', model = 'gemini-3.5-flash-lite', uid = '' }) {
   const cleanQ = sanitizePromptInput(question).slice(0, 1200);
+
+  // Strict Career-Only Guardrail (runs BEFORE any Gemini call so off-topic queries never burn quota)
+  if (!isCareerRelatedQuestion(cleanQ)) {
+    return {
+      reply: OFF_TOPIC_BOUNDARY_REPLY,
+      strategyCard: null,
+      grounded: false,
+      groundingSources: [],
+      blockedOffTopic: true,
+      mode: 'Career-Only Guardrail',
+    };
+  }
+
   if (!apiKey) {
     return buildDeterministicGiaResponse(cleanQ, resume);
   }
@@ -350,18 +418,23 @@ export async function askGiaStrategist({ question, resume, history = [], apiKey 
   const resilience = getCareerAiResilience(domain.primary, meta.primaryRole);
   const recentHistory = (history || [])
     .slice(-4)
-    .map((m) => `${m.role === 'user' ? 'Candidate' : 'Gia'}: ${String(m.text || '').slice(0, 400)}`)
+    .map((m) => `${m.role === 'user' ? 'User' : 'Gia'}: ${String(m.text || '').slice(0, 400)}`)
     .join('\n');
 
-  const prompt = `You are Gia, the warm, sharp, executive-founder AI Career Strategist and Labor Economist inside "StrateGia by Gia".
-Speak directly to ${meta.firstName} in a warm, calm, encouraging, zero-fluff executive voice. Use real 2026+ labor-market realities (use Google Search grounding when available for current hiring trends, AI impact, and macro shifts).
+  const prompt = `You are Gia, the warm, calming, deeply empathetic executive Career Strategist and Labor Economist inside "StrateGia".
+Your mission is to release job-search stress and give crystal-clear, practical guidance to people who may feel mentally drained.
+
+SCOPE POLICY (CRITICAL):
+- You answer BOTH general career questions (e.g., "what other careers should I consider transitioning to if AI automates X?", "what certifications pay well?", "how do I recover from job search burnout?") AND questions personalized to the user's resume below.
+- You MUST strictly stay on career-related topics ONLY (careers, jobs, AI impact on work, transitions, resumes, interviews, layoffs, burnout/stress from work, salaries, upskilling, networking, freelancing, workplace strategy).
+- If the user asks anything unrelated to careers (recipes, sports, dating, movies, medical advice, politics, unrelated trivia), warmly decline in 2 sentences and redirect back to career questions.
 
 STRICT STYLE GUARDRAILS:
 - NEVER use em-dashes (—). Use commas, colons, or crisp periods instead.
 - NEVER use AI clichés: delve, spearheaded, tapestry, testament, leverage, synergy, dynamic, thrilled, orchestrated, pioneered, results-driven, cutting-edge, fostered, landscape, beacon, unwavering.
-- NEVER invent fake experience not in the candidate's profile below.
+- NEVER invent fake experience not in the user's profile below. If they ask a general career question, answer it broadly AND briefly note how it connects to their background when helpful.
 
-CANDIDATE PROFILE:
+USER RESUME CONTEXT (for personalization when relevant):
 - Name: ${meta.firstName} (${meta.yearsLabel}, Seniority: ${domain.seniority})
 - Primary Field: ${domain.label} (5-Yr AI Resilience Baseline: ${resilience.resilienceScore}/100)
 - Most Recent Role: ${meta.primaryRole} at ${meta.primaryEmployer}
@@ -372,21 +445,21 @@ CANDIDATE PROFILE:
 RECENT CONVERSATION:
 ${recentHistory || 'First turn'}
 
-CANDIDATE QUESTION:
+USER QUESTION:
 ${cleanQ}
 
 Return ONLY valid JSON (no markdown fences) with this exact structure:
 {
-  "reply": "Warm, concrete, structured coaching answer in 2-4 crisp short paragraphs or bulleted points (140-260 words, zero em-dashes, zero banned words).",
+  "reply": "Warm, calming, concrete coaching answer in 2-4 crisp short paragraphs or bullet points (140-260 words, zero em-dashes, zero banned words).",
   "strategyCard": {
-    "type": "5-Year Future-Proof Roadmap" or "90-Day Action Plan" or "Career Strategy Brief",
-    "title": "Short specific title tailored to ${meta.firstName}",
+    "type": "5-Year Future-Proof Roadmap" or "AI Career Transition Map" or "Calm Weekly Plan" or "Career Strategy Brief",
+    "title": "Short specific title",
     "horizon": "5 Years (2026-2031)" or "90 Days",
     "aiResilienceScore": ${resilience.resilienceScore},
     "milestones": [
-      {"phase": "Phase 1 label", "focus": "Specific actionable step grounded in their real skills"},
-      {"phase": "Phase 2 label", "focus": "Specific actionable step"},
-      {"phase": "Phase 3 label", "focus": "Specific actionable step"}
+      {"phase": "Step 1 label", "focus": "Specific actionable guidance"},
+      {"phase": "Step 2 label", "focus": "Specific actionable guidance"},
+      {"phase": "Step 3 label", "focus": "Specific actionable guidance"}
     ]
   }
 }`;
@@ -423,6 +496,7 @@ Return ONLY valid JSON (no markdown fences) with this exact structure:
       strategyCard: card,
       grounded: Boolean(res.grounded),
       groundingSources: res.groundingSources || [],
+      blockedOffTopic: false,
       mode: `Gemini (${res.modelUsed})${res.grounded ? ' · Live Web Grounded' : ''}`,
     };
   } catch (err) {
@@ -461,7 +535,7 @@ export async function explainJobQualificationWithGia({ job, resume, apiKey = '',
 
   if (!apiKey) return deterministic;
 
-  const prompt = `You are Gia, a warm, sharp executive career coach explaining to ${meta.firstName} why they are genuinely qualified for "${job.title}" at "${job.company}" (Match Score: ${job.score}%).
+  const prompt = `You are Gia, a warm, calm executive career coach inside StrateGia explaining to ${meta.firstName} why they are genuinely qualified for "${job.title}" at "${job.company}" (Match Score: ${job.score}%).
 STRICT RULES: Zero fabrication, zero em-dashes, zero banned AI words (delve, spearheaded, leverage, synergy, dynamic, thrilled, orchestrated, pioneered, results-driven, cutting-edge, fostered, landscape, beacon, unwavering).
 Candidate Real Role: ${meta.primaryRole} at ${meta.primaryEmployer} (${meta.yearsLabel}).
 Matched Real Skills: ${matched.join(', ') || 'Cross-functional execution'}.

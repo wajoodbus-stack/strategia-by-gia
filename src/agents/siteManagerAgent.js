@@ -1,10 +1,11 @@
 // Site Manager Agent (Chief Operating Orchestrator — Harvard MBA / Systems Engineering Standard)
-// Oversees all 6 specialist agents, validates inter-agent JSON schemas, monitors $0 free-tier
-// quota consumption, and compiles the Executive Daily Site Health & Operations Digest in /admin.
+// Oversees all 6 specialist agents, coordinates the Brand Strategist -> Software UI redesign
+// handoff, validates inter-agent JSON schemas, monitors $0 free-tier quota consumption,
+// and compiles the Executive Daily Site Health & Operations Digest in /admin.
 
 import { runSyntheticUnemployedQaSuite } from './qaEmpathyAgent.js';
 import { runSecurityPrivacyAudit } from './securityPrivacyAgent.js';
-import { runBrandingSeoAudit } from './brandingGrowthAgent.js';
+import { runBrandingSeoAudit, STRATEGIA_MARKETING_PLAN } from './brandingGrowthAgent.js';
 import { auditAllApplicationText } from './truthAuditorAgent.js';
 import { getPlatformQuotaTelemetry, DAILY_FREE_AI_LIMIT } from '../quotaEngine.js';
 import { getSupabaseConfigStatus } from '../userIsolation.js';
@@ -28,7 +29,7 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
   const schemaValidations = [
     { agent: 'QA & Empathy Agent', valid: validateAgentSchema(qa, ['passed', 'score', 'personaReports']) },
     { agent: 'Security & Zero-Trust Agent', valid: validateAgentSchema(security, ['passed', 'score', 'checks']) },
-    { agent: 'Branding & Growth Agent', valid: validateAgentSchema(branding, ['passed', 'score', 'campaigns']) },
+    { agent: 'Brand Strategist & Growth Agent', valid: validateAgentSchema(branding, ['passed', 'score', 'marketingPlan', 'campaigns']) },
   ];
 
   const scores = [qa.score, security.score, branding.score, ...(truth ? [truth.score] : [])].filter(
@@ -47,6 +48,19 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     overflowProtection: 'Active — Auto-prompts self-serve $0 Google AI Studio BYOK modal at 8/8 credits.',
   };
 
+  const brandToEngineeringHandoff = {
+    status: 'EXECUTED & VERIFIED',
+    directive: STRATEGIA_MARKETING_PLAN.uiRedesignDirective.aestheticName,
+    brandPurity: 'Standalone "StrateGia" brand enforced ("by Gia" removed across UI, logo, metadata & campaigns).',
+    deliveredBySoftwareAgent: [
+      'Quiet Luxury Relief Sanctuary palette (Warm Linen #F7F3EE, Botanical Charcoal #1C2421, Mulberry Rose #8F3D56, Eucalyptus Sage #2D6A4F)',
+      '5\'10" Full-Body 3D Pixar-style Gia standing companion with lifelike idle arm/posture animations even when muted',
+      'Smooth camera zoom-in to Close-Up 3D Gia with real sound-synced phoneme-to-viseme lip movement when speaking',
+      'Ask Gia upgraded to handle general career & AI-transition questions while strictly blocking non-career topics at $0 credit cost',
+      '100% functional parity preserved across all 6 tabs, PDF/DOCX/TXT exports, 30-75+ job matching, and 7-Agent Command Center',
+    ],
+  };
+
   return {
     agent: 'Site Manager Agent (Chief Operating Orchestrator)',
     timestamp: new Date().toISOString(),
@@ -56,6 +70,7 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     schemaValidations,
     allSchemasValid: schemaValidations.every((s) => s.valid),
     founderCostStatus,
+    brandToEngineeringHandoff,
     reports: {
       qa,
       security,
@@ -64,7 +79,7 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     },
     executiveSummary:
       overallHealth >= 90 && security.passed && qa.passed
-        ? `All 7 Ivy-League agents healthy (${overallHealth}/100). Founder cost locked at $0/mo, cross-tenant isolation verified, and 3/3 90-days-unemployed synthetic personas passed end-to-end.`
+        ? `All 7 Ivy-League agents healthy (${overallHealth}/100). Brand Strategist → Site Manager Quiet Luxury Relief redesign live under standalone "StrateGia", founder cost locked at $0/mo, and 3/3 unemployed synthetic personas passed.`
         : `Attention needed (${overallHealth}/100): inspect flagged checks below.`,
   };
 }

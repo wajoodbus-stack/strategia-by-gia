@@ -19,6 +19,7 @@ import {
   KeyRound,
   Users,
   MessageCircle,
+  Share2,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { sanitizeUrl } from './urlUtils.js';
@@ -1072,6 +1073,20 @@ export default function App() {
                 ? '∞ Unlimited ($0 BYOK)'
                 : `Free Daily AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
             </button>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              title="Share StrateGia with a friend who is exhausted from job searching"
+              onClick={() => {
+                const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+                copyField(
+                  `If job searching has you mentally drained, try StrateGia — upload your resume once and it finds 80%+ matches, tailors truthful human bullets, and lets you ask 3D Gia career questions for free (no subscriptions): ${shareUrl}`,
+                  'Friend Relief Invite'
+                );
+              }}
+            >
+              <Share2 size={13} /> Send Relief
+            </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
             </button>
@@ -1089,15 +1104,15 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="stepper-bar" aria-label="6-Tab Career Platform Workflow">
+        <nav className="stepper-bar" aria-label="6-Step Calm Career Workflow">
           <div className="stepper-inner">
             {[
-              { id: 1, label: 'Resume DNA & Blueprint' },
-              { id: 2, label: 'Ask Gia · Career Studio' },
+              { id: 1, label: 'Resume Blueprint' },
+              { id: 2, label: 'Ask Gia · Studio' },
               { id: 3, label: 'Jobs & AI Matcher' },
               { id: 4, label: 'Truth-Locked Tailor' },
-              { id: 5, label: 'Approval & Fast-Fill Apply' },
-              { id: 6, label: 'Tracker, STAR & Negotiation' },
+              { id: 5, label: 'Approval & Apply' },
+              { id: 6, label: 'Tracker & Interview' },
             ].map((s) => (
               <button
                 key={s.id}
@@ -1114,7 +1129,7 @@ export default function App() {
       </header>
 
       <main className="container">
-        {/* COMPACT SAMPLE PROFILE REMINDER ON TABS 2-6 (Tab 1 has the unified Cartoon Gia Hero) */}
+        {/* COMPACT SAMPLE PROFILE REMINDER ON TABS 2-6 */}
         {state.resume.isSample && step !== 1 && (
           <div className="sample-banner" style={{ marginBottom: 18 }}>
             <div style={{ fontSize: '0.85rem', color: 'var(--ink)', lineHeight: 1.45 }}>
@@ -1135,16 +1150,12 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 1: RESUME DNA & CAREER BLUEPRINT */}
+        {/* TAB 1: RESUME DNA & RELIEF BLUEPRINT */}
         {step === 1 && (
           <div className="stack">
-            {/* UNIFIED ANIMATED CARTOON GIA WELCOME & UPLOAD HERO */}
+            {/* QUIET LUXURY RELIEF SANCTUARY HERO WITH 5'10" FULL-BODY 3D GIA */}
             <section
               className={`upload-hero ${dragOver ? 'drag-over' : ''}`}
-              style={{
-                background: 'linear-gradient(135deg, #FFFFFF 0%, #FDF7F9 58%, #FBF4E7 100%)',
-                borderColor: 'var(--border-strong)',
-              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOver(true);
@@ -1157,74 +1168,73 @@ export default function App() {
                 if (f) handleResumeFileUpload(f);
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 18 }}>
-                <div style={{ display: 'flex', gap: 18, alignItems: 'center', flex: '1 1 360px', minWidth: 0 }}>
-                  <GiaCartoonAvatar
-                    state={uploadBusy ? 'thinking' : !state.resume.isSample ? 'celebrating' : 'idle'}
-                    size="lg"
-                    customAssets={customAvatarAssets}
-                    showBadge
-                    caption={uploadBusy ? 'Reading your resume...' : 'Hi, I am Gia!'}
-                  />
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-                      <span className="badge badge-rose">
-                        <Sparkles size={12} /> Start Here
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 24 }}>
+                <GiaCartoonAvatar
+                  state={uploadBusy ? 'thinking' : !state.resume.isSample ? 'celebrating' : 'idle'}
+                  framing="auto"
+                  size="hero"
+                  customAssets={customAvatarAssets}
+                  showBadge
+                  allowCameraToggle
+                  caption={uploadBusy ? 'Reading your resume calmly...' : 'Gia · Here to carry the search'}
+                />
+                <div style={{ flex: '1 1 360px', minWidth: 0 }}>
+                  <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 9 }}>
+                    <span className="badge badge-green">
+                      <Sparkles size={12} /> Quiet Luxury Career Relief
+                    </span>
+                    <span className="badge badge-gold">
+                      5-Yr AI Resilience: {primaryResilience.resilienceScore}/100
+                    </span>
+                    {state.resume.isSample ? (
+                      <span className="badge badge-amber">
+                        Sample Profile ({meta.fullName})
                       </span>
-                      <span className="badge badge-gold">
-                        5-Yr AI Resilience: {primaryResilience.resilienceScore}/100
+                    ) : (
+                      <span className="badge badge-green">
+                        ✓ Isolated Profile: {meta.fullName}
                       </span>
-                      {state.resume.isSample ? (
-                        <span className="badge badge-amber">
-                          Sample Profile ({meta.fullName})
-                        </span>
-                      ) : (
-                        <span className="badge badge-green">
-                          ✓ Isolated Profile: {meta.fullName}
-                        </span>
-                      )}
-                    </div>
-                    <h1 style={{ fontSize: '1.52rem', lineHeight: 1.2 }}>
-                      {state.resume.isSample
-                        ? 'Upload Your Resume to Unlock Your Career Blueprint'
-                        : `Welcome back, ${meta.firstName} — Your Career Blueprint Is Ready`}
-                    </h1>
-                    <p style={{ fontSize: '0.86rem', color: 'var(--ink-2)', marginTop: 6, lineHeight: 1.52 }}>
-                      {state.resume.isSample
-                        ? `Drop your PDF, Word (.docx), or TXT resume here (or paste text) to replace the sample profile in seconds. Private to your own browser session — zero subscriptions, $0 daily AI credits included.`
-                        : 'Parsed 100% locally into your isolated browser workspace. Drop an updated resume anytime, or jump straight into Ask Gia or 30–75+ Live Job Discovery.'}
-                    </p>
+                    )}
                   </div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={uploadBusy}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload size={15} /> {uploadBusy ? 'Reading Resume...' : 'Upload Resume (PDF / .docx)'}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => {
-                      setUploadError('');
-                      setUploadMode('paste');
-                      setUploadModalOpen(true);
-                    }}
-                  >
-                    <ClipboardPaste size={15} /> Paste Text
-                  </button>
-                  {state.resume.isSample ? (
-                    <button type="button" className="btn btn-soft btn-sm" onClick={() => setStep(2)}>
-                      <MessageCircle size={13} /> Ask Gia First →
+                  <h1 style={{ fontSize: '1.85rem', lineHeight: 1.18 }}>
+                    {state.resume.isSample
+                      ? 'You breathe. StrateGia carries the search.'
+                      : `Take a breath, ${meta.firstName}. Your calm blueprint is ready.`}
+                  </h1>
+                  <p style={{ fontSize: '0.92rem', color: 'var(--ink-2)', marginTop: 9, lineHeight: 1.6 }}>
+                    {state.resume.isSample
+                      ? 'Built for the days you are mentally too drained to format another bullet or sift through 200 noisy listings. Drop your PDF, Word (.docx), or TXT resume once — StrateGia finds real 80%+ matches, rewrites truthful human bullets, and coaches you forward at $0.'
+                      : 'Parsed locally into your isolated workspace. Let StrateGia handle the matching, tailoring, and application prep while you protect your energy — or ask 3D Gia any career question.'}
+                  </p>
+                  <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', alignItems: 'center', marginTop: 16 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={uploadBusy}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload size={15} /> {uploadBusy ? 'Reading Resume...' : 'Upload Resume (PDF / .docx)'}
                     </button>
-                  ) : (
-                    <button type="button" className="btn btn-soft btn-sm" onClick={handleLoadSampleProfile}>
-                      Try Sample Career Profile
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => {
+                        setUploadError('');
+                        setUploadMode('paste');
+                        setUploadModalOpen(true);
+                      }}
+                    >
+                      <ClipboardPaste size={15} /> Paste Text
                     </button>
-                  )}
+                    <button type="button" className="btn btn-soft" onClick={() => setStep(2)}>
+                      <MessageCircle size={14} /> Ask 3D Gia Anything Career-Related →
+                    </button>
+                    {!state.resume.isSample && (
+                      <button type="button" className="btn btn-outline btn-sm" onClick={handleLoadSampleProfile}>
+                        Try Sample Profile
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
               {uploadError && (
@@ -1235,9 +1245,9 @@ export default function App() {
             </section>
 
             <div className="explain-box">
-              <div className="explain-kicker">Tab 1 · What Happens Here</div>
+              <div className="explain-kicker">Step 1 · One Upload, Zero Cognitive Clutter</div>
               <p className="explain-text">
-                This is your verified <strong>Resume DNA &amp; Source of Truth</strong> ({meta.yearsLabel}, {state.resume.certifications.length} certification(s), {state.resume.technicalProficiencies.length} skills, and {totalFacts} verified facts). Every AI match score, future-of-work roadmap, and tailored resume bullet stays strictly locked to your real facts—<strong>never inventing fake metrics, tools, or degrees</strong>.
+                This is your verified <strong>Resume DNA &amp; Source of Truth</strong> ({meta.yearsLabel}, {state.resume.certifications.length} certification(s), {state.resume.technicalProficiencies.length} skills, and {totalFacts} verified facts). Every AI match score, career transition roadmap, and tailored resume bullet stays strictly locked to your real facts — <strong>never inventing fake metrics, tools, or degrees</strong>.
               </p>
             </div>
 
@@ -2063,6 +2073,8 @@ export default function App() {
                         <GiaCartoonAvatar
                           state={coach.loading ? 'thinking' : job.score >= 80 ? 'celebrating' : 'talking'}
                           isSpeaking={!coach.loading && job.score < 80}
+                          speakingText={coach.data?.whyQualified || ''}
+                          framing="closeup"
                           size="md"
                           customAssets={customAvatarAssets}
                         />

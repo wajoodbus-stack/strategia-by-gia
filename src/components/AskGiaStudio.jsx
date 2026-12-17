@@ -1,7 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookmarkCheck, ExternalLink, Globe, Send, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { BookmarkCheck, ExternalLink, Globe, Send, ShieldCheck, Sparkles, Trash2, Volume2, VolumeX } from 'lucide-react';
 import GiaCartoonAvatar from './GiaCartoonAvatar.jsx';
-import { ASK_GIA_PRESETS, askGiaStrategist, getCareerAiResilience } from '../agents/laborEconomistAgent.js';
+import {
+  ASK_GIA_PRESETS,
+  askGiaStrategist,
+  getCareerAiResilience,
+  isCareerRelatedQuestion,
+} from '../agents/laborEconomistAgent.js';
 import { getProfileMeta, detectPrimaryDomain } from '../jobEngine.js';
 import { sanitizeUrl } from '../urlUtils.js';
 
@@ -26,7 +31,7 @@ export default function AskGiaStudio({
     {
       id: 'gia-welcome',
       role: 'gia',
-      text: `Welcome to the Strategy Studio, ${meta.firstName}! I have reviewed your ${meta.yearsLabel} track record in ${domain.label} (5-Year AI Resilience Baseline: ${resilience.resilienceScore}/100 · ${resilience.growthOutlook}). Pick any deep-dive question below or ask me anything about how AI is reshaping your field, career pivots, or a 90-day job-search plan.`,
+      text: `Take a breath, ${meta.firstName}. You can ask me general career questions ("what other careers should I consider if AI automates parts of my work?") OR personalized questions anchored to your ${meta.yearsLabel} in ${domain.label} (5-Year AI Resilience: ${resilience.resilienceScore}/100). I stay strictly focused on careers so your headspace stays calm and clear.`,
       grounded: false,
       sources: [],
     },
@@ -35,6 +40,8 @@ export default function AskGiaStudio({
   const [busy, setBusy] = useState(false);
   const [giaState, setGiaState] = useState('idle'); // 'idle' | 'thinking' | 'talking' | 'celebrating'
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [speakingText, setSpeakingText] = useState('');
+  const [liveWord, setLiveWord] = useState('');
   const [voiceEnabled, setVoiceEnabled] = useState(false);
   const speakTimerRef = useRef(null);
 
@@ -49,21 +56,36 @@ export default function AskGiaStudio({
 
   const speakWithLipSync = (text) => {
     if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
+    const cleanText = String(text || '');
+    setSpeakingText(cleanText);
+    setLiveWord('');
     setGiaState('talking');
     setIsSpeaking(true);
 
     if (voiceEnabled && typeof window !== 'undefined' && window.speechSynthesis) {
       try {
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(String(text || '').slice(0, 650));
-        utter.rate = 1.02;
-        utter.pitch = 1.04;
+        const snippet = cleanText.slice(0, 720);
+        const utter = new SpeechSynthesisUtterance(snippet);
+        utter.rate = 1.01;
+        utter.pitch = 1.03;
+
+        // Real-time word boundary sync drives 3D Gia's viseme mouth shapes to match spoken sounds!
+        utter.onboundary = (event) => {
+          if (typeof event.charIndex === 'number') {
+            const rest = snippet.slice(event.charIndex);
+            const word = rest.split(/\s+/)[0] || '';
+            if (word) setLiveWord(word);
+          }
+        };
         utter.onend = () => {
           setIsSpeaking(false);
+          setLiveWord('');
           setGiaState('idle');
         };
         utter.onerror = () => {
           setIsSpeaking(false);
+          setLiveWord('');
           setGiaState('idle');
         };
         window.speechSynthesis.speak(utter);
@@ -71,10 +93,12 @@ export default function AskGiaStudio({
       } catch {}
     }
 
-    // Visual lip-sync duration proportional to answer length (3.5s–7.5s)
-    const duration = Math.min(7500, Math.max(3200, String(text || '').length * 16));
+    // Even with audio muted, 3D Gia zooms into close-up and lip-syncs naturally to the exact words,
+    // then glides smoothly back to her 5'10" full-body standing gestures!
+    const duration = Math.min(8200, Math.max(3600, cleanText.length * 18));
     speakTimerRef.current = setTimeout(() => {
       setIsSpeaking(false);
+      setLiveWord('');
       setGiaState('idle');
     }, duration);
   };
@@ -83,8 +107,10 @@ export default function AskGiaStudio({
     const clean = String(promptText || input || '').trim();
     if (!clean || busy) return;
 
-    // Enforce $0 daily free quota (unless user unlocked BYOK unlimited mode)
-    if (apiKey && onCheckConsumeCredit) {
+    const careerAllowed = isCareerRelatedQuestion(clean);
+
+    // Only consume a daily free credit when the question is career-related (off-topic queries cost $0 credits!)
+    if (careerAllowed && apiKey && onCheckConsumeCredit) {
       const ok = onCheckConsumeCredit('Ask Gia Career Strategist');
       if (!ok) {
         if (onTriggerQuotaModal) onTriggerQuotaModal();
@@ -116,6 +142,7 @@ export default function AskGiaStudio({
         text: res.reply,
         mode: res.mode,
         grounded: res.grounded,
+        blockedOffTopic: Boolean(res.blockedOffTopic),
         sources: res.groundingSources || [],
         strategyCard: res.strategyCard || null,
       };
@@ -136,29 +163,52 @@ export default function AskGiaStudio({
   return (
     <div className="stack">
       <div className="explain-box">
-        <div className="explain-kicker">Tab 2 · What Happens Here</div>
+        <div className="explain-kicker">Step 2 · Calm Career Clarity</div>
         <p className="explain-text">
-          Meet <strong>Animated Cartoon Gia</strong>, your macro-economic career strategist and future-of-work studio. Powered by Gemini with <strong>live Google Search Grounding</strong> when available, every answer is anchored to your verified resume ({domain.label}), showing what AI automates vs. what makes your skills irreplaceable over the next 5 years—plus saveable 5-Year Roadmaps &amp; 90-Day Action Plans.
+          Ask <strong>3D Gia</strong> any career question — whether it is a broad question like <em>"What other careers should I consider transitioning to if AI automates parts of my work?"</em> or a tailored roadmap grounded in your verified resume ({domain.label}). When standing by, Gia stays naturally animated in full-body view even with audio muted; when answering, she zooms into close-up with sound-synced lip movement.
         </p>
       </div>
 
-      <section className="card" style={{ background: 'linear-gradient(135deg, #FFFFFF 0%, #FDF7F9 60%, #FBF4E7 100%)' }}>
-        <div style={{ display: 'flex', gap: 22, alignItems: 'center', flexWrap: 'wrap' }}>
+      <section
+        className="card"
+        style={{
+          background: 'linear-gradient(145deg, #FFFFFF 0%, #FAF5F0 58%, #F6ECEF 100%)',
+          padding: '24px 26px',
+        }}
+      >
+        <div style={{ display: 'flex', gap: 26, alignItems: 'center', flexWrap: 'wrap' }}>
           <GiaCartoonAvatar
             state={giaState}
             isSpeaking={isSpeaking}
-            size="hero"
+            speakingText={speakingText}
+            liveWord={liveWord}
+            framing="auto"
+            size="stage"
             customAssets={customAvatarAssets}
             showBadge
+            allowCameraToggle
           />
-          <div style={{ flex: '1 1 320px', minWidth: 0 }}>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 8 }}>
+          <div style={{ flex: '1 1 330px', minWidth: 0 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
               <span className="badge badge-rose">
-                <Sparkles size={12} /> Ask Gia · Future-of-Work Studio
+                <Sparkles size={12} /> Ask Gia · Interactive 3D Coach
+              </span>
+              <span className="badge badge-green">
+                <ShieldCheck size={12} /> Strictly Career-Focused
               </span>
               <span className="badge badge-gold">
-                5-Yr AI Resilience: {resilience.resilienceScore}/100 · {resilience.growthOutlook}
+                5-Yr AI Resilience: {resilience.resilienceScore}/100
               </span>
+            </div>
+            <h2 style={{ fontSize: '1.62rem', fontFamily: 'var(--font-display)', lineHeight: 1.2 }}>
+              Breathe easy, {meta.firstName}. Ask any career question.
+            </h2>
+            <p style={{ fontSize: '0.88rem', color: 'var(--ink-2)', marginTop: 8, lineHeight: 1.6 }}>
+              General career transitions, AI-proofing, layoffs, salary advice, or burnout-friendly plans.{' '}
+              <strong>Your Human Moat:</strong> {resilience.humanMoat}
+            </p>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 12 }}>
               <button
                 type="button"
                 className={`btn btn-sm ${voiceEnabled ? 'btn-primary' : 'btn-outline'}`}
@@ -167,20 +217,21 @@ export default function AskGiaStudio({
                   setVoiceEnabled(next);
                   if (!next && typeof window !== 'undefined' && window.speechSynthesis) {
                     window.speechSynthesis.cancel();
+                    setIsSpeaking(false);
+                    setLiveWord('');
+                    setGiaState('idle');
                   }
                 }}
               >
                 {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                {voiceEnabled ? 'Voice Coach On' : 'Enable Voice Coach'}
+                {voiceEnabled ? 'Voice Audio On (Live Lip-Sync)' : 'Audio Muted (Visual Lip-Sync Active)'}
               </button>
+              <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
+                Move cursor over or tap 3D Gia to interact
+              </span>
             </div>
-            <h2 style={{ fontSize: '1.52rem', fontFamily: 'var(--font-display)' }}>
-              Plan Your Next 5 Years with Calm Clarity, {meta.firstName}
-            </h2>
-            <p style={{ fontSize: '0.86rem', color: 'var(--ink-2)', marginTop: 6, lineHeight: 1.55 }}>
-              <strong>Your Human Moat:</strong> {resilience.humanMoat}
-            </p>
-            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 12 }}>
+
+            <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 14 }}>
               {ASK_GIA_PRESETS.map((p) => (
                 <button
                   key={p.id}
@@ -201,9 +252,11 @@ export default function AskGiaStudio({
       <div className="grid-2" style={{ gridTemplateColumns: 'minmax(0, 1.45fr) minmax(0, 1fr)' }}>
         {/* Live Coaching Chat Stream */}
         <section className="card stack">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <h3 style={{ fontSize: '1.08rem' }}>Live Coaching Conversation</h3>
-            {busy && <span className="badge badge-gold">Gia is researching 2026+ trends...</span>}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h3 style={{ fontSize: '1.1rem' }}>Live Career Conversation</h3>
+            <span className="badge badge-gold">
+              {busy ? 'Gia is researching 2026+ career shifts...' : 'General & Resume Career Q&A'}
+            </span>
           </div>
 
           <div
@@ -211,7 +264,7 @@ export default function AskGiaStudio({
               display: 'flex',
               flexDirection: 'column',
               gap: 12,
-              maxHeight: 460,
+              maxHeight: 470,
               overflowY: 'auto',
               paddingRight: 4,
             }}
@@ -222,14 +275,14 @@ export default function AskGiaStudio({
                 style={{
                   alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
                   maxWidth: m.role === 'user' ? '82%' : '96%',
-                  padding: '13px 15px',
-                  borderRadius: 14,
-                  background: m.role === 'user' ? 'var(--accent)' : 'var(--surface-tint)',
+                  padding: '14px 16px',
+                  borderRadius: 16,
+                  background: m.role === 'user' ? 'var(--accent)' : m.blockedOffTopic ? 'var(--gold-soft)' : 'var(--surface-tint)',
                   color: m.role === 'user' ? '#FFFFFF' : 'var(--ink)',
-                  border: m.role === 'user' ? 'none' : '1px solid var(--border)',
+                  border: m.role === 'user' ? 'none' : `1px solid ${m.blockedOffTopic ? 'var(--gold-border)' : 'var(--border)'}`,
                 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
                   <span style={{ fontSize: '0.72rem', fontWeight: 700, opacity: 0.85 }}>
                     {m.role === 'user' ? meta.firstName : `Gia · ${m.mode || 'Career Strategist'}`}
                   </span>
@@ -238,8 +291,13 @@ export default function AskGiaStudio({
                       <Globe size={10} /> Live Web Grounded
                     </span>
                   )}
+                  {m.blockedOffTopic && (
+                    <span className="badge badge-gold" style={{ fontSize: '0.66rem', padding: '1px 7px' }}>
+                      Career-Only Scope · 0 Credits Used
+                    </span>
+                  )}
                 </div>
-                <div style={{ fontSize: '0.86rem', lineHeight: 1.58, whiteSpace: 'pre-line' }}>{m.text}</div>
+                <div style={{ fontSize: '0.87rem', lineHeight: 1.62, whiteSpace: 'pre-line' }}>{m.text}</div>
 
                 {m.sources?.length > 0 && (
                   <div style={{ marginTop: 9, paddingTop: 8, borderTop: '1px solid var(--border)', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -261,9 +319,9 @@ export default function AskGiaStudio({
                 {m.strategyCard && (
                   <div
                     style={{
-                      marginTop: 10,
-                      padding: '11px 13px',
-                      borderRadius: 11,
+                      marginTop: 12,
+                      padding: '12px 14px',
+                      borderRadius: 12,
                       background: '#FFFFFF',
                       border: '1px solid var(--gold-border)',
                     }}
@@ -271,7 +329,7 @@ export default function AskGiaStudio({
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <div>
                         <span className="badge badge-gold">{m.strategyCard.type}</span>
-                        <strong style={{ display: 'block', fontSize: '0.88rem', marginTop: 4 }}>{m.strategyCard.title}</strong>
+                        <strong style={{ display: 'block', fontSize: '0.89rem', marginTop: 4 }}>{m.strategyCard.title}</strong>
                       </div>
                       <button
                         type="button"
@@ -286,7 +344,7 @@ export default function AskGiaStudio({
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
                       {(m.strategyCard.milestones || []).map((ms, idx) => (
-                        <div key={idx} style={{ fontSize: '0.8rem', lineHeight: 1.45, color: 'var(--ink-2)' }}>
+                        <div key={idx} style={{ fontSize: '0.81rem', lineHeight: 1.48, color: 'var(--ink-2)' }}>
                           <strong style={{ color: 'var(--ink)' }}>{ms.phase}:</strong> {ms.focus}
                         </div>
                       ))}
@@ -306,7 +364,7 @@ export default function AskGiaStudio({
           >
             <input
               className="input"
-              placeholder="Ask Gia about 2026 hiring trends, salary upside, AI skills, or a career pivot..."
+              placeholder='Ask any career question (e.g., "What careers should I transition to if AI automates my role?")...'
               value={input}
               onChange={(e) => setInput(e.target.value)}
               disabled={busy}
@@ -321,15 +379,15 @@ export default function AskGiaStudio({
         <section className="card stack">
           <div>
             <span className="badge badge-gold">Saved Strategy Shelf ({savedCards.length})</span>
-            <h3 style={{ fontSize: '1.08rem', marginTop: 6 }}>Your 5-Year Roadmaps &amp; 90-Day Plans</h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--ink-2)', marginTop: 3 }}>
-              Save any roadmap Gia generates so you can revisit it across sessions inside your private workspace.
+            <h3 style={{ fontSize: '1.1rem', marginTop: 6 }}>Your Roadmaps &amp; Calm Plans</h3>
+            <p style={{ fontSize: '0.81rem', color: 'var(--ink-2)', marginTop: 3 }}>
+              Pin any career transition map or low-stress weekly plan Gia creates so you never have to rethink it on a tired day.
             </p>
           </div>
 
           {savedCards.length === 0 ? (
-            <div style={{ padding: 16, borderRadius: 12, border: '1.5px dashed var(--border-strong)', background: 'var(--surface-tint)', fontSize: '0.82rem', color: 'var(--ink-2)' }}>
-              Click any 1-click prompt above (such as <strong>"Build my 5-Year Future-Proof Roadmap"</strong>) and hit <strong>Save Card</strong> to pin it here.
+            <div style={{ padding: 18, borderRadius: 14, border: '1.5px dashed var(--border-strong)', background: 'var(--surface-tint)', fontSize: '0.83rem', color: 'var(--ink-2)', lineHeight: 1.55 }}>
+              Try clicking <strong>"What careers should I transition to if AI changes my role?"</strong> or ask your own career question, then hit <strong>Save Card</strong> to pin it here.
             </div>
           ) : (
             <div className="stack" style={{ gap: 10 }}>
@@ -337,10 +395,10 @@ export default function AskGiaStudio({
                 <article
                   key={c.id}
                   style={{
-                    padding: '13px 15px',
-                    borderRadius: 12,
+                    padding: '14px 16px',
+                    borderRadius: 14,
                     background: 'var(--surface-tint)',
-                    border: '1px solid var(--border-strong)',
+                    border: '1px solid var(--border)',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
@@ -362,7 +420,7 @@ export default function AskGiaStudio({
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
                     {(c.milestones || []).map((ms, idx) => (
-                      <div key={idx} style={{ fontSize: '0.79rem', color: 'var(--ink-2)', lineHeight: 1.45 }}>
+                      <div key={idx} style={{ fontSize: '0.8rem', color: 'var(--ink-2)', lineHeight: 1.48 }}>
                         <strong style={{ color: 'var(--ink)' }}>{ms.phase}:</strong> {ms.focus}
                       </div>
                     ))}

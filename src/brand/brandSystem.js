@@ -1,25 +1,32 @@
-// StrateGia by Gia — Master Brand Identity & Design Token System
-// Governed by the Branding & Growth Marketing Agent (Wharton / Parsons Standard).
+// StrateGia — Master Brand Identity & Quiet Luxury Relief Design Token System
+// Co-authored by the Brand Strategist Agent (Wharton / Parsons) and Site Manager Agent.
 
 export const STRATEGIA_BRAND_SYSTEM = {
   name: 'StrateGia',
-  submark: 'by Gia',
-  tagline: 'Warm executive career strategy, truth-locked tailoring, and future-proof coaching.',
+  tagline: 'You breathe. StrateGia carries the search.',
+  mission:
+    'Help people find jobs they genuinely deserve and release the crushing mental stress of job searching when they are too drained to even think about it.',
+  positioning: 'Quiet Luxury Career Relief Sanctuary — Zero Noise, Zero Fabrication, Zero Subscriptions.',
   palette: {
-    canvas: '#FAF8F5',
+    canvas: '#F7F3EE',
+    canvasDeep: '#EFE9E1',
     surface: '#FFFFFF',
-    surfaceTint: '#FDF7F9',
-    ink: '#14161F',
-    inkMuted: '#5A5563',
-    rosePrimary: '#9E2A5B',
-    roseLight: '#C84B7E',
-    roseSoft: '#F9EAF0',
-    champagneGold: '#D4A359',
-    champagneSoft: '#FBF4E7',
-    emeraldMatch: '#15803D',
-    emeraldSoft: '#ECFDF3',
-    border: '#EDE4E8',
-    borderStrong: '#DFC9D3',
+    surfaceTint: '#FAF6F2',
+    ink: '#1C2421',
+    inkMuted: '#57605B',
+    rosePrimary: '#8F3D56',
+    roseLight: '#B55873',
+    roseSoft: '#F8EEF2',
+    sagePrimary: '#2D6A4F',
+    sageSoft: '#EDF6F1',
+    sageBorder: '#C7E3D4',
+    champagneGold: '#C89B54',
+    champagneSoft: '#FAF4E8',
+    champagneBorder: '#E8D6B5',
+    emeraldMatch: '#2D6A4F',
+    emeraldSoft: '#EDF6F1',
+    border: '#E8DFD5',
+    borderStrong: '#D8C9BC',
   },
   typography: {
     display: "'Fraunces', 'Playfair Display', Georgia, 'Times New Roman', serif",
@@ -27,7 +34,7 @@ export const STRATEGIA_BRAND_SYSTEM = {
     mono: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
   },
   voice: {
-    tone: 'Warm, sharp, calm, executive-founder strategist — never robotic, never corporate-cold, zero hype fluff.',
+    tone: 'Calm, grounding, deeply empathetic executive strategist — lowers cortisol, carries cognitive load, zero hustle-culture pressure, zero AI buzzwords.',
     bannedWords: [
       'delve', 'spearheaded', 'tapestry', 'testament', 'leverage', 'synergy',
       'dynamic', 'thrilled', 'orchestrated', 'pioneered', 'results-driven',
@@ -35,23 +42,33 @@ export const STRATEGIA_BRAND_SYSTEM = {
     ],
   },
   seo: {
-    title: 'StrateGia by Gia · AI Career Strategist & Truth-Locked Resume Studio',
+    title: 'StrateGia · Calm AI Career Relief, Job Matching & Truth-Locked Resume Studio',
     description:
-      'Meet Cartoon Gia: your calm, truth-locked AI career strategist for 5-year future-of-work roadmaps, 30-75+ live job matching, zero-AI-trace resume tailoring, and negotiation coaching.',
-    themeColor: '#FAF8F5',
+      'Exhausted by job searching? Meet StrateGia: upload your resume once and let 3D Gia carry the mental load with live 80%+ job matching, truth-locked human resumes, and career coaching.',
+    themeColor: '#F7F3EE',
   },
 };
 
 export const AVATAR_ASSET_PATHS = {
+  // Close-up 3D Pixar-style Gia (used when directly talking with sound-synced lip-sync, thinking, or compact chips)
   idle: './assets/gia-avatar/gia-idle.png',
+  idle2: './assets/gia-avatar/gia-idle-2.png',
+  idle3: './assets/gia-avatar/gia-idle-3.png',
   blink: './assets/gia-avatar/gia-blink.png',
-  talking1: './assets/gia-avatar/gia-talking-1.png',
-  talking2: './assets/gia-avatar/gia-talking-2.png',
+  visemeA: './assets/gia-avatar/gia-viseme-a.png',
+  visemeO: './assets/gia-avatar/gia-viseme-o.png',
+  visemeM: './assets/gia-avatar/gia-viseme-m.png',
   thinking: './assets/gia-avatar/gia-thinking.png',
   celebrating: './assets/gia-avatar/gia-celebrating.png',
+  // Full-body 5'10" 3D Pixar-style Gia (used for standing/idle/gesturing/celebrating sanctuary presence)
+  fullbodyIdle: './assets/gia-avatar/gia-fullbody-idle.png',
+  fullbodyWave: './assets/gia-avatar/gia-fullbody-wave.png',
+  fullbodyListen: './assets/gia-avatar/gia-fullbody-listen.png',
+  fullbodyBlink: './assets/gia-avatar/gia-fullbody-blink.png',
+  fullbodyCelebrating: './assets/gia-avatar/gia-fullbody-celebrating.png',
 };
 
-export const CUSTOM_AVATAR_STORAGE_KEY = 'strategia_custom_gia_avatar_v1';
+export const CUSTOM_AVATAR_STORAGE_KEY = 'strategia_custom_gia_avatar_v2';
 
 export function loadCustomAvatarAssets() {
   try {

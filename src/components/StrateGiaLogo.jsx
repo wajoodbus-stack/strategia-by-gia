@@ -1,7 +1,7 @@
 import React from 'react';
 
 // Iconic Architectural "S + G" Monogram integrated with a North-Star / Compass-Needle motif
-// Symbolizes career direction, executive leverage, and calm warmth.
+// Symbolizes calm direction, executive clarity, and career relief.
 export function StrateGiaMonogram({ size = 38, className = '' }) {
   return (
     <svg
@@ -15,22 +15,22 @@ export function StrateGiaMonogram({ size = 38, className = '' }) {
     >
       <defs>
         <linearGradient id="sgRoseGrad" x1="8" y1="6" x2="58" y2="58" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#9E2A5B" />
-          <stop offset="100%" stopColor="#C84B7E" />
+          <stop offset="0%" stopColor="#8F3D56" />
+          <stop offset="100%" stopColor="#C16883" />
         </linearGradient>
         <linearGradient id="sgGoldGrad" x1="16" y1="10" x2="50" y2="54" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#F0D098" />
-          <stop offset="50%" stopColor="#D4A359" />
-          <stop offset="100%" stopColor="#B88337" />
+          <stop offset="0%" stopColor="#EED4A6" />
+          <stop offset="50%" stopColor="#C89B54" />
+          <stop offset="100%" stopColor="#A97B35" />
         </linearGradient>
       </defs>
 
-      {/* Architectural Rounded Crest */}
-      <rect x="3" y="3" width="58" height="58" rx="16" fill="#14161F" />
-      <rect x="4.5" y="4.5" width="55" height="55" rx="14.5" stroke="url(#sgGoldGrad)" strokeWidth="1.25" strokeOpacity="0.55" />
+      {/* Architectural Rounded Crest in Botanical Espresso Charcoal */}
+      <rect x="3" y="3" width="58" height="58" rx="16" fill="#1C2421" />
+      <rect x="4.5" y="4.5" width="55" height="55" rx="14.5" stroke="url(#sgGoldGrad)" strokeWidth="1.25" strokeOpacity="0.58" />
 
       {/* Subtle Compass Orbit Ring */}
-      <circle cx="32" cy="32" r="21" stroke="url(#sgGoldGrad)" strokeWidth="0.9" strokeOpacity="0.32" strokeDasharray="2 3" />
+      <circle cx="32" cy="32" r="21" stroke="url(#sgGoldGrad)" strokeWidth="0.9" strokeOpacity="0.34" strokeDasharray="2 3" />
 
       {/* Interlocking Architectural G Arc */}
       <path
@@ -44,7 +44,7 @@ export function StrateGiaMonogram({ size = 38, className = '' }) {
       {/* Interlocking S Curve */}
       <path
         d="M38.2 22.4C35.8 20.5 31.8 20.1 28.8 21.8C25.8 23.4 25.4 27.2 28.4 29.1L35.4 33.1C38.6 34.9 38.4 39.2 35.1 41.1C32.1 42.8 27.6 42.4 25.1 40.1"
-        stroke="#FAF8F5"
+        stroke="#F7F3EE"
         strokeWidth="3.2"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -77,33 +77,35 @@ export function StrateGiaLogo({ compact = false, onClick = null }) {
       }}
     >
       <StrateGiaMonogram size={compact ? 34 : 40} />
-      <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
         <div
           style={{
             fontFamily: "var(--font-display, 'Fraunces', 'Playfair Display', Georgia, serif)",
-            fontSize: compact ? '1.18rem' : '1.38rem',
+            fontSize: compact ? '1.22rem' : '1.46rem',
             fontWeight: 700,
             letterSpacing: '-0.025em',
             display: 'flex',
             alignItems: 'baseline',
           }}
         >
-          <span style={{ color: '#14161F' }}>Strate</span>
-          <span style={{ color: '#9E2A5B' }}>Gia</span>
+          <span style={{ color: '#1C2421' }}>Strate</span>
+          <span style={{ color: '#8F3D56' }}>Gia</span>
         </div>
-        <span
-          style={{
-            fontFamily: "var(--font-sans, 'Plus Jakarta Sans', sans-serif)",
-            fontSize: compact ? '0.62rem' : '0.67rem',
-            fontWeight: 700,
-            letterSpacing: '0.16em',
-            textTransform: 'uppercase',
-            color: '#B88337',
-            marginTop: 2,
-          }}
-        >
-          by Gia
-        </span>
+        {!compact && (
+          <span
+            style={{
+              fontFamily: "var(--font-sans, 'Plus Jakarta Sans', sans-serif)",
+              fontSize: '0.62rem',
+              fontWeight: 700,
+              letterSpacing: '0.16em',
+              textTransform: 'uppercase',
+              color: '#57605B',
+              marginTop: 2,
+            }}
+          >
+            Calm Career Studio
+          </span>
+        )}
       </div>
     </Wrapper>
   );

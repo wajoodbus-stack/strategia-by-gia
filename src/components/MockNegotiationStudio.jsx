@@ -80,7 +80,9 @@ export default function MockNegotiationStudio({
           <GiaCartoonAvatar
             state={giaState}
             isSpeaking={giaState === 'talking'}
-            size="md"
+            speakingText={turns[turns.length - 1]?.text || ''}
+            framing="auto"
+            size="lg"
             customAssets={customAvatarAssets}
           />
           <div>

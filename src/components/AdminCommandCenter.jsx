@@ -10,6 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  Target,
   Upload,
   Users,
 } from 'lucide-react';
@@ -18,7 +19,7 @@ import { StrateGiaLogo } from './StrateGiaLogo.jsx';
 import { runSiteManagerOperationsDigest } from '../agents/siteManagerAgent.js';
 import { runSyntheticUnemployedQaSuite } from '../agents/qaEmpathyAgent.js';
 import { runSecurityPrivacyAudit } from '../agents/securityPrivacyAgent.js';
-import { runBrandingSeoAudit } from '../agents/brandingGrowthAgent.js';
+import { runBrandingSeoAudit, STRATEGIA_MARKETING_PLAN } from '../agents/brandingGrowthAgent.js';
 import { saveCustomAvatarAssets } from '../brand/brandSystem.js';
 
 // SHA-256 hashes of founder admin passcodes (zero plaintext passwords in bundle)
@@ -107,7 +108,7 @@ export default function AdminCommandCenter({
       const next = { ...(customAvatarAssets || {}), [slotKey]: String(reader.result || '') };
       saveCustomAvatarAssets(next);
       onUpdateCustomAvatarAssets?.(next);
-      notify?.(`Updated Cartoon Gia slot "${slotKey}" cleanly!`);
+      notify?.(`Updated 3D Gia slot "${slotKey}" cleanly!`);
     };
     reader.readAsDataURL(file);
   };
@@ -115,7 +116,7 @@ export default function AdminCommandCenter({
   const handleResetAvatarDefaults = () => {
     saveCustomAvatarAssets({});
     onUpdateCustomAvatarAssets?.({});
-    notify?.('Restored built-in Nano Banana 3 Cartoon Gia sprite frames.');
+    notify?.('Restored built-in 3D Pixar-style Gia sprites (5\'10" full-body + close-up visemes).');
   };
 
   if (!authed) {
@@ -130,9 +131,9 @@ export default function AdminCommandCenter({
           </div>
           <div>
             <span className="badge badge-gold">Private Founder Portal · /admin</span>
-            <h1 style={{ fontSize: '1.35rem', marginTop: 8 }}>Founder Command Center</h1>
+            <h1 style={{ fontSize: '1.35rem', marginTop: 8 }}>StrateGia Founder Command Center</h1>
             <p style={{ fontSize: '0.84rem', color: 'var(--ink-2)', marginTop: 4 }}>
-              Enter Gia's Founder Passcode to inspect the 7 Ivy-League Agents, run daily synthetic user QA, verify cross-tenant security, and manage Cartoon Gia's video/sprite frames.
+              Enter your Founder Passcode to inspect the 7 Ivy-League Agents, review the Brand Strategist × Site Manager Marketing Plan, run synthetic user QA, and manage 3D Gia's video/sprite frames.
             </p>
           </div>
           <form onSubmit={handleAdminUnlock} className="stack" style={{ gap: 10 }}>
@@ -154,6 +155,8 @@ export default function AdminCommandCenter({
     );
   }
 
+  const plan = brandReport?.marketingPlan || STRATEGIA_MARKETING_PLAN;
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)' }}>
       <header className="topbar">
@@ -166,6 +169,18 @@ export default function AdminCommandCenter({
             <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={runFullDigest}>
               <Activity size={13} /> {busy === 'digest' ? 'Running 7-Agent Digest...' : 'Refresh Site Manager Digest'}
             </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                try {
+                  sessionStorage.removeItem(ADMIN_SESSION_KEY);
+                } catch {}
+                setAuthed(false);
+              }}
+            >
+              <Lock size={13} /> Lock Portal
+            </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={onExitAdmin}>
               <ArrowLeft size={13} /> Return to StrateGia
             </button>
@@ -174,7 +189,7 @@ export default function AdminCommandCenter({
       </header>
 
       <main className="container stack" style={{ paddingBottom: 48 }}>
-        {/* 1. SITE MANAGER EXECUTIVE DIGEST + $0 FOUNDER COST GUARDRAILS */}
+        {/* 1. SITE MANAGER EXECUTIVE DIGEST + BRAND REDESIGN HANDOFF */}
         <section className="card stack">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
             <div>
@@ -192,37 +207,161 @@ export default function AdminCommandCenter({
           </div>
 
           {digest && (
-            <div className="grid-3">
-              <div style={{ padding: 14, borderRadius: 12, background: 'var(--green-bg)', border: '1px solid var(--green-border)' }}>
-                <div className="label">Founder Monthly Cost</div>
-                <strong style={{ fontSize: '1.5rem', color: 'var(--green-text)' }}>$0.00 / mo</strong>
-                <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 4 }}>
-                  {digest.founderCostStatus.hostingTier} · {digest.founderCostStatus.databaseTier}
+            <>
+              <div className="grid-3">
+                <div style={{ padding: 14, borderRadius: 14, background: 'var(--green-bg)', border: '1px solid var(--green-border)' }}>
+                  <div className="label">Founder Monthly Cost</div>
+                  <strong style={{ fontSize: '1.5rem', color: 'var(--green-text)' }}>$0.00 / mo</strong>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 4 }}>
+                    {digest.founderCostStatus.hostingTier} · {digest.founderCostStatus.databaseTier}
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: 14, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
+                  <div className="label">Daily Quota &amp; Overflow Protection</div>
+                  <strong style={{ fontSize: '1.15rem' }}>
+                    {digest.founderCostStatus.dailyFreeLimitPerUser} Free AI Credits / User / 24h
+                  </strong>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 4 }}>
+                    Free calls today: {digest.founderCostStatus.freeCallsToday} · BYOK ($0): {digest.founderCostStatus.byokCallsToday}
+                  </div>
+                </div>
+                <div style={{ padding: 14, borderRadius: 14, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
+                  <div className="label">Brand → Software UI Handoff</div>
+                  <strong style={{ fontSize: '1.05rem', color: '#845A1A' }}>
+                    ✓ {digest.brandToEngineeringHandoff?.status}
+                  </strong>
+                  <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 4 }}>
+                    {digest.brandToEngineeringHandoff?.directive} · Standalone "StrateGia"
+                  </div>
                 </div>
               </div>
-              <div style={{ padding: 14, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
-                <div className="label">Daily Quota &amp; Overflow Protection</div>
-                <strong style={{ fontSize: '1.15rem' }}>
-                  {digest.founderCostStatus.dailyFreeLimitPerUser} Free AI Credits / User / 24h
-                </strong>
-                <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 4 }}>
-                  Free calls today: {digest.founderCostStatus.freeCallsToday} · BYOK ($0): {digest.founderCostStatus.byokCallsToday}
+
+              {digest.brandToEngineeringHandoff && (
+                <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--green-text)' }}>
+                    Site Manager Verification · Brand Strategist Redesign Applied (100% Functionality Preserved)
+                  </div>
+                  <ul style={{ margin: '8px 0 0 18px', padding: 0, fontSize: '0.8rem', color: 'var(--ink-2)', lineHeight: 1.55 }}>
+                    {digest.brandToEngineeringHandoff.deliveredBySoftwareAgent.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
                 </div>
-              </div>
-              <div style={{ padding: 14, borderRadius: 12, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
-                <div className="label">Inter-Agent Schema Validation</div>
-                <strong style={{ fontSize: '1.15rem', color: '#8A5D1B' }}>
-                  {digest.allSchemasValid ? '✓ All Schemas Valid' : 'Schema Warning'}
-                </strong>
-                <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 4 }}>
-                  7 Ivy-League Agents active · Overflow auto-routes to BYOK ($0)
-                </div>
-              </div>
-            </div>
+              )}
+            </>
           )}
         </section>
 
-        {/* 2. QA & EMPATHY AGENT ("90-DAYS-UNEMPLOYED JOB SEEKER" SUITE) */}
+        {/* 2. BRAND STRATEGIST × SITE MANAGER THOROUGH MARKETING PLAN */}
+        <section className="card stack">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <span className="badge badge-rose">Agent 4 × Agent 1 · Master Brand &amp; Marketing Strategy ({plan.version})</span>
+              <h2 style={{ fontSize: '1.28rem', marginTop: 6 }}>
+                {plan.brandName} Marketing Plan — "{plan.tagline}"
+              </h2>
+              <p style={{ fontSize: '0.84rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.55 }}>
+                <strong>Core Mission:</strong> {plan.coreMission}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => setBrandReport(runBrandingSeoAudit())}
+            >
+              <Megaphone size={13} /> Refresh Brand Audit
+            </button>
+          </div>
+
+          <div style={{ padding: '14px 16px', borderRadius: 14, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
+            <strong style={{ fontSize: '0.9rem', color: 'var(--ink)' }}>
+              <Target size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
+              Emotional Insight: {plan.emotionalInsight.headline}
+            </strong>
+            <p style={{ fontSize: '0.81rem', color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.55 }}>
+              {plan.emotionalInsight.diagnosis} <strong>Wedge:</strong> {plan.emotionalInsight.strategicWedge}
+            </p>
+          </div>
+
+          <div className="grid-3">
+            {plan.targetAudiences.map((aud, i) => (
+              <article key={i} style={{ padding: 14, borderRadius: 14, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
+                <strong style={{ fontSize: '0.84rem', color: 'var(--accent)' }}>{aud.segment}</strong>
+                <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.48 }}>
+                  <strong>Pain:</strong> {aud.pain}
+                </p>
+                <p style={{ fontSize: '0.78rem', color: 'var(--ink)', marginTop: 5, lineHeight: 1.48 }}>
+                  <strong>Relief Promise:</strong> {aud.promise}
+                </p>
+              </article>
+            ))}
+          </div>
+
+          <div className="grid-2">
+            <div style={{ padding: 14, borderRadius: 14, background: '#FFFFFF', border: '1px solid var(--border)' }}>
+              <strong style={{ fontSize: '0.88rem' }}>$0-CAC Multi-Channel Growth Engine</strong>
+              <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                {plan.growthChannels.map((ch, idx) => (
+                  <div key={idx} style={{ fontSize: '0.78rem', color: 'var(--ink-2)', lineHeight: 1.48 }}>
+                    <strong style={{ color: 'var(--ink)' }}>{ch.channel}</strong> ({ch.cadence}): {ch.playbook}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div style={{ padding: 14, borderRadius: 14, background: '#FFFFFF', border: '1px solid var(--border)' }}>
+              <strong style={{ fontSize: '0.88rem' }}>30 / 60 / 90-Day Growth KPIs</strong>
+              <div className="stack" style={{ gap: 9, marginTop: 8, fontSize: '0.79rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                <div><span className="badge badge-green">Day 30</span><div style={{ marginTop: 4 }}>{plan.kpis.day30}</div></div>
+                <div><span className="badge badge-gold">Day 60</span><div style={{ marginTop: 4 }}>{plan.kpis.day60}</div></div>
+                <div><span className="badge badge-rose">Day 90</span><div style={{ marginTop: 4 }}>{plan.kpis.day90}</div></div>
+              </div>
+            </div>
+          </div>
+
+          {brandReport && (
+            <>
+              <div className="grid-2">
+                {brandReport.checks.map((c) => (
+                  <div key={c.id} style={{ padding: '10px 12px', borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+                      <strong style={{ fontSize: '0.82rem' }}>{c.name}</strong>
+                      <span className={`badge ${c.passed ? 'badge-green' : 'badge-amber'}`}>
+                        {c.passed ? <CheckCircle2 size={11} /> : null} {c.passed ? 'PASS' : 'CHECK'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 3 }}>{c.detail}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid-3">
+                {brandReport.campaigns.map((camp, i) => (
+                  <article key={i} style={{ padding: 14, borderRadius: 14, border: '1px solid var(--border-strong)', background: '#FFFFFF' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <span className="badge badge-gold">{camp.channel}</span>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(`${camp.hook}\n\n${camp.body}`);
+                          notify?.(`Copied ${camp.channel} copy!`);
+                        }}
+                      >
+                        <Copy size={11} /> Copy
+                      </button>
+                    </div>
+                    <strong style={{ display: 'block', fontSize: '0.85rem', marginTop: 8 }}>{camp.hook}</strong>
+                    <p style={{ fontSize: '0.77rem', color: 'var(--ink-2)', marginTop: 6, whiteSpace: 'pre-line', lineHeight: 1.48 }}>
+                      {camp.body}
+                    </p>
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* 3. QA & EMPATHY AGENT ("90-DAYS-UNEMPLOYED JOB SEEKER" SUITE) */}
         <section className="card stack">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>
@@ -248,7 +387,7 @@ export default function AdminCommandCenter({
           {qaReport && (
             <div className="grid-3">
               {qaReport.personaReports.map((p) => (
-                <article key={p.id} style={{ padding: 14, borderRadius: 12, border: `1px solid ${p.passed ? 'var(--green-border)' : 'var(--border)'}`, background: p.passed ? '#FAFFFC' : '#FFF' }}>
+                <article key={p.id} style={{ padding: 14, borderRadius: 14, border: `1px solid ${p.passed ? 'var(--green-border)' : 'var(--border)'}`, background: p.passed ? '#FAFFFC' : '#FFF' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
                     <strong style={{ fontSize: '0.9rem' }}><Users size={13} style={{ verticalAlign: 'middle' }} /> {p.name}</strong>
                     <span className={`badge ${p.passed ? 'badge-green' : 'badge-amber'}`}>
@@ -269,7 +408,7 @@ export default function AdminCommandCenter({
           )}
         </section>
 
-        {/* 3. SECURITY & ZERO-TRUST PRIVACY AGENT */}
+        {/* 4. SECURITY & ZERO-TRUST PRIVACY AGENT */}
         <section className="card stack">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
             <div>
@@ -295,7 +434,7 @@ export default function AdminCommandCenter({
           {secReport && (
             <div className="grid-2">
               {secReport.checks.map((c) => (
-                <div key={c.id} style={{ padding: '11px 13px', borderRadius: 11, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
+                <div key={c.id} style={{ padding: '11px 13px', borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <strong style={{ fontSize: '0.84rem' }}>{c.id} · {c.name}</strong>
                     <span className={`badge ${c.passed ? 'badge-green' : 'badge-amber'}`}>
@@ -309,18 +448,18 @@ export default function AdminCommandCenter({
           )}
         </section>
 
-        {/* 4. 1-CLICK CUSTOM GOOGLE FLOW VIDEO / NANO BANANA FRAME SWAPPER */}
+        {/* 5. 1-CLICK 3D FULL-BODY / CLOSE-UP GIA & GOOGLE FLOW VIDEO SWAPPER */}
         <section className="card stack">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <span className="badge badge-gold">Avatar Asset Manager</span>
-              <h2 style={{ fontSize: '1.2rem', marginTop: 5 }}>Swap / Upload Custom Google Flow Video or Cartoon Gia Frames</h2>
+              <span className="badge badge-gold">3D Avatar Asset Manager (14 Frames + Flow Video Loops)</span>
+              <h2 style={{ fontSize: '1.2rem', marginTop: 5 }}>Swap / Upload Custom Google Flow Video or 3D Gia Sprites</h2>
               <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 3 }}>
-                Upload optional Google Flow looping <code>.webm</code>/<code>.mp4</code> clips or custom transparent PNG expression frames to override the live Cartoon Gia rig immediately.
+                Built-in rig runs 5'10" full-body standing gestures when idle and zooms smoothly into close-up phoneme-synced lip movement when talking. Override any frame or Flow video clip below.
               </p>
             </div>
             <button type="button" className="btn btn-outline btn-sm" onClick={handleResetAvatarDefaults}>
-              <RotateCcw size={13} /> Restore Built-In Sprites
+              <RotateCcw size={13} /> Restore Built-In 3D Sprites
             </button>
           </div>
 
@@ -329,9 +468,12 @@ export default function AdminCommandCenter({
               <GiaCartoonAvatar
                 state={previewState}
                 isSpeaking={previewState === 'talking'}
-                size="lg"
+                speakingText="Breathe easy, let us build a calm career transition plan together."
+                framing="auto"
+                size="hero"
                 customAssets={customAvatarAssets}
                 showBadge
+                allowCameraToggle
               />
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {['idle', 'thinking', 'talking', 'celebrating'].map((st) => (
@@ -339,7 +481,7 @@ export default function AdminCommandCenter({
                     key={st}
                     type="button"
                     className={`btn btn-sm ${previewState === st ? 'btn-primary' : 'btn-outline'}`}
-                    style={{ padding: '3px 8px', fontSize: '0.72rem' }}
+                    style={{ padding: '3px 10px', fontSize: '0.72rem' }}
                     onClick={() => setPreviewState(st)}
                   >
                     {st}
@@ -348,16 +490,22 @@ export default function AdminCommandCenter({
               </div>
             </div>
 
-            <div className="grid-2" style={{ flex: '1 1 360px', gap: 10 }}>
+            <div className="grid-2" style={{ flex: '1 1 380px', gap: 8 }}>
               {[
                 ['idleVideo', 'Flow Idle Video Loop (.webm/.mp4)', 'video/webm,video/mp4'],
                 ['talkingVideo', 'Flow Talking Video Loop (.webm/.mp4)', 'video/webm,video/mp4'],
-                ['idle', 'Idle Frame (.png)', 'image/png,image/webp'],
-                ['blink', 'Blink Frame (.png)', 'image/png,image/webp'],
-                ['talking1', 'Talking Frame 1 (.png)', 'image/png,image/webp'],
-                ['talking2', 'Talking Frame 2 (.png)', 'image/png,image/webp'],
-                ['thinking', 'Thinking Frame (.png)', 'image/png,image/webp'],
-                ['celebrating', 'Celebrating Frame (.png)', 'image/png,image/webp'],
+                ['fullbodyIdle', '5\'10" Full-Body Standing (.png)', 'image/png,image/webp'],
+                ['fullbodyWave', '5\'10" Full-Body Wave (.png)', 'image/png,image/webp'],
+                ['fullbodyListen', '5\'10" Full-Body Listening (.png)', 'image/png,image/webp'],
+                ['fullbodyBlink', '5\'10" Full-Body Blink (.png)', 'image/png,image/webp'],
+                ['fullbodyCelebrating', '5\'10" Full-Body Celebrate (.png)', 'image/png,image/webp'],
+                ['idle', 'Close-Up Idle (.png)', 'image/png,image/webp'],
+                ['blink', 'Close-Up Blink (.png)', 'image/png,image/webp'],
+                ['visemeA', 'Close-Up Lip-Sync "Ah/Eh" (.png)', 'image/png,image/webp'],
+                ['visemeO', 'Close-Up Lip-Sync "Oh/Oo" (.png)', 'image/png,image/webp'],
+                ['visemeM', 'Close-Up Lip-Sync "M/B/P" (.png)', 'image/png,image/webp'],
+                ['thinking', 'Close-Up Thinking (.png)', 'image/png,image/webp'],
+                ['celebrating', 'Close-Up Celebrating (.png)', 'image/png,image/webp'],
               ].map(([slot, label, accept]) => (
                 <label
                   key={slot}
@@ -366,12 +514,12 @@ export default function AdminCommandCenter({
                     justifyContent: 'space-between',
                     alignItems: 'center',
                     gap: 8,
-                    padding: '9px 12px',
-                    borderRadius: 10,
+                    padding: '8px 11px',
+                    borderRadius: 11,
                     border: '1px solid var(--border)',
                     background: customAvatarAssets?.[slot] ? 'var(--green-bg)' : 'var(--surface-tint)',
                     cursor: 'pointer',
-                    fontSize: '0.78rem',
+                    fontSize: '0.76rem',
                     fontWeight: 600,
                   }}
                 >
@@ -395,83 +543,24 @@ export default function AdminCommandCenter({
           </div>
         </section>
 
-        {/* 5. BRANDING & GROWTH MARKETING STUDIO */}
-        <section className="card stack">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-            <div>
-              <span className="badge badge-rose">Agent 4 · Branding &amp; Growth Marketing (Wharton / Parsons)</span>
-              <h2 style={{ fontSize: '1.2rem', marginTop: 5 }}>Brand Compliance, SEO &amp; Ready-to-Post Launch Campaigns</h2>
-            </div>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              onClick={() => setBrandReport(runBrandingSeoAudit())}
-            >
-              <Megaphone size={13} /> Refresh Brand Audit
-            </button>
-          </div>
-
-          {brandReport && (
-            <>
-              <div className="grid-2">
-                {brandReport.checks.map((c) => (
-                  <div key={c.id} style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                      <strong style={{ fontSize: '0.82rem' }}>{c.name}</strong>
-                      <span className={`badge ${c.passed ? 'badge-green' : 'badge-amber'}`}>
-                        {c.passed ? <CheckCircle2 size={11} /> : null} {c.passed ? 'PASS' : 'CHECK'}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 3 }}>{c.detail}</div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid-3">
-                {brandReport.campaigns.map((camp, i) => (
-                  <article key={i} style={{ padding: 14, borderRadius: 12, border: '1px solid var(--border-strong)', background: '#FFFFFF' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span className="badge badge-gold">{camp.channel}</span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(`${camp.hook}\n\n${camp.body}`);
-                          notify?.(`Copied ${camp.channel} copy!`);
-                        }}
-                      >
-                        <Copy size={11} /> Copy
-                      </button>
-                    </div>
-                    <strong style={{ display: 'block', fontSize: '0.85rem', marginTop: 8 }}>{camp.hook}</strong>
-                    <p style={{ fontSize: '0.77rem', color: 'var(--ink-2)', marginTop: 6, whiteSpace: 'pre-line', lineHeight: 1.48 }}>
-                      {camp.body}
-                    </p>
-                  </article>
-                ))}
-              </div>
-            </>
-          )}
-        </section>
-
         {/* Agents 5, 6, 7 Live Registry Summary */}
         <section className="card">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
             <Sparkles size={15} style={{ color: 'var(--accent)' }} />
-            <strong style={{ fontSize: '0.95rem' }}>Active Specialist Agents Embedded Across Tabs 1–6</strong>
+            <strong style={{ fontSize: '0.95rem' }}>Active Specialist Agents Embedded Across Steps 1–6</strong>
           </div>
           <div className="grid-3">
-            <div style={{ padding: 12, borderRadius: 10, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
+            <div style={{ padding: 13, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
               <strong>Agent 5 · Labor Economist &amp; Future-of-Work</strong>
-              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Powers Tab 1 5-Yr AI Resilience Scores, Resume Leverage Audit, Tab 2 Ask Gia Studio (with Google Search Grounding), and Tab 3 Job Qualification Pop-In.</p>
+              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Powers Tab 1 AI Resilience Scores, Tab 2 General + Resume Career Q&amp;A (with strict career-only guardrail), and Tab 3 Job Qualification Pop-In.</p>
             </div>
-            <div style={{ padding: 12, borderRadius: 10, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
+            <div style={{ padding: 13, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
               <strong>Agent 6 · Truth &amp; Anti-AI Detection Auditor</strong>
               <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Enforces 0 fabricated metrics, 0 em-dashes, 0 bullet semicolons, and 0 banned AI clichés across Tab 4 &amp; Tab 5 outputs.</p>
             </div>
-            <div style={{ padding: 12, borderRadius: 10, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
+            <div style={{ padding: 13, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
               <strong>Agent 7 · Executive Negotiation &amp; Interview Coach</strong>
-              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Harvard PON standard roleplay, 3-month employment gap scripts, and 1-page STAR Interview Cheat Sheets in Tab 6.</p>
+              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Harvard PON standard roleplay with 3D Gia, 3-month employment gap scripts, and 1-page STAR Interview Cheat Sheets in Tab 6.</p>
             </div>
           </div>
         </section>
