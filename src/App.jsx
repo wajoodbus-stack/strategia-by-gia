@@ -3523,7 +3523,7 @@ export default function App() {
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <h2 style={{ fontSize: '1.25rem' }}>Settings, Workspaces &amp; $0 AI Access</h2>
+              <h2 style={{ fontSize: '1.25rem' }}>Settings &amp; Workspaces</h2>
               <button type="button" className="btn btn-outline btn-sm" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>
                 <X size={15} />
               </button>
