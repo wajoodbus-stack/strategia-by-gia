@@ -171,7 +171,7 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
       followUp:
         resume.isSample && idx === 0
           ? 'Follow up in 5 business days with Hiring Manager note'
-          : 'Review & approve in Tab 5',
+          : 'Review & approve in Step 6',
     };
   });
   return {
@@ -779,7 +779,7 @@ export default function App() {
         score: job.score,
         dateApplied: statusOverride === 'Applied' ? today : '',
         status: statusOverride || 'Queued',
-        followUp: statusOverride === 'Applied' ? 'Follow up in 5 business days' : 'Review & approve in Tab 5',
+        followUp: statusOverride === 'Applied' ? 'Follow up in 5 business days' : 'Review & approve in Step 6',
       },
       ...prev.tracker,
     ];
@@ -967,9 +967,9 @@ export default function App() {
     }
   };
 
-  // Automatically run live Gemini tailoring when visiting Tab 4 or Tab 5 for an untailored job (respecting 8/day quota)
+  // Automatically run live Gemini tailoring when visiting Steps 4, 5, or 6 for an untailored job (respecting 8/day quota)
   useEffect(() => {
-    const shouldAutoRun = step === 4 || step === 5;
+    const shouldAutoRun = step === 4 || step === 5 || step === 6;
     if (!effectiveGeminiKey || !shouldAutoRun || !activeJob || !activePacket || inFlightAiRef.current) return;
     if (activePacket.aiTailoredWith) return;
     if (quotaState.exhausted) return;
@@ -1212,15 +1212,16 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="stepper-bar" aria-label="6-Step Calm Career Workflow">
+        <nav className="stepper-bar" aria-label="7-Step Calm Career Workflow">
           <div className="stepper-inner">
             {[
-              { id: 1, label: 'Resume Blueprint' },
-              { id: 2, label: 'Ask Gia · Studio' },
-              { id: 3, label: 'Jobs & AI Matcher' },
-              { id: 4, label: 'Truth-Locked Tailor' },
-              { id: 5, label: 'Approval & Apply' },
-              { id: 6, label: 'Tracker & Interview' },
+              { id: 1, label: 'Blueprint' },
+              { id: 2, label: 'Ask Gia' },
+              { id: 3, label: 'Jobs & Ratings' },
+              { id: 4, label: 'Tailor' },
+              { id: 5, label: 'Final Resumes' },
+              { id: 6, label: 'Approval & Apply' },
+              { id: 7, label: 'Tracker & Prep' },
             ].map((s) => (
               <button
                 key={s.id}
@@ -2492,7 +2493,7 @@ export default function App() {
                     {aiBusy ? 'Refining...' : 'Refine with Gemini AI'}
                   </button>
                   <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
-                    Next: Pick From 20 Templates &amp; Apply →
+                    Next: Final Resumes (20 Templates) →
                   </button>
                 </div>
               </div>
@@ -2870,13 +2871,270 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: APPROVAL GATE & FAST-FILL ASSISTED APPLY ENGINE */}
+        {/* TAB 5: DEDICATED FINAL RESUMES STUDIO (20 ATS TEMPLATES, AUTO GIA GRADE & EXPORTS) */}
         {step === 5 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Tab 5 · What Happens Here</div>
+              <div className="explain-kicker">Step 5 · Final Resumes &amp; 20 Industry-Approved ATS Templates</div>
               <p className="explain-text">
-                <strong>Nothing is ever submitted blindly.</strong> Review your pre-generated Application Packet, check <strong>Approve Application</strong>, and open the <strong>Launch &amp; Fast-Fill Apply Drawer</strong> to auto-download <code>{buildExportData(state.resume, activePacket).pdfFileName}</code> and copy every ATS field in 1 click.
+                Inspect your finished, automatically graded resume for <strong>{activeJob.title} at {activeJob.company}</strong>, switch seamlessly across <strong>20 recruiter-approved ATS templates</strong>, and download crisp selectable <strong>PDF</strong>, editable <strong>Word (.docx)</strong>, or <strong>ATS Plain Text</strong> before moving on to Step 6 to approve and apply.
+              </p>
+            </div>
+
+            <section className="card stack">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+                  <label className="label" htmlFor="step5-role-select">Select Final Tailored Resume</label>
+                  <select
+                    id="step5-role-select"
+                    className="select"
+                    value={activeJob.id}
+                    onChange={(e) => setState((p) => ({ ...p, activeJobId: e.target.value }))}
+                  >
+                    {state.jobs.map((j) => (
+                      <option key={j.id} value={j.id}>
+                        {j.score}% — {j.company} · {j.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => notify(`Downloaded ${exportResumePdf(state.resume, activePacket)}`)}
+                  >
+                    <Download size={13} /> Download PDF
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => notify(`Downloaded ${exportResumeDocx(state.resume, activePacket)}`)}
+                  >
+                    <FileText size={13} /> Word (.docx)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-soft btn-sm"
+                    onClick={() => copyField(buildPlainAtsText(state.resume, activePacket), 'ATS Plain Text')}
+                  >
+                    <Copy size={13} /> Copy Plain Text
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => setStep(6)}>
+                    Next: Approval &amp; Apply →
+                  </button>
+                </div>
+              </div>
+
+              {/* AUTOMATIC GIA FINAL RESUME GRADE STRIP */}
+              {giaAutoCritique && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 14,
+                    flexWrap: 'wrap',
+                    padding: '14px 16px',
+                    borderRadius: 14,
+                    background: 'linear-gradient(135deg, #FAF6F2 0%, #FAF4E8 100%)',
+                    border: '1px solid var(--gold-border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 300px', minWidth: 0 }}>
+                    <GiaCartoonAvatar
+                      state={giaAutoCritique.score >= 90 ? 'celebrating' : 'idle'}
+                      framing="closeup"
+                      size="sm"
+                      customAssets={customAvatarAssets}
+                    />
+                    <div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span className={`badge ${giaAutoCritique.score >= 90 ? 'badge-green' : 'badge-gold'}`}>
+                          Gia Final Quality Grade: {giaAutoCritique.grade} ({giaAutoCritique.score}/100)
+                        </span>
+                        <span className="badge badge-gray">Est. {giaAutoCritique.pageEstimate.displayPages}</span>
+                        <span className="badge badge-rose">
+                          Template: {buildExportData(state.resume, activePacket).templateSpec.name}
+                        </span>
+                      </div>
+                      <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.5 }}>
+                        <strong>Gia's Final Take:</strong> {giaAutoCritique.realTalk[0]}
+                      </p>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-soft btn-sm"
+                      disabled={finalAuditBusy}
+                      onClick={handleRunFinalExecutiveAudit}
+                    >
+                      <Sparkles size={12} /> {finalAuditBusy ? 'Auditing...' : 'Run Deep AI Craft Audit'}
+                    </button>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setStep(4)}>
+                      Edit Bullets in Step 4
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 20 INDUSTRY-APPROVED ATS RESUME TEMPLATES */}
+              <TemplatePickerGallery
+                activeTemplateId={activePacket.template || 'executive'}
+                onSelectTemplate={(tplId) => {
+                  updatePacket(activeJob.id, (p) => ({ ...p, template: tplId }));
+                  const chosen = RESUME_LAYOUTS.find((l) => l.id === tplId);
+                  notify(`Applied "${chosen?.name || tplId}" template — ready to export as PDF or Word (.docx).`);
+                }}
+              />
+
+              {/* LIVE FULL-WIDTH CLEAN ATS RESUME PREVIEW */}
+              <div style={{ background: 'var(--bg-soft)', padding: 20, borderRadius: 16, overflowX: 'auto', border: '1px solid var(--border)' }}>
+                <AtsResumePreview resume={state.resume} packet={activePacket} />
+              </div>
+            </section>
+
+            {/* FINAL RESUME EXECUTIVE CRAFT AUDIT (8 PUBLICATION PILLARS) */}
+            {finalCraftAudit && (
+              <section
+                className="card stack"
+                aria-label="Final Resume Executive Craft Audit"
+                style={{
+                  borderColor: finalCraftAudit.readyToExport ? 'var(--green-border)' : 'var(--border-strong)',
+                  background: 'linear-gradient(180deg, #FAF6F2 0%, #FFFFFF 100%)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
+                  <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <div
+                      className={`grade-badge ${
+                        finalCraftAudit.readyToExport
+                          ? ''
+                          : finalCraftAudit.score >= 78
+                            ? 'grade-amber'
+                            : 'grade-red'
+                      }`}
+                      aria-label={`Final Executive Craft Grade ${finalCraftAudit.grade}, ${finalCraftAudit.score} out of 100`}
+                    >
+                      <div className="grade-letter">{finalCraftAudit.grade}</div>
+                      <div className="grade-score">{finalCraftAudit.score} / 100</div>
+                    </div>
+                    <div style={{ maxWidth: 520 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
+                        <span className={`badge ${finalCraftAudit.readyToExport ? 'badge-green' : 'badge-amber'}`}>
+                          <Award size={12} />{' '}
+                          {finalCraftAudit.readyToExport
+                            ? '✓ Professionally Crafted & Audited — Ready to Export'
+                            : 'Pre-Export Craft Review Recommended'}
+                        </span>
+                        <span className="badge badge-gray">{finalCraftAudit.estimatedPages}</span>
+                        <span className={`badge ${finalCraftAudit.inventedMetricsCount === 0 ? 'badge-green' : 'badge-red'}`}>
+                          {finalCraftAudit.inventedMetricsCount === 0
+                            ? '✓ 0 Invented Metrics'
+                            : `${finalCraftAudit.inventedMetricsCount} Unverified Metric(s)`}
+                        </span>
+                      </div>
+                      <h3 style={{ fontSize: '1.08rem', marginBottom: 3 }}>
+                        Final Resume Executive Craft Audit (8 Publication Pillars)
+                      </h3>
+                      <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                        {finalCraftAudit.verdict}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={finalAuditBusy}
+                      onClick={handleRunFinalExecutiveAudit}
+                    >
+                      <Sparkles size={14} />{' '}
+                      {finalAuditBusy
+                        ? effectiveGeminiKey
+                          ? 'Gemini Executive Editor Polishing...'
+                          : 'Running Executive Craft Audit...'
+                        : effectiveGeminiKey
+                          ? 'Run Final Gemini Executive Audit & Polish'
+                          : 'Run Final Executive Craft Audit & Polish'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid-4" style={{ gap: 8 }}>
+                  {finalCraftAudit.pillars.map((pl) => {
+                    const pct = Math.round((pl.score / pl.max) * 100);
+                    return (
+                      <div
+                        key={pl.name}
+                        style={{
+                          padding: '9px 11px',
+                          borderRadius: 11,
+                          background: '#fff',
+                          border: '1px solid var(--border)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', fontWeight: 700, gap: 4 }}>
+                          <span>{pl.name}</span>
+                          <span style={{ color: pct >= 90 ? 'var(--green-text)' : pct >= 75 ? 'var(--amber-text)' : 'var(--red-text)' }}>
+                            {pl.score}/{pl.max}
+                          </span>
+                        </div>
+                        <div style={{ height: 5, borderRadius: 99, background: '#E8DFD5', marginTop: 6, overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              width: `${pct}%`,
+                              height: '100%',
+                              background: pct >= 90 ? 'var(--green-text)' : pct >= 75 ? 'var(--amber-text)' : 'var(--red-text)',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {activePacket.finalCraftReport && (
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      background: 'var(--green-bg)',
+                      border: '1px solid var(--green-border)',
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                      <strong style={{ color: 'var(--green-text)' }}>
+                        ✓ Final Craft Report · {activePacket.finalCraftReport.mode}
+                      </strong>
+                      <span className="badge badge-green">
+                        {activePacket.finalCraftReport.beforeGrade} ({activePacket.finalCraftReport.beforeScore}) →{' '}
+                        {activePacket.finalCraftReport.afterGrade} ({activePacket.finalCraftReport.afterScore}/100)
+                      </span>
+                    </div>
+                    <p style={{ color: 'var(--ink)', marginBottom: 6 }}>{activePacket.finalCraftReport.editorNote}</p>
+                    <ul style={{ margin: '0 0 0 18px', color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                      {(activePacket.finalCraftReport.improvementsMade || []).map((imp, i) => (
+                        <li key={i}>{imp}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* TAB 6: APPROVAL GATE & FAST-FILL ASSISTED APPLY ENGINE */}
+        {step === 6 && activeJob && activePacket && (
+          <div className="stack">
+            <div className="explain-box">
+              <div className="explain-kicker">Step 6 · Approval Gate &amp; Fast-Fill Assisted Apply</div>
+              <p className="explain-text">
+                <strong>Nothing is ever submitted blindly.</strong> Your final graded resume (<code>{buildExportData(state.resume, activePacket).pdfFileName}</code>) is ready from Step 5. Review your pre-answered screening questions and Warm Door note, check <strong>Approve Application</strong>, and launch the <strong>Fast-Fill Apply Drawer</strong> to apply in seconds.
               </p>
             </div>
 
@@ -2917,10 +3175,10 @@ export default function App() {
 
               <div className="stack">
                 <section
-                  className="card"
+                  className="card stack"
                   style={{
                     borderColor: activePacket.approved ? 'var(--green-border)' : 'var(--border-strong)',
-                    background: activePacket.approved ? '#f7fef9' : '#fff',
+                    background: activePacket.approved ? 'var(--green-bg)' : '#fff',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
@@ -2929,24 +3187,15 @@ export default function App() {
                         <span className={`badge ${activePacket.approved ? 'badge-green' : 'badge-amber'}`}>
                           {activePacket.approved ? `✓ Approved by ${meta.firstName}` : 'Approval Required'}
                         </span>
-                        {activePacket.editorialAudit && (
+                        {giaAutoCritique && (
                           <button
                             type="button"
-                            className={`badge ${
-                              activePacket.editorialAudit.score >= 90 && activePacket.editorialAudit.tenseErrors === 0
-                                ? 'badge-green'
-                                : activePacket.editorialAudit.score >= 78
-                                  ? 'badge-amber'
-                                  : 'badge-red'
-                            }`}
+                            className={`badge ${giaAutoCritique.score >= 90 ? 'badge-green' : 'badge-gold'}`}
                             style={{ cursor: 'pointer' }}
-                            title="View full Deep Editorial Check in Step 3"
-                            onClick={() => setStep(3)}
+                            title="Inspect or change templates in Step 5 Final Resumes"
+                            onClick={() => setStep(5)}
                           >
-                            Editorial Grade: {activePacket.editorialAudit.grade} ({activePacket.editorialAudit.score}/100)
-                            {activePacket.editorialAudit.tenseErrors > 0
-                              ? ` · ${activePacket.editorialAudit.tenseErrors} Tense Fix Needed`
-                              : ' · Tense Verified'}
+                            Gia Final Grade: {giaAutoCritique.grade} ({giaAutoCritique.score}/100) · {buildExportData(state.resume, activePacket).templateSpec.name}
                           </button>
                         )}
                       </div>
@@ -2963,8 +3212,8 @@ export default function App() {
                           fontSize: '0.86rem',
                           fontWeight: 700,
                           cursor: 'pointer',
-                          padding: '8px 12px',
-                          borderRadius: 10,
+                          padding: '8px 14px',
+                          borderRadius: 999,
                           background: '#fff',
                           border: '1px solid var(--border-strong)',
                         }}
@@ -2996,246 +3245,51 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                </section>
 
-                {/* FINAL RESUME EXECUTIVE CRAFT AUDIT & PUBLICATION STUDIO */}
-                {finalCraftAudit && (
-                  <section
-                    className="card stack"
-                    aria-label="Final Resume Executive Craft Audit"
+                  {/* Attached Final Resume Summary Bar (Links cleanly back to Step 5 Final Resumes) */}
+                  <div
                     style={{
-                      borderColor: finalCraftAudit.readyToExport ? 'var(--green-border)' : 'var(--border-strong)',
-                      background: 'linear-gradient(180deg, #fffafd 0%, #ffffff 100%)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                      padding: '11px 14px',
+                      borderRadius: 12,
+                      background: '#FFFFFF',
+                      border: '1px solid var(--border)',
                     }}
                   >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
-                      <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <div
-                          className={`grade-orb ${
-                            finalCraftAudit.readyToExport
-                              ? 'grade-a'
-                              : finalCraftAudit.score >= 78
-                                ? 'grade-b'
-                                : 'grade-c'
-                          }`}
-                          aria-label={`Final Executive Craft Grade ${finalCraftAudit.grade}, ${finalCraftAudit.score} out of 100`}
-                        >
-                          <div className="grade-letter">{finalCraftAudit.grade}</div>
-                          <div className="grade-score">{finalCraftAudit.score} / 100</div>
-                        </div>
-                        <div style={{ maxWidth: 500 }}>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
-                            <span className={`badge ${finalCraftAudit.readyToExport ? 'badge-green' : 'badge-amber'}`}>
-                              <Award size={12} />{' '}
-                              {finalCraftAudit.readyToExport
-                                ? '✓ Professionally Crafted & Audited — Ready to Export'
-                                : 'Pre-Export Craft Review Recommended'}
-                            </span>
-                            <span className="badge badge-gray">{finalCraftAudit.estimatedPages}</span>
-                            <span className={`badge ${finalCraftAudit.inventedMetricsCount === 0 ? 'badge-green' : 'badge-red'}`}>
-                              {finalCraftAudit.inventedMetricsCount === 0
-                                ? '✓ 0 Invented Metrics'
-                                : `${finalCraftAudit.inventedMetricsCount} Unverified Metric(s)`}
-                            </span>
-                          </div>
-                          <h3 style={{ fontSize: '1.08rem', marginBottom: 3 }}>
-                            Final Resume Executive Craft Audit (8 Publication Pillars)
-                          </h3>
-                          <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
-                            {finalCraftAudit.verdict}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={finalAuditBusy}
-                          onClick={handleRunFinalExecutiveAudit}
-                        >
-                          <Sparkles size={14} />{' '}
-                          {finalAuditBusy
-                            ? effectiveGeminiKey
-                              ? 'Gemini Executive Editor Polishing...'
-                              : 'Running Executive Craft Audit...'
-                            : effectiveGeminiKey
-                              ? 'Run Final Gemini Executive Audit & Polish'
-                              : 'Run Final Executive Craft Audit & Polish'}
-                        </button>
-                        {!effectiveGeminiKey && (
-                          <button
-                            type="button"
-                            className="btn btn-soft btn-sm"
-                            onClick={() => setSettingsOpen(true)}
-                          >
-                            <Lock size={13} /> Unlock Gemini 3.5 AI
-                          </button>
-                        )}
-                      </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--ink-2)' }}>
+                      <strong style={{ color: 'var(--ink)' }}>Attached Final Resume:</strong>{' '}
+                      <code>{buildExportData(state.resume, activePacket).pdfFileName}</code>{' '}
+                      ({buildExportData(state.resume, activePacket).templateSpec.name})
                     </div>
-
-                    <div className="grid-4" style={{ gap: 8 }}>
-                      {finalCraftAudit.pillars.map((pl) => {
-                        const pct = Math.round((pl.score / pl.max) * 100);
-                        return (
-                          <div
-                            key={pl.name}
-                            style={{
-                              padding: '8px 10px',
-                              borderRadius: 10,
-                              background: '#fff',
-                              border: '1px solid var(--border)',
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', fontWeight: 700, gap: 4 }}>
-                              <span>{pl.name}</span>
-                              <span style={{ color: pct >= 90 ? 'var(--green-text)' : pct >= 75 ? 'var(--amber-text)' : 'var(--red-text)' }}>
-                                {pl.score}/{pl.max}
-                              </span>
-                            </div>
-                            <div style={{ height: 5, borderRadius: 99, background: '#f3e7ec', marginTop: 6, overflow: 'hidden' }}>
-                              <div
-                                style={{
-                                  width: `${pct}%`,
-                                  height: '100%',
-                                  background: pct >= 90 ? '#18794e' : pct >= 75 ? '#c27803' : '#b42318',
-                                }}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {activePacket.finalCraftReport && (
-                      <div
-                        style={{
-                          padding: '12px 14px',
-                          borderRadius: 12,
-                          background: 'var(--green-bg)',
-                          border: '1px solid var(--green-border)',
-                          fontSize: '0.82rem',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
-                          <strong style={{ color: 'var(--green-text)' }}>
-                            ✓ Final Craft Report · {activePacket.finalCraftReport.mode}
-                          </strong>
-                          <span className="badge badge-green">
-                            {activePacket.finalCraftReport.beforeGrade} ({activePacket.finalCraftReport.beforeScore}) →{' '}
-                            {activePacket.finalCraftReport.afterGrade} ({activePacket.finalCraftReport.afterScore}/100)
-                          </span>
-                        </div>
-                        <p style={{ color: 'var(--ink)', marginBottom: 6 }}>{activePacket.finalCraftReport.editorNote}</p>
-                        <ul style={{ margin: '0 0 0 18px', color: 'var(--ink-2)', lineHeight: 1.5 }}>
-                          {(activePacket.finalCraftReport.improvementsMade || []).map((imp, i) => (
-                            <li key={i}>{imp}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </section>
-                )}
-
-                <section className="card stack">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-                    <div>
-                      <h3 style={{ fontSize: '1.1rem' }}>
-                        1. Clean ATS Resume ({buildExportData(state.resume, activePacket).pdfFileName})
-                      </h3>
-                      <div style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 2 }}>
-                        Template: <strong>{buildExportData(state.resume, activePacket).templateSpec.name}</strong> · 100% selectable ATS text
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
+                      <button type="button" className="btn btn-soft btn-sm" onClick={() => setStep(5)}>
+                        Preview / Change Template (Step 5)
+                      </button>
                       <button
                         type="button"
-                        className="btn btn-primary btn-sm"
+                        className="btn btn-outline btn-sm"
                         onClick={() => notify(`Downloaded ${exportResumePdf(state.resume, activePacket)}`)}
                       >
-                        <Download size={13} /> Download PDF
+                        <Download size={12} /> PDF
                       </button>
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"
                         onClick={() => notify(`Downloaded ${exportResumeDocx(state.resume, activePacket)}`)}
                       >
-                        <FileText size={13} /> Word (.docx)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-soft btn-sm"
-                        onClick={() => copyField(buildPlainAtsText(state.resume, activePacket), 'ATS Plain Text')}
-                      >
-                        <Copy size={13} /> Copy Plain Text
+                        <FileText size={12} /> .docx
                       </button>
                     </div>
-                  </div>
-
-                  {/* AUTOMATIC GIA FINAL RESUME GRADE STRIP (Runs automatically on every final resume!) */}
-                  {giaAutoCritique && (
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 14,
-                        flexWrap: 'wrap',
-                        padding: '13px 15px',
-                        borderRadius: 14,
-                        background: 'linear-gradient(135deg, #FAF6F2 0%, #FAF4E8 100%)',
-                        border: '1px solid var(--gold-border)',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 280px', minWidth: 0 }}>
-                        <GiaCartoonAvatar
-                          state={giaAutoCritique.score >= 90 ? 'celebrating' : 'idle'}
-                          framing="closeup"
-                          size="sm"
-                          customAssets={customAvatarAssets}
-                        />
-                        <div>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                            <span className={`badge ${giaAutoCritique.score >= 90 ? 'badge-green' : 'badge-gold'}`}>
-                              Gia Final Quality Grade: {giaAutoCritique.grade} ({giaAutoCritique.score}/100)
-                            </span>
-                            <span className="badge badge-gray">Est. {giaAutoCritique.pageEstimate.displayPages}</span>
-                          </div>
-                          <p style={{ fontSize: '0.8rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.48 }}>
-                            <strong>Gia's Final Take:</strong> {giaAutoCritique.realTalk[0]}
-                          </p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-soft btn-sm"
-                        disabled={finalAuditBusy}
-                        onClick={handleRunFinalExecutiveAudit}
-                      >
-                        <Sparkles size={12} /> {finalAuditBusy ? 'Auditing...' : 'Re-Run Deep AI Audit'}
-                      </button>
-                    </div>
-                  )}
-
-                  {/* 20 INDUSTRY-APPROVED ATS RESUME TEMPLATES */}
-                  <TemplatePickerGallery
-                    activeTemplateId={activePacket.template || 'executive'}
-                    onSelectTemplate={(tplId) => {
-                      updatePacket(activeJob.id, (p) => ({ ...p, template: tplId }));
-                      const chosen = RESUME_LAYOUTS.find((l) => l.id === tplId);
-                      notify(`Applied "${chosen?.name || tplId}" template — ready to export as PDF or Word (.docx).`);
-                    }}
-                  />
-
-                  <div style={{ background: 'var(--bg-soft)', padding: 18, borderRadius: 14, overflowX: 'auto', border: '1px solid var(--border)' }}>
-                    <AtsResumePreview resume={state.resume} packet={activePacket} />
                   </div>
                 </section>
 
                 <div className="grid-2">
                   <section className="card stack">
-                    <h3 style={{ fontSize: '1.05rem' }}>2. Pre-Answered Screening Questions</h3>
+                    <h3 style={{ fontSize: '1.05rem' }}>1. Pre-Answered Screening Questions</h3>
                     {activePacket.screeningAnswers.map((q, qi) => (
                       <div key={q.id}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -3264,7 +3318,7 @@ export default function App() {
 
                   <section className="card stack">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <h3 style={{ fontSize: '1.05rem' }}>3. "Warm Door" Hiring Manager Note</h3>
+                      <h3 style={{ fontSize: '1.05rem' }}>2. "Warm Door" Hiring Manager Note</h3>
                       <button type="button" className="btn btn-primary btn-sm" onClick={() => copyField(activePacket.warmDoorNote, 'Warm Door Note')}>
                         Copy Note
                       </button>
@@ -3282,13 +3336,13 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 6: APPLICATION TRACKER, STAR INTERVIEW CHEAT SHEET & MOCK NEGOTIATION */}
-        {step === 6 && (
+        {/* TAB 7: APPLICATION TRACKER, STAR INTERVIEW CHEAT SHEET & MOCK NEGOTIATION */}
+        {step === 7 && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Tab 6 · What Happens Here</div>
+              <div className="explain-kicker">Step 7 · Application Tracker, STAR Cheat Sheet &amp; Mock Interview</div>
               <p className="explain-text">
-                Keep every application organized in one calm dashboard, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> mapped to your verified facts, and practice <strong>3-Month Employment Gap Framing &amp; Harvard-PON Salary Negotiation Roleplay</strong> with Animated Cartoon Gia below.
+                Keep every application organized in one calm dashboard, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> mapped to your verified facts, and practice <strong>3-Month Employment Gap Framing &amp; Harvard-PON Salary Negotiation Roleplay</strong> with 3D Gia below.
               </p>
             </div>
 
@@ -3615,7 +3669,7 @@ export default function App() {
                 setState((prev) => ({ ...prev, tracker: upsertTrackerItem(prev, drawerJob, 'Applied') }));
                 setApplyDrawerJobId(null);
                 notify(`Marked ${drawerJob.company} as Applied!`);
-                setStep(6);
+                setStep(7);
               }}
             >
               <Check size={15} /> Mark as Applied &amp; Open Tracker
