@@ -1468,20 +1468,247 @@ export function scoreJobAgainstResume(job, resume) {
   };
 }
 
-// Verified Direct-Employer ATS Live Job Fetcher (Greenhouse, Ashby, Lever)
-// Zero ZipRecruiter, zero aggregator middlemen, strict posting-date freshness filter!
-// Automatically uses /api/jobs server-side when hosted on Vercel and falls back seamlessly
-// to direct CORS-enabled official ATS APIs when hosted on GitHub Pages.
-export async function fetchLivePublicJobs(resume, { maxAgeDays = 14, useServerJobs = false } = {}) {
+// Helper to parse work mode and numeric salary floor for rich Tab 3 filters & sorting
+function inferWorkMode(location = '', description = '') {
+  const hay = `${location} ${description}`.toLowerCase();
+  if (/\bremote\b|work from home|wfh\b/.test(hay)) return 'Remote';
+  if (/\bhybrid\b/.test(hay)) return 'Hybrid';
+  return 'On-Site';
+}
+
+function parseSalaryFloor(salary = '') {
+  const nums = (String(salary || '').match(/\$?(\d{2,3})(?:,(\d{3})|k)/gi) || []).map((m) => {
+    const clean = m.replace(/[$,]/g, '').toLowerCase();
+    return clean.endsWith('k') ? parseInt(clean, 10) * 1000 : parseInt(clean, 10);
+  });
+  return nums.length ? Math.max(...nums) : 0;
+}
+
+function inferRoleType(job, domain, bestTitles) {
+  const tLow = String(job?.title || '').toLowerCase();
+  const domainCfg = DOMAIN_SIGNALS[domain.primary];
+  if (domainCfg?.titleRx?.test(tLow)) return 'Direct Fit';
+  if ((bestTitles || []).some((bt) => tLow.includes(bt.split('/')[0].trim().toLowerCase()))) return 'Direct Fit';
+  return 'Career Pivot';
+}
+
+// 12-hour client-side JSearch cache so repeated searches never burn quota ($0 founder cost)
+const CLIENT_JSEARCH_CACHE_PREFIX = 'strategia_jsearch_cache_v1::';
+const JSEARCH_TTL_MS = 12 * 60 * 60 * 1000;
+
+async function fetchJSearchCached({ query, location, maxAgeDays, useServerJobs, personalJSearchKey }) {
+  const normKey = `${CLIENT_JSEARCH_CACHE_PREFIX}${String(query).toLowerCase().trim()}||${String(location).toLowerCase().trim()}||${maxAgeDays}`;
+  try {
+    const raw = localStorage.getItem(normKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.ts && Date.now() - parsed.ts < JSEARCH_TTL_MS && Array.isArray(parsed.jobs)) {
+        return { jobs: parsed.jobs, cached: true };
+      }
+    }
+  } catch {}
+
+  let jobs = [];
+  // 1. Server-side cached JSearch proxy on Vercel
+  if (useServerJobs && typeof window !== 'undefined') {
+    try {
+      const res = await fetch('/api/jsearch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(personalJSearchKey ? { 'x-user-jsearch-key': personalJSearchKey } : {}),
+        },
+        body: JSON.stringify({ query, location, maxAgeDays }),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data?.jobs)) jobs = data.jobs;
+      }
+    } catch {}
+  } else if (personalJSearchKey) {
+    // 2. Direct personal BYOK RapidAPI JSearch key on static GitHub Pages
+    try {
+      const dateParam = maxAgeDays <= 1 ? 'today' : maxAgeDays <= 3 ? '3days' : maxAgeDays <= 7 ? 'week' : maxAgeDays <= 30 ? 'month' : 'all';
+      const qFull = location ? `${query} in ${location}` : query;
+      const res = await fetch(
+        `https://jsearch.p.rapidapi.com/search?query=${encodeURIComponent(qFull)}&page=1&num_pages=2&date_posted=${dateParam}`,
+        {
+          headers: {
+            'X-RapidAPI-Key': personalJSearchKey,
+            'X-RapidAPI-Host': 'jsearch.p.rapidapi.com',
+          },
+          signal: AbortSignal.timeout(8500),
+        }
+      );
+      if (res.ok) {
+        const payload = await res.json();
+        const now = Date.now();
+        jobs = (payload?.data || []).slice(0, 25).map((j) => {
+          const pubMs = j.job_posted_at_timestamp ? j.job_posted_at_timestamp * 1000 : Date.parse(j.job_posted_at_datetime_utc || '');
+          const daysAgo = pubMs ? Math.max(0, Math.floor((now - pubMs) / 86400000)) : 7;
+          const sal =
+            j.job_min_salary && j.job_max_salary
+              ? `$${Number(j.job_min_salary).toLocaleString()} - $${Number(j.job_max_salary).toLocaleString()}`
+              : 'Check posting';
+          return {
+            id: `jsearch-${j.job_id || Math.random().toString(36).slice(2, 10)}`,
+            source: `Live · JSearch (${j.job_publisher || 'Google Jobs'})`,
+            ats: j.job_publisher || 'JSearch',
+            verifiedDirect: Boolean(j.job_apply_is_direct),
+            company: j.employer_name || 'Company',
+            title: j.job_title || 'Role',
+            location: j.job_is_remote ? 'Remote (US)' : [j.job_city, j.job_state].filter(Boolean).join(', ') || location,
+            salary: sal,
+            applyUrl: j.job_apply_link || j.job_google_link || '',
+            hiringContact: `Hiring Team at ${j.employer_name || 'Company'}`,
+            postedAt: pubMs ? new Date(pubMs).toISOString() : new Date().toISOString(),
+            daysAgo,
+            description: String(j.job_description || '').slice(0, 2600),
+          };
+        });
+      }
+    } catch {}
+  }
+
+  if (jobs.length) {
+    try {
+      localStorage.setItem(normKey, JSON.stringify({ ts: Date.now(), jobs }));
+    } catch {}
+  }
+  return { jobs, cached: false };
+}
+
+// Always-On Zero-Key Expansion Feeds (Remotive + Arbeitnow) so users always get 30-75+ live roles
+// strictly filtered against ZipRecruiter spam and scored cleanly against the user's resume!
+async function fetchZeroKeyExpansionFeeds(searchTerms, maxAgeDays) {
+  const now = Date.now();
+  const maxMs = Math.max(1, Number(maxAgeDays) || 30) * 86400000;
+  const primary = searchTerms[0] || 'operations';
+  const secondary = searchTerms[1] || '';
+  const out = [];
+
+  const tasks = [
+    fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(primary)}&limit=25`, {
+      signal: AbortSignal.timeout(5500),
+    })
+      .then((r) => (r.ok ? r.json() : { jobs: [] }))
+      .then((d) =>
+        (d.jobs || []).map((j) => {
+          const pubMs = Date.parse(j.publication_date || '');
+          const daysAgo = pubMs ? Math.max(0, Math.floor((now - pubMs) / 86400000)) : 10;
+          return {
+            id: `remotive-${j.id}`,
+            source: 'Live · Remotive Remote',
+            ats: 'Remotive',
+            verifiedDirect: false,
+            company: j.company_name || 'Company',
+            title: j.title || 'Role',
+            location: j.candidate_required_location || 'Remote',
+            salary: j.salary || 'Listed on posting',
+            applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
+            hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
+            postedAt: pubMs ? new Date(pubMs).toISOString() : new Date().toISOString(),
+            daysAgo,
+            description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2200),
+          };
+        })
+      )
+      .catch(() => []),
+    ...(secondary && secondary !== primary
+      ? [
+          fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(secondary)}&limit=20`, {
+            signal: AbortSignal.timeout(5500),
+          })
+            .then((r) => (r.ok ? r.json() : { jobs: [] }))
+            .then((d) =>
+              (d.jobs || []).map((j) => {
+                const pubMs = Date.parse(j.publication_date || '');
+                const daysAgo = pubMs ? Math.max(0, Math.floor((now - pubMs) / 86400000)) : 10;
+                return {
+                  id: `remotive-${j.id}`,
+                  source: 'Live · Remotive Remote',
+                  ats: 'Remotive',
+                  verifiedDirect: false,
+                  company: j.company_name || 'Company',
+                  title: j.title || 'Role',
+                  location: j.candidate_required_location || 'Remote',
+                  salary: j.salary || 'Listed on posting',
+                  applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
+                  hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
+                  postedAt: pubMs ? new Date(pubMs).toISOString() : new Date().toISOString(),
+                  daysAgo,
+                  description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2200),
+                };
+              })
+            )
+            .catch(() => []),
+        ]
+      : []),
+    fetch('https://www.arbeitnow.com/api/job-board-api', { signal: AbortSignal.timeout(5500) })
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((d) => {
+        const tokens = searchTerms
+          .join(' ')
+          .toLowerCase()
+          .split(/[^a-z]+/)
+          .filter((w) => w.length >= 3 && !GENERIC_TITLE_WORDS.has(w));
+        return (d.data || [])
+          .filter((j) => {
+            const hay = `${j.title} ${j.description}`.toLowerCase();
+            return tokens.length ? tokens.some((w) => hay.includes(w)) : true;
+          })
+          .slice(0, 18)
+          .map((j, idx) => {
+            const pubMs = j.created_at ? j.created_at * 1000 : now - 5 * 86400000;
+            const daysAgo = Math.max(0, Math.floor((now - pubMs) / 86400000));
+            return {
+              id: `arbeitnow-${j.slug || idx}`,
+              source: 'Live · Arbeitnow Feed',
+              ats: 'Arbeitnow',
+              verifiedDirect: false,
+              company: j.company_name || 'Company',
+              title: j.title || 'Role',
+              location: j.remote ? 'Remote' : j.location || 'See posting',
+              salary: 'Check posting',
+              applyUrl: sanitizeUrl(j.url, 'https://www.arbeitnow.com'),
+              hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
+              postedAt: new Date(pubMs).toISOString(),
+              daysAgo,
+              description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2200),
+            };
+          });
+      })
+      .catch(() => []),
+  ];
+
+  const results = await Promise.all(tasks);
+  for (const arr of results) {
+    for (const item of arr) {
+      if (item.applyUrl && !isAggregatorUrl(item.applyUrl) && (item.daysAgo ?? 0) * 86400000 <= maxMs + 86400000 * 14) {
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+
+// Broad Multi-Source Live Job Engine (30–75+ Jobs: JSearch 12h Cached + Direct Employer ATS + Always-On Public Feeds)
+export async function fetchLivePublicJobs(
+  resume,
+  { maxAgeDays = 30, useServerJobs = false, personalJSearchKey = '', includeExpansionFeeds = true } = {}
+) {
   const meta = getProfileMeta(resume);
   const strengths = buildDynamicStrengths(resume);
   const domain = strengths.domain;
+  const bestTitles = (strengths.bestFitTitles || []).map((t) => t.title);
+  const pivotTitles = (strengths.hiddenHighMatchRoles || []).map((t) => t.title);
 
   const titleKeywords = [
     meta.primaryRole || '',
     resume?.contact?.headline || '',
-    ...(strengths.bestFitTitles || []).slice(0, 3).map((t) => t.title),
-    ...(strengths.hiddenHighMatchRoles || []).slice(0, 2).map((t) => t.title),
+    ...bestTitles.slice(0, 3),
+    ...pivotTitles.slice(0, 2),
   ]
     .join(' ')
     .toLowerCase()
@@ -1496,89 +1723,191 @@ export async function fetchLivePublicJobs(resume, { maxAgeDays = 14, useServerJo
       locStr
     );
 
+  const daysWindow = maxAgeDays <= 0 ? 60 : Math.min(60, Math.max(1, Number(maxAgeDays) || 30));
   const payload = {
     domainKey: domain.primary,
-    secondaryDomainKey: domain.secondary,
+    secondaryDomainKey: domain.secondary || (domain.primary === 'proposal' ? 'productOps' : 'general'),
     hasCapture: Boolean(domain.hasCapture),
     titleKeywords: uniqueTitleKeywords,
     locationTokens: meta.locTokens || [],
     candidateIsUs,
-    maxAgeDays: Math.min(30, Math.max(1, Number(maxAgeDays) || 14)),
-    limit: 16,
+    maxAgeDays: daysWindow,
+    limit: 42,
   };
 
-  let atsResult = null;
-  let viaServer = false;
+  const searchTerms = [
+    bestTitles[0]?.split('/')[0]?.trim() || meta.primaryRole,
+    ...(domain.searchTerms || []),
+    pivotTitles[0]?.split('/')[0]?.trim() || '',
+  ].filter(Boolean);
 
-  // 1. Use Vercel /api/jobs backend route when running on Vercel (zero 404 console noise on static GitHub Pages)
-  if (useServerJobs && typeof window !== 'undefined' && typeof fetch === 'function') {
-    try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 9000);
-      const res = await fetch('/api/jobs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: ctrl.signal,
-      });
-      clearTimeout(timer);
-      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
-        const data = await res.json();
-        if (Array.isArray(data?.jobs)) {
-          atsResult = data;
-          viaServer = true;
-        }
+  // Run all 3 discovery tiers in parallel!
+  const [atsRes, jsearchRes, expansionJobs] = await Promise.all([
+    (async () => {
+      if (useServerJobs && typeof window !== 'undefined') {
+        try {
+          const res = await fetch('/api/jobs', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(9500),
+          });
+          if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
+            const data = await res.json();
+            if (Array.isArray(data?.jobs)) return { ...data, viaServer: true };
+          }
+        } catch {}
       }
-    } catch {
-      // Fall through cleanly to direct CORS fetch
+      const direct = await fetchDirectAtsJobs({ ...payload, hydrateGreenhouseDescriptions: true });
+      return { ...direct, viaServer: false };
+    })(),
+    fetchJSearchCached({
+      query: searchTerms[0] || meta.primaryRole,
+      location: meta.location || 'United States',
+      maxAgeDays: daysWindow,
+      useServerJobs,
+      personalJSearchKey,
+    }),
+    includeExpansionFeeds ? fetchZeroKeyExpansionFeeds(searchTerms.slice(0, 3), daysWindow) : Promise.resolve([]),
+  ]);
+
+  // Combine, deduplicate by (company + title), and block ZipRecruiter/aggregator spam
+  const combinedRaw = [
+    ...(jsearchRes.jobs || []),
+    ...(atsRes.jobs || []),
+    ...(expansionJobs || []),
+  ];
+
+  const dedup = new Map();
+  for (const job of combinedRaw) {
+    if (!job?.applyUrl) continue;
+    if (isAggregatorUrl(job.applyUrl) && !String(job.source || '').includes('JSearch')) continue;
+    const key = `${String(job.company || '').toLowerCase().trim()}::${String(job.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()}`;
+    if (!dedup.has(key) || (job.verifiedDirect && !dedup.get(key).verifiedDirect)) {
+      dedup.set(key, job);
     }
   }
 
-  // 2. Direct browser CORS fetch from official Greenhouse / Ashby / Lever employer ATS APIs
-  if (!atsResult) {
-    atsResult = await fetchDirectAtsJobs({
-      ...payload,
-      hydrateGreenhouseDescriptions: true,
-    });
-  }
-
-  // Hard anti-aggregator gate: block ZipRecruiter or any spam aggregator URL
-  const verifiedClean = (atsResult.jobs || []).filter(
-    (j) => j.applyUrl && !isAggregatorUrl(j.applyUrl)
-  );
-
-  // Score every verified direct-employer posting strictly against the user's real resume
-  const scoredAll = verifiedClean.map((j) =>
-    scoreJobAgainstResume(
+  // Stage 1: Instant Deterministic Pre-Ranker across all discovered jobs
+  const scoredAll = [...dedup.values()].map((j) => {
+    const scored = scoreJobAgainstResume(
       {
         ...j,
         applyUrl: sanitizeUrl(j.applyUrl),
-        verifiedDirect: true,
         freshnessLabel: j.freshnessLabel || formatFreshnessLabel(j.daysAgo),
       },
       resume
-    )
-  );
+    );
+    return {
+      ...scored,
+      workMode: j.workMode || inferWorkMode(scored.location, scored.description),
+      roleType: inferRoleType(scored, domain, bestTitles),
+      salaryNum: parseSalaryFloor(scored.salary),
+    };
+  });
 
-  // Keep relevant verified matches sorted by qualification fit + freshness
-  const relevantJobs = scoredAll
-    .filter((j) => j.score >= 35)
+  // Sort by fit score + verified direct preference + freshness (return up to 65 real discovered jobs!)
+  const ranked = scoredAll
+    .filter((j) => j.score >= 28)
     .sort((a, b) => {
-      if (Math.abs(b.score - a.score) >= 6) return b.score - a.score;
+      if (Math.abs(b.score - a.score) >= 5) return b.score - a.score;
+      if (Boolean(b.verifiedDirect) !== Boolean(a.verifiedDirect)) return b.verifiedDirect ? 1 : -1;
       return (a.daysAgo ?? 99) - (b.daysAgo ?? 99);
     })
-    .slice(0, 12);
+    .slice(0, 65);
+
+  const directCount = ranked.filter((j) => j.verifiedDirect).length;
+  const jsearchCount = ranked.filter((j) => String(j.source || '').includes('JSearch')).length;
 
   return {
-    jobs: relevantJobs,
-    filteredOutCount: Math.max(0, (atsResult.totalFreshFound || 0) - relevantJobs.length),
-    boardsScanned: atsResult.boardsScanned || 0,
-    totalFreshFound: atsResult.totalFreshFound || 0,
-    maxAgeDays: payload.maxAgeDays,
-    viaServer,
+    jobs: ranked,
+    filteredOutCount: Math.max(0, (atsRes.totalFreshFound || 0) - ranked.length),
+    boardsScanned: atsRes.boardsScanned || 0,
+    totalFreshFound: atsRes.totalFreshFound || 0,
+    directCount,
+    jsearchCount,
+    jsearchCached: Boolean(jsearchRes.cached),
+    maxAgeDays: daysWindow,
+    viaServer: Boolean(atsRes.viaServer),
     fieldLabel: domain.label,
-    errors: atsResult.errors || [],
+    errors: atsRes.errors || [],
   };
+}
+
+// Stage 2: Batched Gemini AI Deep Qualification Matcher
+// Evaluates top 16 candidate jobs in ONE single structured Gemini JSON call to protect $0 quota!
+export async function batchAiMatchJobs(jobs, resume, apiKey, preferredModel = 'gemini-3.5-flash-lite', uid = '') {
+  if (!apiKey || !Array.isArray(jobs) || !jobs.length) return { jobs, upgradedCount: 0 };
+
+  const meta = getProfileMeta(resume);
+  const topSlice = jobs.slice(0, 16);
+  const compactJobs = topSlice.map((j) => ({
+    id: j.id,
+    title: j.title,
+    company: j.company,
+    location: j.location,
+    excerpt: String(j.description || '').slice(0, 320),
+  }));
+
+  const prompt = `You are StrateGia's AI Qualification Matcher evaluating ${compactJobs.length} job postings against ONE candidate's verified Master Profile in a single batched pass.
+
+CANDIDATE PROFILE:
+- Primary Role: ${meta.primaryRole} at ${meta.primaryEmployer} (${meta.yearsLabel})
+- Certifications: ${meta.certShort || 'None'}
+- Verified Skills: ${meta.allSkills.slice(0, 18).join(', ')}
+- Summary: ${String(resume.summary || '').slice(0, 400)}
+
+RULES:
+- Be candid and realistic (0-100%). Score 80-96 ONLY for genuine high-probability matches or strong transferable fits.
+- Label roleType strictly as "Direct Fit" or "Career Pivot".
+- Zero em-dashes, zero AI clichés.
+
+JOBS TO EVALUATE:
+${JSON.stringify(compactJobs)}
+
+Return ONLY valid JSON:
+{
+  "evaluations": [
+    {
+      "id": "job-id",
+      "score": 86,
+      "roleType": "Direct Fit",
+      "whyStrong": "1 crisp plain-English sentence referencing verified skills",
+      "honestGaps": "1 honest sentence noting any missing requirement or confirming strong alignment"
+    }
+  ]
+}`;
+
+  try {
+    const res = await callGeminiWithGrounding(prompt, apiKey, {
+      preferredModel,
+      useGoogleSearch: false,
+      expectJson: true,
+      uid,
+    });
+    const evals = new Map((res.parsed?.evaluations || []).map((e) => [e.id, e]));
+    let upgradedCount = 0;
+    const merged = jobs.map((j) => {
+      const ev = evals.get(j.id);
+      if (!ev) return j;
+      upgradedCount += 1;
+      const nextScore = Math.max(15, Math.min(98, Number(ev.score) || j.score));
+      return {
+        ...j,
+        score: nextScore,
+        isTopQualified: nextScore >= 80,
+        roleType: ev.roleType === 'Career Pivot' ? 'Career Pivot' : 'Direct Fit',
+        whyStrong: scrubAiGiveaways(ev.whyStrong || j.whyStrong, false),
+        honestGaps: scrubAiGiveaways(ev.honestGaps || j.honestGaps, false),
+        aiMatched: true,
+      };
+    });
+    merged.sort((a, b) => b.score - a.score);
+    return { jobs: merged, upgradedCount, modelUsed: res.modelUsed };
+  } catch (err) {
+    if (err?.code === 'DAILY_QUOTA_EXCEEDED') throw err;
+    return { jobs, upgradedCount: 0 };
+  }
 }
 
 // Parse Bulk Pasted Job Descriptions (separated by ---)
@@ -1851,28 +2180,68 @@ export function verifyTruthLockedNumbers(candidateText, verifiedSourceText) {
 
 export const VERCEL_PROXY_TOKEN = '__VERCEL_PROXY__';
 
-// Resilient Gemini JSON Caller with Vercel /api/gemini proxy support + automatic multi-model fallback on 503/429 spikes
-export async function callGeminiJsonWithFallback(prompt, apiKey, preferredModel = 'gemini-3.5-flash-lite') {
+function safeParseJsonBlock(rawText) {
+  const cleaned = String(rawText || '')
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned || '{}');
+  } catch {
+    const first = cleaned.indexOf('{');
+    const last = cleaned.lastIndexOf('}');
+    if (first >= 0 && last > first) {
+      try {
+        return JSON.parse(cleaned.slice(first, last + 1));
+      } catch {}
+    }
+    return {};
+  }
+}
+
+// Unified Gemini Caller supporting Google Search Grounding, Vercel /api/gemini server quota,
+// BYOK direct keys, and automatic multi-model fallback across live 2026 Gemini models.
+export async function callGeminiWithGrounding(
+  prompt,
+  apiKey,
+  { preferredModel = 'gemini-3.5-flash-lite', useGoogleSearch = false, expectJson = true, uid = '' } = {}
+) {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('No Gemini API key configured.');
 
-  // When running on Vercel with server-side GEMINI_API_KEY, route securely through /api/gemini (key never leaves server)
+  // 1. Vercel server-side proxy mode (platform key stays 100% hidden on server)
   if (key === VERCEL_PROXY_TOKEN) {
     const res = await fetch('/api/gemini', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(uid ? { 'x-strategia-uid': uid } : {}),
+      },
       body: JSON.stringify({
         prompt,
         model: preferredModel || 'gemini-3.5-flash-lite',
-        responseMimeType: 'application/json',
+        responseMimeType: expectJson ? 'application/json' : 'text/plain',
+        useGoogleSearch,
       }),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data?.error || `Vercel AI Proxy HTTP ${res.status}`);
-    const cleaned = String(data?.text || '').replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
-    return { parsed: JSON.parse(cleaned || '{}'), modelUsed: data?.modelUsed || preferredModel };
+    if (!res.ok) {
+      const err = new Error(data?.error || `Vercel AI Proxy HTTP ${res.status}`);
+      if (data?.code) err.code = data.code;
+      throw err;
+    }
+    const rawText = String(data?.text || '');
+    return {
+      rawText,
+      parsed: expectJson ? safeParseJsonBlock(rawText) : null,
+      modelUsed: data?.modelUsed || preferredModel,
+      grounded: Boolean(data?.grounded),
+      groundingSources: Array.isArray(data?.groundingSources) ? data.groundingSources : [],
+    };
   }
 
+  // 2. Direct browser Gemini API call (Personal BYOK key or unlocked vault key)
   const candidates = [
     ...new Set([
       preferredModel || 'gemini-3.5-flash-lite',
@@ -1885,42 +2254,68 @@ export async function callGeminiJsonWithFallback(prompt, apiKey, preferredModel 
 
   let lastErr = new Error('Gemini request failed.');
   for (const model of candidates) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': key,
-          },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: 'application/json' },
-          }),
+    const searchAttempts = useGoogleSearch ? [true, false] : [false];
+    for (const withSearch of searchAttempts) {
+      try {
+        const body = {
+          contents: [{ parts: [{ text: prompt }] }],
+          ...(withSearch ? { tools: [{ googleSearch: {} }] } : {}),
+          ...(expectJson && !withSearch ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
+        };
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': key,
+            },
+            body: JSON.stringify(body),
+          }
+        );
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = data?.error?.message || `Gemini HTTP ${res.status}`;
+          lastErr = new Error(msg);
+          if (withSearch && res.status === 400) continue;
+          if ([429, 500, 502, 503, 504, 404].includes(res.status) || /high demand|overloaded|temporarily|unavailable/i.test(msg)) {
+            break;
+          }
+          throw lastErr;
         }
-      );
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const msg = data?.error?.message || `Gemini HTTP ${res.status}`;
-        lastErr = new Error(msg);
-        // Retry next fallback model on transient capacity/demand/availability errors
-        if ([429, 500, 502, 503, 504, 404].includes(res.status) || /high demand|overloaded|temporarily|unavailable/i.test(msg)) {
-          continue;
+        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
+        const groundingSources = chunks
+          .map((c) => c?.web)
+          .filter((w) => w?.uri)
+          .slice(0, 5)
+          .map((w) => ({ title: w.title || w.uri, url: w.uri }));
+        return {
+          rawText,
+          parsed: expectJson ? safeParseJsonBlock(rawText) : null,
+          modelUsed: model,
+          grounded: withSearch && groundingSources.length > 0,
+          groundingSources,
+        };
+      } catch (err) {
+        lastErr = err;
+        if (/API key|invalid|permission|quota exceeded/i.test(String(err?.message || '')) && !/high demand|overloaded/i.test(String(err?.message || ''))) {
+          throw err;
         }
-        throw lastErr;
-      }
-      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
-      return { parsed: JSON.parse(cleaned || '{}'), modelUsed: model };
-    } catch (err) {
-      lastErr = err;
-      if (/API key|invalid|permission|quota exceeded/i.test(String(err?.message || '')) && !/high demand|overloaded/i.test(String(err?.message || ''))) {
-        throw err;
       }
     }
   }
   throw lastErr;
+}
+
+// Resilient Gemini JSON Caller (backwards-compatible wrapper used by tailoring & craft audit)
+export async function callGeminiJsonWithFallback(prompt, apiKey, preferredModel = 'gemini-3.5-flash-lite') {
+  const res = await callGeminiWithGrounding(prompt, apiKey, {
+    preferredModel,
+    useGoogleSearch: false,
+    expectJson: true,
+  });
+  return { parsed: res.parsed || {}, modelUsed: res.modelUsed };
 }
 
 // Live Gemini AI Tailoring & Executive Editing (strictly fact-locked + number-verified + tense-validated + header auth)

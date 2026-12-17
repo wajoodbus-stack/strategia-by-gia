@@ -695,9 +695,9 @@ export async function fetchDirectAtsJobs({
   uniqueJobs.sort((a, b) => preRank(b) - preRank(a));
   const shortlist = uniqueJobs.slice(0, Math.max(limit, 18));
 
-  // Phase B: Hydrate full job descriptions for Greenhouse shortlist jobs in parallel (~300ms)
+  // Phase B: Hydrate full job descriptions for top 16 Greenhouse shortlist jobs in parallel (~350ms)
   if (hydrateGreenhouseDescriptions) {
-    const ghToHydrate = shortlist.filter((j) => j.ats === 'Greenhouse' && j.ghJobId && !j.description);
+    const ghToHydrate = shortlist.filter((j) => j.ats === 'Greenhouse' && j.ghJobId && !j.description).slice(0, 16);
     await Promise.allSettled(
       ghToHydrate.map(async (job) => {
         try {

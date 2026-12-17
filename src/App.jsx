@@ -16,8 +16,9 @@ import {
   ClipboardPaste,
   Award,
   Lock,
-  Eye,
-  EyeOff,
+  KeyRound,
+  Users,
+  MessageCircle,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { sanitizeUrl } from './urlUtils.js';
@@ -29,6 +30,7 @@ import {
   buildDynamicStarterJobs,
   scoreJobAgainstResume,
   fetchLivePublicJobs,
+  batchAiMatchJobs,
   parseBulkJobs,
   buildTailoredPacket,
   buildInterviewCheatSheet,
@@ -54,8 +56,33 @@ import {
   isCurrentRole,
   normalizeResumeRolesTense,
 } from './editorialEngine.js';
+import { StrateGiaLogo } from './components/StrateGiaLogo.jsx';
+import GiaCartoonAvatar from './components/GiaCartoonAvatar.jsx';
+import UnlockUnlimitedModal from './components/UnlockUnlimitedModal.jsx';
+import AskGiaStudio from './components/AskGiaStudio.jsx';
+import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
+import AdminCommandCenter from './components/AdminCommandCenter.jsx';
+import { loadCustomAvatarAssets } from './brand/brandSystem.js';
+import {
+  getOrCreateActiveUser,
+  listLocalUsers,
+  switchOrCreateIsolatedUser,
+  readUserScopedData,
+  writeUserScopedData,
+  clearUserScopedData,
+} from './userIsolation.js';
+import {
+  getDailyQuotaState,
+  consumeDailyAiCredit,
+  savePersonalByokKeys,
+  recordJSearchCacheHit,
+} from './quotaEngine.js';
+import {
+  getCareerAiResilience,
+  buildResumeLeverageAudit,
+  explainJobQualificationWithGia,
+} from './agents/laborEconomistAgent.js';
 
-const LS_KEY = 'strategia_by_gia_workspace_v1';
 const SS_GEMINI_KEY = 'strategia_gemini_key_session_v1';
 const SS_GEMINI_MODEL = 'strategia_gemini_model_session_v1';
 const TRACKER_STATUSES = ['Queued', 'Approved', 'Applied', 'Interviewing', 'Offer', 'Archived'];
@@ -93,7 +120,25 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
     })),
   };
   const rawJobs = seedJobsInput || (resume.isSample ? SAMPLE_JOBS : buildDynamicStarterJobs(resume));
-  const jobs = rawJobs.map((j) => scoreJobAgainstResume(j, resume)).sort((a, b) => b.score - a.score);
+  const jobs = rawJobs
+    .map((j) => {
+      const scored = scoreJobAgainstResume(j, resume);
+      const locLow = `${scored.location || ''} ${scored.description || ''}`.toLowerCase();
+      const workMode = j.workMode || (locLow.includes('remote') ? 'Remote' : locLow.includes('hybrid') ? 'Hybrid' : 'On-Site');
+      const roleType = j.roleType || (/transferable|adjacent|pivot/i.test(scored.source || '') ? 'Career Pivot' : 'Direct Fit');
+      const salNums = (String(scored.salary || '').match(/\$?(\d{2,3})(?:,(\d{3})|k)/gi) || []).map((m) => {
+        const c = m.replace(/[$,]/g, '').toLowerCase();
+        return c.endsWith('k') ? parseInt(c, 10) * 1000 : parseInt(c, 10);
+      });
+      return {
+        ...scored,
+        workMode,
+        roleType,
+        salaryNum: salNums.length ? Math.max(...salNums) : 0,
+        daysAgo: typeof j.daysAgo === 'number' ? j.daysAgo : 2,
+      };
+    })
+    .sort((a, b) => b.score - a.score);
   const topIds = jobs.filter((j) => j.isTopQualified).slice(0, 3).map((j) => j.id);
   const queueIds = topIds.length ? topIds : jobs.slice(0, 1).map((j) => j.id);
   const packets = {};
@@ -114,17 +159,18 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
       followUp:
         resume.isSample && idx === 0
           ? 'Follow up in 5 business days with Hiring Manager note'
-          : 'Review & approve in Step 4',
+          : 'Review & approve in Tab 5',
     };
   });
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     resume,
     jobs,
     queuedJobIds: queueIds,
     activeJobId: queueIds[0] || jobs[0]?.id || '',
     packets,
     tracker,
+    savedStrategyCards: [],
   };
 }
 
@@ -222,25 +268,40 @@ function AtsResumePreview({ resume, packet, layoutOverride = null }) {
   );
 }
 
-export default function App() {
-  const [state, setState] = useState(() => {
-    try {
-      const raw = localStorage.getItem(LS_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed?.resume?.contact?.fullName && Array.isArray(parsed?.jobs)) {
-          // Auto-migrate stale v1 cached workspaces (old 3-job lists / pre-mutated packets) while keeping user's uploaded resume!
-          if (!parsed.schemaVersion || parsed.schemaVersion < 2) {
-            return buildStateForResume(parsed.resume, parsed.resume.isSample ? SAMPLE_JOBS : null);
-          }
-          return parsed;
-        }
-      }
-    } catch {}
-    return buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS);
-  });
+function isAdminLocation() {
+  if (typeof window === 'undefined') return false;
+  return window.location.pathname.endsWith('/admin') || window.location.hash.startsWith('#/admin');
+}
 
-  // Unlocked Gemini API key (persisted locally on this device only so it stays working automatically; cleared via Clear My Local Data)
+function loadIsolatedWorkspace(uid) {
+  const parsed = readUserScopedData(uid, 'workspace', null);
+  if (parsed?.resume?.contact?.fullName && Array.isArray(parsed?.jobs)) {
+    if (!parsed.schemaVersion || parsed.schemaVersion < 3) {
+      return {
+        ...buildStateForResume(parsed.resume, parsed.resume.isSample ? SAMPLE_JOBS : null),
+        savedStrategyCards: Array.isArray(parsed.savedStrategyCards) ? parsed.savedStrategyCards : [],
+      };
+    }
+    return {
+      ...parsed,
+      savedStrategyCards: Array.isArray(parsed.savedStrategyCards) ? parsed.savedStrategyCards : [],
+    };
+  }
+  return buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS);
+}
+
+export default function App() {
+  const [activeUser, setActiveUser] = useState(() => getOrCreateActiveUser());
+  const [localUsers, setLocalUsers] = useState(() => listLocalUsers());
+  const [newUserInput, setNewUserInput] = useState('');
+  const [adminMode, setAdminMode] = useState(() => isAdminLocation());
+
+  const [state, setState] = useState(() => loadIsolatedWorkspace(getOrCreateActiveUser().uid));
+  const [quotaState, setQuotaState] = useState(() => getDailyQuotaState(getOrCreateActiveUser().uid));
+  const [quotaModalOpen, setQuotaModalOpen] = useState(false);
+  const [customAvatarAssets, setCustomAvatarAssets] = useState(() => loadCustomAvatarAssets());
+
+  // Optional unlocked vault key (on GitHub Pages, if founder/friend unlocks via Settings)
   const [geminiApiKey, setGeminiApiKey] = useState(() => {
     try {
       return sessionStorage.getItem(SS_GEMINI_KEY) || localStorage.getItem(SS_GEMINI_KEY) || '';
@@ -258,21 +319,27 @@ export default function App() {
     }
   });
 
-  // Workspace UI state
+  // 6-Tab Workspace UI state + Tab 3 rich job discovery filters
   const [step, setStep] = useState(1);
   const [minScore, setMinScore] = useState(0);
-  const [freshnessDays, setFreshnessDays] = useState(14);
+  const [jobViewMode, setJobViewMode] = useState('all'); // 'all' | 'top80' | 'verified'
+  const [workModeFilter, setWorkModeFilter] = useState('All'); // 'All' | 'Remote' | 'Hybrid' | 'On-Site'
+  const [cityFilter, setCityFilter] = useState('');
+  const [roleTypeFilter, setRoleTypeFilter] = useState('All'); // 'All' | 'Direct Fit' | 'Career Pivot'
+  const [freshnessDays, setFreshnessDays] = useState(30); // 0 = Any, 1 = 24h, 3, 7, 30
+  const [sortBy, setSortBy] = useState('score'); // 'score' | 'newest' | 'salary'
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [bulkInput, setBulkInput] = useState('');
   const [fetchingLive, setFetchingLive] = useState(false);
+  const [batchAiBusy, setBatchAiBusy] = useState(false);
   const [liveStatus, setLiveStatus] = useState('');
+  const [giaJobCoach, setGiaJobCoach] = useState({}); // { [jobId]: { loading, data } }
   const [aiBusy, setAiBusy] = useState(false);
   const [editorialBusy, setEditorialBusy] = useState(false);
   const [finalAuditBusy, setFinalAuditBusy] = useState(false);
   const [vaultCode, setVaultCode] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultMsg, setVaultMsg] = useState('');
-  const [showPass, setShowPass] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(true);
   const [lockFailCount, setLockFailCount] = useState(0);
   const [lockUntil, setLockUntil] = useState(0);
@@ -298,7 +365,18 @@ export default function App() {
   const autoAiAttemptedRef = useRef(new Set());
   const inFlightAiRef = useRef(false);
 
-  // Detect Vercel server-side /api/gemini proxy automatically (if configured on Vercel, no password is needed!)
+  // Sync /admin hash/path navigation
+  useEffect(() => {
+    const syncRoute = () => setAdminMode(isAdminLocation());
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+
+  // Detect Vercel server-side /api/gemini proxy automatically
   useEffect(() => {
     let active = true;
     fetch('/api/gemini', { method: 'GET' })
@@ -315,11 +393,12 @@ export default function App() {
     };
   }, []);
 
+  // Persist workspace strictly scoped to the active user's isolated UID
   useEffect(() => {
     try {
-      localStorage.setItem(LS_KEY, JSON.stringify(state));
+      writeUserScopedData(activeUser.uid, 'workspace', state);
     } catch {}
-  }, [state]);
+  }, [state, activeUser.uid]);
 
   useEffect(() => {
     try {
@@ -340,7 +419,8 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (uploadModalOpen) setUploadModalOpen(false);
+      if (quotaModalOpen) setQuotaModalOpen(false);
+      else if (uploadModalOpen) setUploadModalOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (applyDrawerJobId) setApplyDrawerJobId(null);
       else if (cheatSheetJobId) setCheatSheetJobId(null);
@@ -348,7 +428,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
+  }, [quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
 
   const notify = (msg) => {
     const id = Date.now() + Math.random();
@@ -483,26 +563,53 @@ export default function App() {
   };
 
   const handleClearAllLocalData = () => {
-    try {
-      localStorage.removeItem(LS_KEY);
-      localStorage.removeItem(SS_GEMINI_KEY);
-      localStorage.removeItem(SS_GEMINI_MODEL);
-      sessionStorage.removeItem(SS_GEMINI_KEY);
-      sessionStorage.removeItem(SS_GEMINI_MODEL);
-    } catch {}
+    clearUserScopedData(activeUser.uid);
     autoAiAttemptedRef.current.clear();
-    setGeminiApiKey('');
+    setQuotaState(getDailyQuotaState(activeUser.uid));
     setState(buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS));
     setSettingsOpen(false);
     setStep(1);
-    notify('Cleared all local browser data and reset to Sample Profile.');
+    notify(`Cleared local data for "${activeUser.label}" and reset to Sample Profile.`);
+  };
+
+  const handleSwitchIsolatedUser = (labelOrEmail) => {
+    const next = switchOrCreateIsolatedUser(labelOrEmail);
+    setActiveUser(next);
+    setLocalUsers(listLocalUsers());
+    setState(loadIsolatedWorkspace(next.uid));
+    setQuotaState(getDailyQuotaState(next.uid));
+    setGiaJobCoach({});
+    setLiveStatus('');
+    autoAiAttemptedRef.current.clear();
+    setStep(1);
+    notify(`Switched to isolated workspace: ${next.label} (${next.uid.slice(0, 10)}...)`);
+  };
+
+  const handleSavePersonalKeys = ({ geminiKey, jsearchKey }) => {
+    savePersonalByokKeys(activeUser.uid, { geminiKey, jsearchKey });
+    setQuotaState(getDailyQuotaState(activeUser.uid));
+  };
+
+  const checkAndConsumeCredit = (actionLabel) => {
+    const res = consumeDailyAiCredit(activeUser.uid, actionLabel);
+    setQuotaState(res.state);
+    if (!res.allowed) {
+      setQuotaModalOpen(true);
+      return false;
+    }
+    return true;
   };
 
   // Dynamic derived profile intelligence
   const meta = useMemo(() => getProfileMeta(state.resume), [state.resume]);
   const strengths = useMemo(() => buildDynamicStrengths(state.resume), [state.resume]);
+  const leverageAudit = useMemo(() => buildResumeLeverageAudit(state.resume), [state.resume]);
+  const primaryResilience = useMemo(
+    () => getCareerAiResilience(strengths.domain?.primary, meta.primaryRole),
+    [strengths.domain?.primary, meta.primaryRole]
+  );
   const launchers = useMemo(
-    () => buildDynamicLaunchers(state.resume, freshnessDays),
+    () => buildDynamicLaunchers(state.resume, freshnessDays || 14),
     [state.resume, freshnessDays]
   );
 
@@ -523,19 +630,25 @@ export default function App() {
 
   const topQualifiedJobs = useMemo(() => state.jobs.filter((j) => j.score >= 80), [state.jobs]);
   const verifiedLiveJobs = useMemo(() => state.jobs.filter((j) => j.verifiedDirect), [state.jobs]);
-  const visibleJobs = useMemo(
-    () =>
-      state.jobs
-        .filter((j) => j.score >= minScore && (!verifiedOnly || j.verifiedDirect))
-        .sort((a, b) => {
-          if (verifiedOnly) {
-            if (Math.abs(b.score - a.score) >= 6) return b.score - a.score;
-            return (a.daysAgo ?? 99) - (b.daysAgo ?? 99);
-          }
-          return b.score - a.score;
-        }),
-    [state.jobs, minScore, verifiedOnly]
-  );
+
+  const visibleJobs = useMemo(() => {
+    const cityLow = cityFilter.trim().toLowerCase();
+    const list = state.jobs.filter((j) => {
+      if (jobViewMode === 'top80' && j.score < 80) return false;
+      if ((jobViewMode === 'verified' || verifiedOnly) && !j.verifiedDirect) return false;
+      if (j.score < minScore) return false;
+      if (workModeFilter !== 'All' && (j.workMode || 'On-Site') !== workModeFilter) return false;
+      if (roleTypeFilter !== 'All' && (j.roleType || 'Direct Fit') !== roleTypeFilter) return false;
+      if (cityLow && !`${j.location || ''} ${j.company || ''}`.toLowerCase().includes(cityLow)) return false;
+      if (freshnessDays > 0 && typeof j.daysAgo === 'number' && j.daysAgo > freshnessDays) return false;
+      return true;
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === 'newest') return (a.daysAgo ?? 99) - (b.daysAgo ?? 99) || b.score - a.score;
+      if (sortBy === 'salary') return (b.salaryNum || 0) - (a.salaryNum || 0) || b.score - a.score;
+      return b.score - a.score || (a.daysAgo ?? 99) - (b.daysAgo ?? 99);
+    });
+  }, [state.jobs, jobViewMode, verifiedOnly, minScore, workModeFilter, roleTypeFilter, cityFilter, freshnessDays, sortBy]);
 
   const getOrBuildPacket = (jobId) => {
     const job = state.jobs.find((j) => j.id === jobId) || state.jobs[0];
@@ -568,7 +681,7 @@ export default function App() {
         score: job.score,
         dateApplied: statusOverride === 'Applied' ? today : '',
         status: statusOverride || 'Queued',
-        followUp: statusOverride === 'Applied' ? 'Follow up in 5 business days' : 'Review & approve in Step 4',
+        followUp: statusOverride === 'Applied' ? 'Follow up in 5 business days' : 'Review & approve in Tab 5',
       },
       ...prev.tracker,
     ];
@@ -583,43 +696,107 @@ export default function App() {
     });
   };
 
+  // Effective Gemini Key resolution: 1) User's own BYOK key (Unlimited $0) -> 2) Vercel Server Proxy (8/day) -> 3) Optional unlocked vault key
+  const effectiveGeminiKey = quotaState.byok?.geminiKey || (serverProxyActive ? VERCEL_PROXY_TOKEN : geminiApiKey.trim());
+
   const handleFetchLive = async (overrideDays = null) => {
-    const windowDays = Number(overrideDays) || freshnessDays;
+    const windowDays = overrideDays !== null ? Number(overrideDays) : freshnessDays;
     setFetchingLive(true);
     setLiveStatus(
-      `Scanning official employer ATS boards (Greenhouse, Ashby & Lever) for openings posted in the past ${windowDays} days — blocking ZipRecruiter & aggregators...`
+      `Scanning JSearch (12h cached), official Direct Employer ATS boards (Greenhouse, Ashby & Lever), and zero-key public feeds for ${strengths.domain?.label || 'your field'}...`
     );
     try {
-      const { jobs: fetched, boardsScanned, totalFreshFound, fieldLabel, viaServer } = await fetchLivePublicJobs(
-        state.resume,
-        { maxAgeDays: windowDays, useServerJobs: serverProxyActive }
-      );
+      const res = await fetchLivePublicJobs(state.resume, {
+        maxAgeDays: windowDays,
+        useServerJobs: serverProxyActive,
+        personalJSearchKey: quotaState.byok?.jsearchKey || '',
+        includeExpansionFeeds: true,
+      });
+      if (res.jsearchCached) recordJSearchCacheHit();
+
       setState((prev) => {
-        // Replace old auto-fetched live listings cleanly (keep blueprints, pasted jobs, and any already-queued live jobs)
         const queuedSet = new Set(prev.queuedJobIds || []);
-        const keptExisting = prev.jobs.filter((j) => !j.verifiedDirect || queuedSet.has(j.id));
+        const keptExisting = prev.jobs.filter((j) => (!j.verifiedDirect && !String(j.source || '').startsWith('Live ·')) || queuedSet.has(j.id));
         const keptIds = new Set(keptExisting.map((j) => j.id));
-        const freshNew = fetched.filter((j) => !keptIds.has(j.id));
+        const freshNew = res.jobs.filter((j) => !keptIds.has(j.id));
         const merged = [...freshNew, ...keptExisting].sort((a, b) => b.score - a.score);
         setLiveStatus(
-          fetched.length
-            ? `✓ Found ${fetched.length} verified direct-employer opening${fetched.length === 1 ? '' : 's'} for ${fieldLabel} from ${boardsScanned} official ATS boards (Past ${windowDays} Days${viaServer ? ' · Vercel Server Scan' : ''}) — 0 ZipRecruiter/aggregator links.`
-            : `Scanned ${boardsScanned} official employer ATS boards (${totalFreshFound} fresh openings in the past ${windowDays} days) for ${fieldLabel}. Try switching to Past 30 Days, or use the Fresh Direct Search Launchers below (all pre-filtered to Past ${windowDays}d with ZipRecruiter blocked).`
+          res.jobs.length
+            ? `✓ Discovered ${res.jobs.length} live roles (${res.directCount} Verified Direct Employer ATS${res.jsearchCount ? `, ${res.jsearchCount} JSearch` : ''}) across ${res.boardsScanned} official ATS boards + expansion feeds. Click "Run Batched AI Deep Match" to evaluate top roles in 1 credit.`
+            : `Scanned ${res.boardsScanned} official ATS boards (${res.totalFreshFound} fresh roles) — try expanding Date Posted to "Any / 30d" or paste real postings on the right.`
         );
         return { ...prev, jobs: merged };
       });
-      if (fetched.length) {
-        setVerifiedOnly(true);
-      }
+      setVerifiedOnly(false);
+      setJobViewMode('all');
     } catch (err) {
-      setLiveStatus(`Could not reach direct ATS boards right now (${err?.message || 'network error'}). Use the Fresh Search Launchers below.`);
+      setLiveStatus(`Could not reach job feeds right now (${err?.message || 'network error'}). Use the Fresh Search Launchers below.`);
     } finally {
       setFetchingLive(false);
     }
   };
 
+  const handleBatchAiMatch = async () => {
+    if (!effectiveGeminiKey) {
+      setQuotaModalOpen(true);
+      return;
+    }
+    if (!checkAndConsumeCredit('Stage 2 Batched AI Job Matching (16 Roles)')) return;
+    setBatchAiBusy(true);
+    try {
+      const res = await batchAiMatchJobs(state.jobs, state.resume, effectiveGeminiKey, geminiModel, activeUser.uid);
+      setState((prev) => ({ ...prev, jobs: res.jobs }));
+      notify(`✓ Batched Gemini AI evaluated ${res.upgradedCount} top roles in 1 credit (${res.modelUsed || geminiModel})!`);
+    } catch (err) {
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      else notify(`Batched AI match paused: ${err?.message || 'error'}`);
+    } finally {
+      setBatchAiBusy(false);
+    }
+  };
+
+  const handleAskGiaAboutJob = async (job) => {
+    if (!job) return;
+    if (giaJobCoach[job.id]?.data) {
+      // Toggle closed if already open
+      setGiaJobCoach((prev) => {
+        const next = { ...prev };
+        delete next[job.id];
+        return next;
+      });
+      return;
+    }
+    if (effectiveGeminiKey) {
+      if (!checkAndConsumeCredit(`Ask Gia: Why Qualified (${job.company})`)) return;
+    }
+    setGiaJobCoach((prev) => ({ ...prev, [job.id]: { loading: true, data: null } }));
+    try {
+      const data = await explainJobQualificationWithGia({
+        job,
+        resume: state.resume,
+        apiKey: effectiveGeminiKey,
+        model: geminiModel,
+        uid: activeUser.uid,
+      });
+      setGiaJobCoach((prev) => ({ ...prev, [job.id]: { loading: false, data } }));
+    } catch (err) {
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      setGiaJobCoach((prev) => {
+        const next = { ...prev };
+        delete next[job.id];
+        return next;
+      });
+    }
+  };
+
   const handleBulkParse = () => {
-    const parsed = parseBulkJobs(bulkInput, state.resume);
+    const parsed = parseBulkJobs(bulkInput, state.resume).map((j) => ({
+      ...j,
+      workMode: /remote/i.test(j.location || '') ? 'Remote' : /hybrid/i.test(j.location || '') ? 'Hybrid' : 'On-Site',
+      roleType: 'Direct Fit',
+      daysAgo: 0,
+      salaryNum: 0,
+    }));
     if (!parsed.length) return notify('Paste at least one job description first.');
     setState((prev) => {
       const nextJobs = [...parsed, ...prev.jobs].sort((a, b) => b.score - a.score);
@@ -659,17 +836,16 @@ export default function App() {
       };
     });
     notify(`Sent all ${topQualifiedJobs.length} Top Qualified (80%+) roles to the Tailoring & Apply Queue.`);
-    setStep(3);
+    setStep(4);
   };
-
-  const effectiveGeminiKey = serverProxyActive ? VERCEL_PROXY_TOKEN : geminiApiKey.trim();
 
   const handleGeminiRefine = async () => {
     if (!effectiveGeminiKey) {
-      setSettingsOpen(true);
-      return notify('Unlock Built-In Gemini AI or paste a Gemini API key in Settings — local smart tailoring is already active.');
+      setQuotaModalOpen(true);
+      return;
     }
     if (!activeJob || !activePacket) return;
+    if (!checkAndConsumeCredit(`Tailor Resume (${activeJob.company})`)) return;
     setAiBusy(true);
     try {
       const updated = recomputeAudit(
@@ -677,21 +853,22 @@ export default function App() {
         state.resume
       );
       setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: updated } }));
-      notify(`Gemini (${geminiModel}) tailored your summary, bullets, and notes with zero banned AI words.`);
+      notify(`Gemini (${updated.aiTailoredWith || geminiModel}) tailored your summary, bullets, and notes with zero banned AI words.`);
     } catch (err) {
-      notify(`Gemini error: ${err.message}`);
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      else notify(`Gemini error: ${err.message}`);
     } finally {
       setAiBusy(false);
     }
   };
 
-  // Automatically run live Gemini 3.5 tailoring & executive editing with zero manual clicking!
-  // Fires immediately in background after uploading a resume AND whenever viewing Step 3 or Step 4 for an untailored job.
+  // Automatically run live Gemini tailoring when visiting Tab 4 or Tab 5 for an untailored job (respecting 8/day quota)
   useEffect(() => {
-    const shouldAutoRun = !state.resume?.isSample || step === 3 || step === 4;
+    const shouldAutoRun = step === 4 || step === 5;
     if (!effectiveGeminiKey || !shouldAutoRun || !activeJob || !activePacket || inFlightAiRef.current) return;
     if (activePacket.aiTailoredWith) return;
-    const attemptKey = `${state.resume?.contact?.fullName || ''}:${activeJob.id}`;
+    if (quotaState.exhausted) return;
+    const attemptKey = `${activeUser.uid}:${state.resume?.contact?.fullName || ''}:${activeJob.id}`;
     if (autoAiAttemptedRef.current.has(attemptKey)) return;
     autoAiAttemptedRef.current.add(attemptKey);
     inFlightAiRef.current = true;
@@ -701,6 +878,11 @@ export default function App() {
     const snapResume = state.resume;
     const snapPacket = activePacket;
     const snapJob = activeJob;
+
+    if (!checkAndConsumeCredit(`Auto-Tailor (${snapJob.company})`)) {
+      inFlightAiRef.current = false;
+      return;
+    }
 
     setAiBusy(true);
     refinePacketWithGemini(snapPacket, snapJob, snapResume, effectiveGeminiKey, geminiModel)
@@ -714,13 +896,14 @@ export default function App() {
       })
       .catch((err) => {
         autoAiAttemptedRef.current.delete(attemptKey);
-        notify(`Gemini auto-tailor paused: ${err.message}`);
+        if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+        else notify(`Gemini auto-tailor paused: ${err.message}`);
       })
       .finally(() => {
         inFlightAiRef.current = false;
         setAiBusy(false);
       });
-  }, [effectiveGeminiKey, step, activeJob?.id, activePacket?.aiTailoredWith, state.resume?.isSample, state.resume?.contact?.fullName, geminiModel]);
+  }, [effectiveGeminiKey, step, activeJob?.id, activePacket?.aiTailoredWith, state.resume?.contact?.fullName, geminiModel, activeUser.uid]);
 
   const handleAutoFixEditorial = () => {
     if (!activeJob || !activePacket) return;
@@ -735,6 +918,7 @@ export default function App() {
       handleAutoFixEditorial();
       return;
     }
+    if (!checkAndConsumeCredit(`Deep AI Editorial Polish (${activeJob.company})`)) return;
     setEditorialBusy(true);
     try {
       const polished = recomputeAudit(
@@ -744,7 +928,8 @@ export default function App() {
       setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: polished } }));
       notify(`Deep AI Editorial Polish finished — Grade: ${polished.editorialAudit.grade} (${polished.editorialAudit.score}/100).`);
     } catch (err) {
-      notify(`Editorial polish error: ${err.message}`);
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      else notify(`Editorial polish error: ${err.message}`);
     } finally {
       setEditorialBusy(false);
     }
@@ -824,123 +1009,24 @@ export default function App() {
     [activePacket, state.resume]
   );
 
-  // PRIVATE PASSWORD-LOCKED GATE: Entering the site password decrypts built-in Gemini 3.5 AI automatically!
-  if (!effectiveGeminiKey) {
+  // PRIVATE FOUNDER COMMAND CENTER (/admin or #/admin)
+  if (adminMode) {
     return (
-      <main className="lock-shell" aria-label="StrateGia Private Access Gate">
-        <div className="lock-card stack" style={{ gap: 18 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div className="lock-icon" aria-hidden="true">
-              <Lock size={22} />
-            </div>
-            <div>
-              <h1 style={{ fontSize: '1.38rem', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                StrateGia<span className="brand-gia-pill">by Gia</span>
-              </h1>
-              <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 2 }}>
-                Private AI Career &amp; Resume Studio
-              </p>
-            </div>
-          </div>
-
-          <p style={{ fontSize: '0.88rem', color: 'var(--ink-2)', lineHeight: 1.55 }}>
-            Enter the invite password to unlock <strong>StrateGia</strong>. Built-in <strong>Gemini 3.5 AI</strong> resume tailoring and executive editing activate automatically as soon as you sign in—no settings or API keys to configure.
-          </p>
-
-          <form onSubmit={handleUnlockBuiltInAi} className="stack" style={{ gap: 12 }}>
-            <div>
-              <label className="label" htmlFor="site-password-input">
-                Invite Password
-              </label>
-              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                <input
-                  id="site-password-input"
-                  type={showPass ? 'text' : 'password'}
-                  className="input"
-                  autoComplete="current-password"
-                  autoFocus
-                  placeholder="Enter password to unlock"
-                  value={vaultCode}
-                  onChange={(e) => setVaultCode(e.target.value)}
-                  style={{ paddingRight: 44, fontSize: '16px' }}
-                />
-                <button
-                  type="button"
-                  aria-label={showPass ? 'Hide password' : 'Show password'}
-                  onClick={() => setShowPass((v) => !v)}
-                  style={{
-                    position: 'absolute',
-                    right: 8,
-                    background: 'transparent',
-                    border: 'none',
-                    color: 'var(--ink-2)',
-                    padding: 6,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                  }}
-                >
-                  {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
-                </button>
-              </div>
-            </div>
-
-            <label
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: '0.83rem',
-                color: 'var(--ink-2)',
-                cursor: 'pointer',
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={rememberDevice}
-                onChange={(e) => setRememberDevice(e.target.checked)}
-              />
-              Keep me unlocked on this device
-            </label>
-
-            {vaultMsg && (
-              <div
-                role="alert"
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  background: 'var(--red-bg)',
-                  border: '1px solid var(--red-border)',
-                  color: 'var(--red-text)',
-                  fontSize: '0.82rem',
-                  fontWeight: 600,
-                }}
-              >
-                {vaultMsg}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={vaultBusy || !vaultCode.trim()}
-              style={{ width: '100%', justifyContent: 'center', minHeight: 46, fontSize: '0.94rem' }}
-            >
-              <Lock size={15} /> {vaultBusy ? 'Unlocking StrateGia & Gemini AI...' : 'Unlock StrateGia →'}
-            </button>
-          </form>
-
-          <ul className="lock-list" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-            <li>
-              <Sparkles size={15} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
-              <span><strong>Built-In Gemini 3.5 AI:</strong> Automatically tailors and executive-edits every resume bullet once unlocked.</span>
-            </li>
-            <li>
-              <ShieldCheck size={15} style={{ color: 'var(--green-text)', flexShrink: 0, marginTop: 2 }} />
-              <span><strong>AES-256-GCM Encrypted:</strong> Protected client-side so your resume and AI access stay private in your browser.</span>
-            </li>
-          </ul>
-        </div>
-      </main>
+      <AdminCommandCenter
+        onExitAdmin={() => {
+          if (typeof window !== 'undefined') {
+            if (window.location.hash.startsWith('#/admin')) window.location.hash = '';
+            else window.history.pushState({}, '', './');
+          }
+          setAdminMode(false);
+        }}
+        activePacket={activePacket}
+        activeResume={state.resume}
+        serverProxyActive={serverProxyActive}
+        customAvatarAssets={customAvatarAssets}
+        onUpdateCustomAvatarAssets={setCustomAvatarAssets}
+        notify={notify}
+      />
     );
   }
 
@@ -961,12 +1047,7 @@ export default function App() {
 
       <header className="topbar">
         <div className="topbar-inner">
-          <div>
-            <div className="brand-title">
-              StrateGia<span className="brand-gia-pill">by Gia</span>
-            </div>
-            <div className="brand-sub">Truth-locked resume matcher, editorial grader, and assisted apply studio</div>
-          </div>
+          <StrateGiaLogo onClick={() => setStep(1)} />
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -979,28 +1060,44 @@ export default function App() {
             >
               <Upload size={14} /> Upload Your Resume
             </button>
-            <span className="badge badge-green" title={`Gemini AI active (${geminiModel}) — automatically tailoring & polishing resumes`}>
-              <Sparkles size={12} /> ✓ Gemini 3.5 AI Active
-            </span>
+            <button
+              type="button"
+              className={`badge ${quotaState.unlimited ? 'badge-green' : quotaState.exhausted ? 'badge-amber' : 'badge-gold'}`}
+              style={{ cursor: 'pointer', padding: '6px 11px' }}
+              title="Click to unlock Unlimited AI for $0 using your own free Google AI Studio key"
+              onClick={() => setQuotaModalOpen(true)}
+            >
+              <Sparkles size={12} />
+              {quotaState.unlimited
+                ? '∞ Unlimited ($0 BYOK)'
+                : `Free Daily AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
+            </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
             </button>
-            {!serverProxyActive && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={handleLockWorkspace} title="Lock StrateGia">
-                <Lock size={13} /> Lock
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              title="Private Founder Command Center (/admin)"
+              onClick={() => {
+                if (typeof window !== 'undefined') window.location.hash = '#/admin';
+                setAdminMode(true);
+              }}
+            >
+              <Lock size={12} /> /admin
+            </button>
           </div>
         </div>
 
-        <nav className="stepper-bar" aria-label="5-Step Workflow">
+        <nav className="stepper-bar" aria-label="6-Tab Career Platform Workflow">
           <div className="stepper-inner">
             {[
-              { id: 1, label: 'Master Profile & Strengths' },
-              { id: 2, label: 'Job Discovery & Matcher' },
-              { id: 3, label: 'Truth-Locked Tailor' },
-              { id: 4, label: 'Approval & Assisted Apply' },
-              { id: 5, label: 'Tracker & Interview Prep' },
+              { id: 1, label: 'Resume DNA & Blueprint' },
+              { id: 2, label: 'Ask Gia · Career Studio' },
+              { id: 3, label: 'Jobs & AI Matcher' },
+              { id: 4, label: 'Truth-Locked Tailor' },
+              { id: 5, label: 'Approval & Fast-Fill Apply' },
+              { id: 6, label: 'Tracker, STAR & Negotiation' },
             ].map((s) => (
               <button
                 key={s.id}
@@ -1017,12 +1114,12 @@ export default function App() {
       </header>
 
       <main className="container">
-        {/* COMPACT SAMPLE PROFILE REMINDER ON STEPS 2-5 (Step 1 has the unified Upload Hero card) */}
+        {/* COMPACT SAMPLE PROFILE REMINDER ON TABS 2-6 (Tab 1 has the unified Cartoon Gia Hero) */}
         {state.resume.isSample && step !== 1 && (
           <div className="sample-banner" style={{ marginBottom: 18 }}>
             <div style={{ fontSize: '0.85rem', color: 'var(--ink)', lineHeight: 1.45 }}>
-              <span className="badge badge-rose" style={{ marginRight: 8 }}>Sample Profile</span>
-              Exploring with demo profile <strong>{meta.fullName}</strong>. Upload your resume anytime to personalize every step.
+              <span className="badge badge-gold" style={{ marginRight: 8 }}>Sample Career Profile</span>
+              Previewing with fictional demo profile <strong>{meta.fullName}</strong>. Upload your resume anytime — your session is strictly isolated ({activeUser.uid.slice(0, 10)}).
             </div>
             <button
               type="button"
@@ -1038,12 +1135,16 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 1 */}
+        {/* TAB 1: RESUME DNA & CAREER BLUEPRINT */}
         {step === 1 && (
           <div className="stack">
-            {/* UNIFIED OBVIOUS RESUME UPLOAD HERO CARD */}
+            {/* UNIFIED ANIMATED CARTOON GIA WELCOME & UPLOAD HERO */}
             <section
               className={`upload-hero ${dragOver ? 'drag-over' : ''}`}
+              style={{
+                background: 'linear-gradient(135deg, #FFFFFF 0%, #FDF7F9 58%, #FBF4E7 100%)',
+                borderColor: 'var(--border-strong)',
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOver(true);
@@ -1056,32 +1157,44 @@ export default function App() {
                 if (f) handleResumeFileUpload(f);
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
-                <div style={{ flex: '1 1 300px', minWidth: 0 }}>
-                  <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
-                    <span className="badge badge-rose">
-                      <Sparkles size={12} /> Start Here
-                    </span>
-                    {state.resume.isSample ? (
-                      <span className="badge badge-amber">
-                        Sample Profile Active ({meta.fullName})
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 18 }}>
+                <div style={{ display: 'flex', gap: 18, alignItems: 'center', flex: '1 1 360px', minWidth: 0 }}>
+                  <GiaCartoonAvatar
+                    state={uploadBusy ? 'thinking' : !state.resume.isSample ? 'celebrating' : 'idle'}
+                    size="lg"
+                    customAssets={customAvatarAssets}
+                    showBadge
+                    caption={uploadBusy ? 'Reading your resume...' : 'Hi, I am Gia!'}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 6 }}>
+                      <span className="badge badge-rose">
+                        <Sparkles size={12} /> Start Here
                       </span>
-                    ) : (
-                      <span className="badge badge-green">
-                        ✓ Active: {state.resume.uploadedSourceName || meta.fullName}
+                      <span className="badge badge-gold">
+                        5-Yr AI Resilience: {primaryResilience.resilienceScore}/100
                       </span>
-                    )}
+                      {state.resume.isSample ? (
+                        <span className="badge badge-amber">
+                          Sample Profile ({meta.fullName})
+                        </span>
+                      ) : (
+                        <span className="badge badge-green">
+                          ✓ Isolated Profile: {meta.fullName}
+                        </span>
+                      )}
+                    </div>
+                    <h1 style={{ fontSize: '1.52rem', lineHeight: 1.2 }}>
+                      {state.resume.isSample
+                        ? 'Upload Your Resume to Unlock Your Career Blueprint'
+                        : `Welcome back, ${meta.firstName} — Your Career Blueprint Is Ready`}
+                    </h1>
+                    <p style={{ fontSize: '0.86rem', color: 'var(--ink-2)', marginTop: 6, lineHeight: 1.52 }}>
+                      {state.resume.isSample
+                        ? `Drop your PDF, Word (.docx), or TXT resume here (or paste text) to replace the sample profile in seconds. Private to your own browser session — zero subscriptions, $0 daily AI credits included.`
+                        : 'Parsed 100% locally into your isolated browser workspace. Drop an updated resume anytime, or jump straight into Ask Gia or 30–75+ Live Job Discovery.'}
+                    </p>
                   </div>
-                  <h1 style={{ fontSize: '1.35rem' }}>
-                    {state.resume.isSample
-                      ? 'Upload Your Resume to Personalize StrateGia'
-                      : `Your Resume Is Loaded (${meta.fullName})`}
-                  </h1>
-                  <p style={{ fontSize: '0.86rem', color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.5 }}>
-                    {state.resume.isSample
-                      ? `You are viewing a realistic sample profile (${meta.fullName}) so you can preview every feature right away. Drop your own PDF, Word (.docx), or TXT resume here—or paste text—to replace it in seconds.`
-                      : 'Want to switch resumes? Drop a new PDF, Word (.docx), or TXT file here, or paste updated text. Everything is parsed 100% locally in your browser.'}
-                  </p>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                   <button
@@ -1103,9 +1216,13 @@ export default function App() {
                   >
                     <ClipboardPaste size={15} /> Paste Text
                   </button>
-                  {!state.resume.isSample && (
+                  {state.resume.isSample ? (
+                    <button type="button" className="btn btn-soft btn-sm" onClick={() => setStep(2)}>
+                      <MessageCircle size={13} /> Ask Gia First →
+                    </button>
+                  ) : (
                     <button type="button" className="btn btn-soft btn-sm" onClick={handleLoadSampleProfile}>
-                      Load Sample Profile
+                      Try Sample Career Profile
                     </button>
                   )}
                 </div>
@@ -1118,27 +1235,70 @@ export default function App() {
             </section>
 
             <div className="explain-box">
-              <div className="explain-kicker">Step 1 · What This Step Does &amp; Why</div>
+              <div className="explain-kicker">Tab 1 · What Happens Here</div>
               <p className="explain-text">
-                This page holds your verified <strong>Source of Truth</strong> ({meta.yearsLabel}, {state.resume.certifications.length} certification(s), {state.resume.technicalProficiencies.length} skills, and {totalFacts} verified facts). Every job match score, tailored bullet, and interview story is strictly locked to this data and will <strong>never invent fake metrics, tools, or degrees</strong>.
+                This is your verified <strong>Resume DNA &amp; Source of Truth</strong> ({meta.yearsLabel}, {state.resume.certifications.length} certification(s), {state.resume.technicalProficiencies.length} skills, and {totalFacts} verified facts). Every AI match score, future-of-work roadmap, and tailored resume bullet stays strictly locked to your real facts—<strong>never inventing fake metrics, tools, or degrees</strong>.
               </p>
             </div>
+
+            {/* GIA'S RESUME LEVERAGE AUDIT */}
+            <section className="card stack">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                  <GiaCartoonAvatar state="thinking" size="sm" customAssets={customAvatarAssets} />
+                  <div>
+                    <span className="badge badge-gold">Gia's Resume Leverage Audit</span>
+                    <h2 style={{ fontSize: '1.22rem', marginTop: 4 }}>Undersold Wins &amp; Quick Fixes Before Applying</h2>
+                  </div>
+                </div>
+                <button type="button" className="btn btn-soft btn-sm" onClick={() => setStep(2)}>
+                  Discuss Strategy in Ask Gia Studio →
+                </button>
+              </div>
+              <div className="grid-2">
+                {leverageAudit.map((item, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      padding: '13px 15px',
+                      borderRadius: 12,
+                      border: `1px solid ${item.severity === 'good' ? 'var(--green-border)' : 'var(--gold-border)'}`,
+                      background: item.severity === 'good' ? 'var(--green-bg)' : 'var(--gold-soft)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                      <strong style={{ fontSize: '0.85rem', color: 'var(--ink)' }}>{item.category}</strong>
+                      <span className={`badge ${item.severity === 'good' ? 'badge-green' : 'badge-amber'}`}>
+                        {item.severity === 'good' ? '✓ Strong' : item.severity === 'high' ? 'High Leverage' : 'Quick Upgrade'}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 700, marginTop: 5 }}>{item.title}</div>
+                    <p style={{ fontSize: '0.8rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.48 }}>{item.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
 
             <section className="card stack">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
                 <div>
                   <span className="badge badge-rose">
-                    {state.resume.isSample ? `Sample Diagnosis · ${meta.fullName}` : `Analyzed for ${meta.fullName}`}
+                    {state.resume.isSample ? `Sample Blueprint · ${meta.fullName}` : `Career Blueprint for ${meta.fullName}`}
                   </span>
-                  <h2 style={{ fontSize: '1.42rem', marginTop: 8 }}>Strengths &amp; Target Role Diagnosis</h2>
+                  <h2 style={{ fontSize: '1.42rem', marginTop: 8 }}>Superpowers, Direct Titles &amp; Future-Proof Pivot Careers</h2>
                 </div>
-                <button type="button" className="btn btn-primary" onClick={() => setStep(2)}>
-                  Next: Discover &amp; Match Jobs →
-                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" className="btn btn-outline" onClick={() => setStep(2)}>
+                    Ask Gia Studio
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => setStep(3)}>
+                    Next: Discover 30–75+ Jobs →
+                  </button>
+                </div>
               </div>
 
               <div>
-                <h3 style={{ fontSize: '1.05rem', marginBottom: 10 }}>1. Core Superpowers (With Direct Resume Evidence)</h3>
+                <h3 style={{ fontSize: '1.05rem', marginBottom: 10 }}>1. Core Superpowers (Backed by Verified Resume Facts)</h3>
                 <div className="grid-2">
                   {strengths.superpowers.map((sp, i) => (
                     <div
@@ -1161,33 +1321,47 @@ export default function App() {
 
               <div className="grid-2">
                 <div className="stack" style={{ gap: 10 }}>
-                  <h3 style={{ fontSize: '1.05rem' }}>2. Best-Fit Target Titles</h3>
-                  {strengths.bestFitTitles.map((t, i) => (
-                    <div key={`${meta.fullName}-bf-${i}-${t.title}`} style={{ padding: '13px 15px', borderRadius: 12, border: '1px solid var(--border)', background: '#fff' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.9rem' }}>{t.title}</strong>
-                        <span className="badge badge-green">{t.salaryBand}</span>
+                  <h3 style={{ fontSize: '1.05rem' }}>2. Direct High-Match Target Titles</h3>
+                  {strengths.bestFitTitles.map((t, i) => {
+                    const res = getCareerAiResilience(strengths.domain?.primary, t.title);
+                    return (
+                      <div key={`${meta.fullName}-bf-${i}-${t.title}`} style={{ padding: '13px 15px', borderRadius: 12, border: '1px solid var(--border)', background: '#fff' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '0.9rem' }}>{t.title}</strong>
+                          <span className="badge badge-green">{t.salaryBand}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
+                          <span className="badge badge-gold">5-Yr AI Resilience: {res.resilienceScore}/100</span>
+                          <span className="badge badge-gray">{res.growthOutlook}</span>
+                        </div>
+                        <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 5 }}>{t.why}</p>
                       </div>
-                      <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 4 }}>{t.why}</p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
                 <div className="stack" style={{ gap: 10 }}>
-                  <h3 style={{ fontSize: '1.05rem' }}>3. Hidden High-Match Roles (Transferable &amp; Higher-Paying)</h3>
-                  {strengths.hiddenHighMatchRoles.map((t, i) => (
-                    <div
-                      key={`${meta.fullName}-hm-${i}-${t.title}`}
-                      style={{ padding: '13px 15px', borderRadius: 12, border: '1px solid var(--border-strong)', background: 'var(--surface-tint)' }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: '0.9rem', color: 'var(--accent)' }}>{t.title}</strong>
-                        <span className="badge badge-rose">{t.salaryBand}</span>
+                  <h3 style={{ fontSize: '1.05rem' }}>3. Transferable Skills &amp; High-Upside Pivot Careers</h3>
+                  {strengths.hiddenHighMatchRoles.map((t, i) => {
+                    const res = getCareerAiResilience(strengths.domain?.secondary || 'productOps', t.title);
+                    return (
+                      <div
+                        key={`${meta.fullName}-hm-${i}-${t.title}`}
+                        style={{ padding: '13px 15px', borderRadius: 12, border: '1px solid var(--border-strong)', background: 'var(--surface-tint)' }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '0.9rem', color: 'var(--accent)' }}>{t.title}</strong>
+                          <span className="badge badge-rose">{t.salaryBand}</span>
+                        </div>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 5 }}>
+                          <span className="badge badge-gold">5-Yr AI Resilience: {res.resilienceScore}/100</span>
+                          <span className="badge badge-green">{res.growthOutlook}</span>
+                        </div>
+                        <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 5 }}>
+                          <strong>Skill bridge:</strong> {t.why}
+                        </p>
                       </div>
-                      <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 4 }}>
-                        <strong>Why you fit:</strong> {t.why}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </section>
@@ -1542,19 +1716,46 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 2 */}
+        {/* TAB 2: "ASK GIA" — AI CAREER STRATEGIST & FUTURE-OF-WORK STUDIO */}
         {step === 2 && (
+          <AskGiaStudio
+            resume={state.resume}
+            savedCards={state.savedStrategyCards || []}
+            onSaveCard={(card) =>
+              setState((prev) => ({
+                ...prev,
+                savedStrategyCards: [card, ...(prev.savedStrategyCards || []).filter((x) => x.id !== card.id)],
+              }))
+            }
+            onDeleteCard={(id) =>
+              setState((prev) => ({
+                ...prev,
+                savedStrategyCards: (prev.savedStrategyCards || []).filter((x) => x.id !== id),
+              }))
+            }
+            apiKey={effectiveGeminiKey}
+            model={geminiModel}
+            uid={activeUser.uid}
+            customAvatarAssets={customAvatarAssets}
+            onCheckConsumeCredit={checkAndConsumeCredit}
+            onTriggerQuotaModal={() => setQuotaModalOpen(true)}
+            notify={notify}
+          />
+        )}
+
+        {/* TAB 3: JSEARCH + MULTI-SOURCE JOB ENGINE WITH AI RESUME MATCHING */}
+        {step === 3 && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 2 · What This Step Does &amp; Why</div>
+              <div className="explain-kicker">Tab 3 · What Happens Here</div>
               <p className="explain-text">
-                Click <strong>Fetch Verified Direct Jobs</strong> to scan official employer ATS portals (<strong>Greenhouse, Ashby &amp; Lever</strong>) filtered strictly by original posting date — <strong>zero ZipRecruiter or third-party aggregator redirects</strong>. Every 1-Click Search Launcher below is also locked to <strong>recent postings sorted newest first</strong> with aggregator spam excluded. Or paste any job posting on the right separated by <code>---</code> to score and tailor immediately.
+                Discover <strong>30–75+ real live roles</strong> across <strong>JSearch (12h cached)</strong>, official <strong>Direct Employer ATS portals (Greenhouse, Ashby &amp; Lever)</strong>, and always-on zero-key feeds—all pre-ranked instantly against your real resume. Click <strong>Run Batched AI Deep Match</strong> to evaluate the top 16 jobs in a single Gemini call (just 1 credit!), filter by work mode, city, date posted, or Direct Fit vs. Career Pivot, and click <strong>Ask Gia: Why Am I Qualified?</strong> on any card.
               </p>
               {strengths.domain && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                   <span className="badge badge-rose">Detected Field: {strengths.domain.label}</span>
                   <span className="badge badge-green">Experience Level: {strengths.domain.seniority} ({meta.yearsLabel})</span>
-                  <span className="badge badge-green">✓ Anti-Aggregator Filter On (No ZipRecruiter)</span>
+                  <span className="badge badge-gold">5-Yr AI Resilience: {primaryResilience.resilienceScore}/100</span>
                   {strengths.domain.hasClearance && <span className="badge badge-green">✓ Security Clearance Detected</span>}
                 </div>
               )}
@@ -1563,36 +1764,18 @@ export default function App() {
             <div className="grid-2">
               <section className="card stack">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <h2 style={{ fontSize: '1.12rem' }}>1. Verified Direct-ATS Fetcher &amp; Fresh Launchers</h2>
-                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }} role="group" aria-label="Posting freshness window">
-                    {[
-                      [7, 'Past 7d'],
-                      [14, 'Past 14d'],
-                      [30, 'Past 30d'],
-                    ].map(([days, label]) => (
-                      <button
-                        key={days}
-                        type="button"
-                        className={`btn btn-sm ${freshnessDays === days ? 'btn-primary' : 'btn-outline'}`}
-                        style={{ padding: '4px 9px', fontSize: '0.74rem' }}
-                        onClick={() => {
-                          setFreshnessDays(days);
-                          if (verifiedLiveJobs.length > 0 || liveStatus) {
-                            handleFetchLive(days);
-                          }
-                        }}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  <h2 style={{ fontSize: '1.12rem' }}>1. Multi-Source Live Job Engine &amp; Launchers</h2>
+                  <span className="badge badge-green">{state.jobs.length} Roles Loaded</span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-primary" disabled={fetchingLive} onClick={() => handleFetchLive()}>
-                    <RefreshCw size={14} /> {fetchingLive ? 'Scanning Direct ATS...' : `Fetch Verified Direct Jobs (Past ${freshnessDays}d)`}
+                    <RefreshCw size={14} /> {fetchingLive ? 'Scanning Multi-Source Feeds...' : 'Fetch 30–75+ Live Jobs Now'}
+                  </button>
+                  <button type="button" className="btn btn-soft" disabled={batchAiBusy || state.jobs.length === 0} onClick={handleBatchAiMatch}>
+                    <Sparkles size={14} /> {batchAiBusy ? 'Running Batched AI Match...' : 'Run Batched AI Deep Match (1 Credit)'}
                   </button>
                   <button type="button" className="btn btn-green" onClick={handleSelectAllTop}>
-                    Select All Top Qualified (80%+) · {topQualifiedJobs.length} Roles
+                    Queue All 80%+ ({topQualifiedJobs.length})
                   </button>
                 </div>
                 {liveStatus && <p style={{ fontSize: '0.81rem', color: 'var(--accent)', fontWeight: 600, lineHeight: 1.45 }}>{liveStatus}</p>}
@@ -1639,79 +1822,181 @@ export default function App() {
               </section>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <h2 style={{ fontSize: '1.22rem' }}>
-                {verifiedOnly ? `Verified Direct-Employer Openings (${visibleJobs.length})` : `Ranked Qualification Matches (${visibleJobs.length})`}
-              </h2>
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {verifiedLiveJobs.length > 0 && (
+            {/* RICH MULTI-DIMENSIONAL FILTER & SORT CONTROLS */}
+            <section className="card stack" style={{ padding: '16px 18px', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <button
                     type="button"
-                    className={`btn btn-sm ${verifiedOnly ? 'btn-green' : 'btn-outline'}`}
-                    onClick={() => setVerifiedOnly((v) => !v)}
-                  >
-                    ✓ Verified Direct ATS ({verifiedLiveJobs.length})
-                  </button>
-                )}
-                {[
-                  [0, `All (${state.jobs.length})`],
-                  [80, `Top Qualified 80%+ (${topQualifiedJobs.length})`],
-                  [60, '60%+ Only'],
-                ].map(([val, lbl]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    className={`btn btn-sm ${!verifiedOnly && minScore === val ? 'btn-primary' : 'btn-outline'}`}
+                    className={`btn btn-sm ${jobViewMode === 'top80' ? 'btn-green' : 'btn-outline'}`}
                     onClick={() => {
+                      setJobViewMode('top80');
                       setVerifiedOnly(false);
-                      setMinScore(val);
                     }}
                   >
-                    {lbl}
+                    ★ Top AI-Matched For You 80%+ ({topQualifiedJobs.length})
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${jobViewMode === 'all' ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => {
+                      setJobViewMode('all');
+                      setVerifiedOnly(false);
+                    }}
+                  >
+                    Explore All Discovered ({state.jobs.length})
+                  </button>
+                  {verifiedLiveJobs.length > 0 && (
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${jobViewMode === 'verified' ? 'btn-primary' : 'btn-outline'}`}
+                      onClick={() => {
+                        setJobViewMode('verified');
+                        setVerifiedOnly(true);
+                      }}
+                    >
+                      ✓ Verified Direct ATS ({verifiedLiveJobs.length})
+                    </button>
+                  )}
+                </div>
+                <strong style={{ fontSize: '0.88rem', color: 'var(--ink-2)' }}>
+                  Showing {visibleJobs.length} of {state.jobs.length} roles
+                </strong>
               </div>
-            </div>
+
+              <div className="grid-4" style={{ gap: 10 }}>
+                <div>
+                  <label className="label" htmlFor="filter-workmode">Location Mode</label>
+                  <select id="filter-workmode" className="select" value={workModeFilter} onChange={(e) => setWorkModeFilter(e.target.value)}>
+                    <option value="All">All Modes</option>
+                    <option value="Remote">Remote</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="On-Site">On-Site</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="filter-city">City / State / Company</label>
+                  <input
+                    id="filter-city"
+                    className="input"
+                    placeholder="e.g. Seattle, VA, Remote..."
+                    value={cityFilter}
+                    onChange={(e) => setCityFilter(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="label" htmlFor="filter-date">Date Posted</label>
+                  <select id="filter-date" className="select" value={freshnessDays} onChange={(e) => setFreshnessDays(Number(e.target.value))}>
+                    <option value={0}>Any Date</option>
+                    <option value={1}>Past 24 Hours</option>
+                    <option value={3}>Past 3 Days</option>
+                    <option value={7}>Past 7 Days</option>
+                    <option value={30}>Past 30 Days</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="label" htmlFor="filter-roletype">Role Type &amp; Sort</label>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <select id="filter-roletype" className="select" value={roleTypeFilter} onChange={(e) => setRoleTypeFilter(e.target.value)}>
+                      <option value="All">All Roles</option>
+                      <option value="Direct Fit">Direct Fit</option>
+                      <option value="Career Pivot">Career Pivot</option>
+                    </select>
+                    <select aria-label="Sort jobs" className="select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+                      <option value="score">Best Match</option>
+                      <option value="newest">Newest</option>
+                      <option value="salary">Highest Pay</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>
+                  Minimum Match %: <strong>{minScore}%</strong>
+                  <input
+                    type="range"
+                    min={0}
+                    max={90}
+                    step={5}
+                    value={minScore}
+                    onChange={(e) => setMinScore(Number(e.target.value))}
+                  />
+                </label>
+                {(workModeFilter !== 'All' || cityFilter || roleTypeFilter !== 'All' || minScore > 0 || jobViewMode !== 'all') && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => {
+                      setJobViewMode('all');
+                      setVerifiedOnly(false);
+                      setWorkModeFilter('All');
+                      setCityFilter('');
+                      setRoleTypeFilter('All');
+                      setFreshnessDays(30);
+                      setMinScore(0);
+                      setSortBy('score');
+                    }}
+                  >
+                    Reset All Filters
+                  </button>
+                )}
+              </div>
+            </section>
 
             <div className="stack">
+              {visibleJobs.length === 0 && (
+                <div className="card" style={{ textAlign: 'center', padding: 28 }}>
+                  <p style={{ fontSize: '0.9rem', color: 'var(--ink-2)' }}>
+                    No jobs match those exact filters right now. Try clicking <strong>Fetch 30–75+ Live Jobs Now</strong> or resetting filters above.
+                  </p>
+                </div>
+              )}
+
               {visibleJobs.map((job) => {
                 const inQueue = state.queuedJobIds.includes(job.id);
+                const coach = giaJobCoach[job.id];
                 return (
                   <article
                     key={job.id}
                     className="card"
                     style={{
-                      borderColor: job.verifiedDirect
-                        ? 'var(--green-border)'
-                        : job.score >= 80
-                          ? 'var(--green-border)'
-                          : 'var(--border)',
+                      borderColor: job.score >= 80 ? 'var(--green-border)' : 'var(--border)',
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
                       <div>
-                        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
                           <span className={`badge ${job.score >= 80 ? 'badge-green' : job.score >= 60 ? 'badge-amber' : 'badge-gray'}`}>
-                            {job.score}% · {job.score >= 80 ? 'Top Qualified — Ready to Auto-Prep' : job.score >= 60 ? 'Good Match' : 'Stretch Match'}
+                            {job.score}% · {job.score >= 80 ? 'Top AI-Matched' : job.score >= 60 ? 'Good Match' : 'Explore Match'}
                           </span>
+                          {job.aiMatched && <span className="badge badge-gold">✓ Gemini AI Evaluated</span>}
+                          <span className={`badge ${job.roleType === 'Career Pivot' ? 'badge-rose' : 'badge-gray'}`}>
+                            {job.roleType || 'Direct Fit'}
+                          </span>
+                          <span className="badge badge-gray">{job.workMode || 'Hybrid'}</span>
                           {job.verifiedDirect ? (
-                            <>
-                              <span className="badge badge-green">✓ Verified Direct Employer ATS ({job.ats || 'Official'})</span>
-                              {job.freshnessLabel && <span className="badge badge-rose">{job.freshnessLabel}</span>}
-                            </>
-                          ) : job.aggregatorWarning ? (
-                            <span className="badge badge-amber">⚠ Aggregator Link — Apply on Company Site</span>
+                            <span className="badge badge-green">✓ Direct ATS ({job.ats || 'Official'})</span>
                           ) : (
                             <span className="badge badge-gray">{job.source}</span>
                           )}
+                          {job.freshnessLabel && <span className="badge badge-gold">{job.freshnessLabel}</span>}
                         </div>
                         <h3 style={{ fontSize: '1.15rem' }}>{job.title}</h3>
                         <div style={{ fontSize: '0.85rem', color: 'var(--ink-2)', marginTop: 3 }}>
                           <strong>{job.company}</strong> · {job.location} · {job.salary}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                        {job.verifiedDirect && job.applyUrl && (
+                      <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-soft"
+                          onClick={() => handleAskGiaAboutJob(job)}
+                          title="Have Animated Cartoon Gia explain why you qualify and how to position transferable skills"
+                        >
+                          <Sparkles size={12} /> {coach?.data ? 'Hide Gia Coach' : 'Ask Gia: Why Am I Qualified?'}
+                        </button>
+                        {job.applyUrl && (
                           <a
                             href={sanitizeUrl(job.applyUrl)}
                             target="_blank"
@@ -1719,7 +2004,7 @@ export default function App() {
                             className="btn btn-sm btn-outline"
                             style={{ textDecoration: 'none' }}
                           >
-                            Direct Posting <ExternalLink size={12} />
+                            Apply Link <ExternalLink size={12} />
                           </a>
                         )}
                         <button
@@ -1739,7 +2024,7 @@ export default function App() {
                             })
                           }
                         >
-                          {inQueue ? '✓ Queued' : '+ Add to Queue'}
+                          {inQueue ? '✓ Queued' : '+ Queue'}
                         </button>
                         <button
                           type="button"
@@ -1752,13 +2037,57 @@ export default function App() {
                               packets: { ...prev.packets, [job.id]: prev.packets[job.id] || buildTailoredPacket(job, prev.resume) },
                               tracker: upsertTrackerItem(prev, job),
                             }));
-                            setStep(3);
+                            setStep(4);
                           }}
                         >
                           Tailor Resume →
                         </button>
                       </div>
                     </div>
+
+                    {/* ANIMATED CARTOON GIA POP-IN COACH ON THIS JOB CARD */}
+                    {coach && (
+                      <div
+                        style={{
+                          marginTop: 14,
+                          padding: '14px 16px',
+                          borderRadius: 14,
+                          background: 'linear-gradient(135deg, #FDF7F9 0%, #FBF4E7 100%)',
+                          border: '1.5px solid var(--gold-border)',
+                          display: 'flex',
+                          gap: 14,
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <GiaCartoonAvatar
+                          state={coach.loading ? 'thinking' : job.score >= 80 ? 'celebrating' : 'talking'}
+                          isSpeaking={!coach.loading && job.score < 80}
+                          size="md"
+                          customAssets={customAvatarAssets}
+                        />
+                        <div style={{ flex: '1 1 280px', minWidth: 0, fontSize: '0.83rem', lineHeight: 1.52 }}>
+                          {coach.loading ? (
+                            <strong style={{ color: 'var(--accent)' }}>Gia is comparing your Master Profile against {job.company}'s requirements...</strong>
+                          ) : (
+                            <>
+                              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
+                                <span className="badge badge-gold">Gia's Qualification Verdict</span>
+                                <span className="badge badge-gray">{coach.data.mode}</span>
+                              </div>
+                              <strong style={{ display: 'block', fontSize: '0.9rem', color: 'var(--ink)' }}>{coach.data.headline}</strong>
+                              <p style={{ marginTop: 4, color: 'var(--ink-2)' }}>{coach.data.whyQualified}</p>
+                              <p style={{ marginTop: 5, color: 'var(--ink)' }}>
+                                <strong style={{ color: 'var(--accent)' }}>Positioning Move:</strong> {coach.data.positioningTip}
+                              </p>
+                              <p style={{ marginTop: 4, color: 'var(--ink-2)' }}>
+                                <strong style={{ color: 'var(--amber-text)' }}>Honest Gap Note:</strong> {coach.data.honestGapNote}
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="grid-2" style={{ marginTop: 14, paddingTop: 14, borderTop: '1px solid var(--border)' }}>
                       <div>
@@ -1804,13 +2133,13 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 3 */}
-        {step === 3 && activeJob && activePacket && (
+        {/* TAB 4: TRUTH-LOCKED RESUME TAILORING */}
+        {step === 4 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 3 · What This Step Does &amp; Why</div>
+              <div className="explain-kicker">Tab 4 · What Happens Here</div>
               <p className="explain-text">
-                Review the <strong>Side-by-Side Diff</strong> and live <strong>Deep Editorial Quality Grade</strong> for <strong>{activeJob.title} at {activeJob.company}</strong>. Every bullet is strictly fact-locked, enforces consistent past/present verb tense by role status, strips robotic AI buzzwords, and explains each edit in plain English.
+                Review the <strong>Side-by-Side Diff</strong> and live <strong>Deep Editorial Quality Grade</strong> for <strong>{activeJob.title} at {activeJob.company}</strong>. Every bullet is strictly fact-locked, enforces consistent past/present verb tense by role status, strips robotic AI buzzwords and em-dashes, and explains each edit in plain English.
               </p>
             </div>
 
@@ -1835,7 +2164,7 @@ export default function App() {
                   <button type="button" className="btn btn-outline" disabled={aiBusy} onClick={handleGeminiRefine}>
                     {aiBusy ? 'Refining...' : 'Refine with Gemini AI'}
                   </button>
-                  <button type="button" className="btn btn-primary" onClick={() => setStep(4)}>
+                  <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
                     Next: Review Packet &amp; Apply →
                   </button>
                 </div>
@@ -2131,11 +2460,11 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 4 */}
-        {step === 4 && activeJob && activePacket && (
+        {/* TAB 5: APPROVAL GATE & FAST-FILL ASSISTED APPLY ENGINE */}
+        {step === 5 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 4 · What This Step Does &amp; Why</div>
+              <div className="explain-kicker">Tab 5 · What Happens Here</div>
               <p className="explain-text">
                 <strong>Nothing is ever submitted blindly.</strong> Review your pre-generated Application Packet, check <strong>Approve Application</strong>, and open the <strong>Launch &amp; Fast-Fill Apply Drawer</strong> to auto-download <code>{buildExportData(state.resume, activePacket).pdfFileName}</code> and copy every ATS field in 1 click.
               </p>
@@ -2503,13 +2832,13 @@ export default function App() {
           </div>
         )}
 
-        {/* STEP 5 */}
-        {step === 5 && (
+        {/* TAB 6: APPLICATION TRACKER, STAR INTERVIEW CHEAT SHEET & MOCK NEGOTIATION */}
+        {step === 6 && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 5 · What This Step Does &amp; Why</div>
+              <div className="explain-kicker">Tab 6 · What Happens Here</div>
               <p className="explain-text">
-                Keep every application organized in one calm dashboard. Re-open the exact tailored resume version used for any company, track follow-up reminders, and generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> mapped directly to your real verified stories.
+                Keep every application organized in one calm dashboard, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> mapped to your verified facts, and practice <strong>3-Month Employment Gap Framing &amp; Harvard-PON Salary Negotiation Roleplay</strong> with Animated Cartoon Gia below.
               </p>
             </div>
 
@@ -2631,6 +2960,18 @@ export default function App() {
                 </table>
               </div>
             </section>
+
+            <MockNegotiationStudio
+              resume={state.resume}
+              activeJob={activeJob}
+              apiKey={effectiveGeminiKey}
+              model={geminiModel}
+              uid={activeUser.uid}
+              customAvatarAssets={customAvatarAssets}
+              onCheckConsumeCredit={checkAndConsumeCredit}
+              onTriggerQuotaModal={() => setQuotaModalOpen(true)}
+              onCopy={copyField}
+            />
           </div>
         )}
       </main>
@@ -2824,7 +3165,7 @@ export default function App() {
                 setState((prev) => ({ ...prev, tracker: upsertTrackerItem(prev, drawerJob, 'Applied') }));
                 setApplyDrawerJobId(null);
                 notify(`Marked ${drawerJob.company} as Applied!`);
-                setStep(5);
+                setStep(6);
               }}
             >
               <Check size={15} /> Mark as Applied &amp; Open Tracker
@@ -2938,61 +3279,113 @@ export default function App() {
         </div>
       )}
 
-      {/* SETTINGS & OPTIONAL GEMINI API MODAL */}
+      {/* SETTINGS, ISOLATED WORKSPACES & $0 BYOK AI MODAL */}
       {settingsOpen && (
         <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
           <div
             className="modal-box stack"
             role="dialog"
             aria-modal="true"
-            aria-label="Settings and Optional Gemini AI"
-            style={{ maxWidth: 560 }}
+            aria-label="Settings, Isolated Workspaces and Free AI"
+            style={{ maxWidth: 600 }}
             onClick={(e) => e.stopPropagation()}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-              <h2 style={{ fontSize: '1.25rem' }}>Settings &amp; Optional Gemini AI</h2>
+              <h2 style={{ fontSize: '1.25rem' }}>Settings, Workspaces &amp; $0 AI Access</h2>
               <button type="button" className="btn btn-outline btn-sm" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>
                 <X size={15} />
               </button>
             </div>
 
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 12,
-                background: 'var(--green-bg)',
-                border: '1px solid var(--green-border)',
-                fontSize: '0.81rem',
-                color: 'var(--ink)',
-                lineHeight: 1.5,
-              }}
-            >
-              <strong style={{ color: 'var(--green-text)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <ShieldCheck size={15} /> Private, Password-Protected Workspace
+            {/* MULTI-USER ISOLATED WORKSPACE SWITCHER */}
+            <div style={{ padding: 14, borderRadius: 12, background: 'var(--green-bg)', border: '1px solid var(--green-border)' }}>
+              <strong style={{ color: 'var(--green-text)', display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.86rem' }}>
+                <Users size={15} /> Isolated Multi-User Workspace ({activeUser.label})
               </strong>
-              <div>• Protected by AES-256-GCM encryption (PBKDF2-SHA256, 310,000 iterations)</div>
-              <div>• Built-in <strong>Gemini 3.5 AI</strong> is unlocked automatically—zero API keys to configure</div>
-              <div>• Your uploaded resume, job matches, and edits stay 100% in your own browser</div>
+              <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.45 }}>
+                Session UID: <code>{activeUser.uid}</code>. Every user's resume, jobs, tailored bullets, and personal keys are strictly partitioned so User A can never see User B's data.
+              </p>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                {localUsers.map((u) => (
+                  <button
+                    key={u.uid}
+                    type="button"
+                    className={`btn btn-sm ${u.uid === activeUser.uid ? 'btn-green' : 'btn-outline'}`}
+                    onClick={() => handleSwitchIsolatedUser(u.email || u.label)}
+                  >
+                    {u.uid === activeUser.uid ? '✓ ' : ''}{u.label}
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newUserInput.trim()) return;
+                  handleSwitchIsolatedUser(newUserInput.trim());
+                  setNewUserInput('');
+                }}
+                style={{ display: 'flex', gap: 6, marginTop: 8 }}
+              >
+                <input
+                  className="input"
+                  style={{ padding: '6px 10px', fontSize: '0.8rem' }}
+                  placeholder="Start or switch isolated workspace (name or email)..."
+                  value={newUserInput}
+                  onChange={(e) => setNewUserInput(e.target.value)}
+                />
+                <button type="submit" className="btn btn-outline btn-sm">
+                  Switch / New
+                </button>
+              </form>
             </div>
 
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 12,
-                background: 'var(--surface-tint)',
-                border: '1px solid var(--border-strong)',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                <strong style={{ fontSize: '0.88rem', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Sparkles size={15} /> Built-In Gemini 3.5 AI Studio
+            {/* $0 DAILY AI QUOTA & SELF-SERVE BYOK */}
+            <div style={{ padding: 14, borderRadius: 12, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '0.88rem', color: '#8A5D1B', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <KeyRound size={15} /> {quotaState.unlimited ? 'Unlimited Personal Key Mode ($0)' : `Free Daily AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
                 </strong>
-                <span className="badge badge-green">✓ Active ({geminiModel})</span>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    setQuotaModalOpen(true);
+                  }}
+                >
+                  <Sparkles size={12} /> {quotaState.unlimited ? 'Manage Personal Keys' : 'Unlock Unlimited for $0'}
+                </button>
               </div>
-              <p style={{ fontSize: '0.79rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
-                Gemini AI automatically tailors and executive-edits your resume bullets on Steps 3 &amp; 4, with automatic multi-model fallback if Google has momentary demand spikes.
+              <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.48 }}>
+                Bring your own free Google AI Studio Gemini key (and optional free RapidAPI JSearch key) anytime — saved strictly inside your own browser so StrateGia stays $0 forever.
               </p>
             </div>
+
+            {/* OPTIONAL INVITE VAULT UNLOCK (FOR GITHUB PAGES FRIENDS) */}
+            {!serverProxyActive && !quotaState.unlimited && !geminiApiKey && (
+              <form
+                onSubmit={handleUnlockBuiltInAi}
+                style={{ padding: 14, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}
+              >
+                <label className="label" htmlFor="settings-vault-code">
+                  Have Gia's Invite Code? (Optional Built-In Gemini 3.5 AI)
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    id="settings-vault-code"
+                    type="password"
+                    className="input"
+                    placeholder="Enter invite code..."
+                    value={vaultCode}
+                    onChange={(e) => setVaultCode(e.target.value)}
+                  />
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={vaultBusy || !vaultCode.trim()}>
+                    <Lock size={13} /> {vaultBusy ? 'Unlocking...' : 'Unlock'}
+                  </button>
+                </div>
+                {vaultMsg && <p style={{ fontSize: '0.78rem', color: 'var(--red-text)', marginTop: 6 }}>{vaultMsg}</p>}
+              </form>
+            )}
 
             <div>
               <label className="label" htmlFor="gemini-model-select">Gemini Model</label>
@@ -3018,41 +3411,13 @@ export default function App() {
               <button
                 type="button"
                 className="btn btn-outline btn-sm"
-                onClick={async () => {
-                  const k = effectiveGeminiKey;
-                  if (!k) return setTestMsg('Leave blank to use Built-In Smart Mode (no key required).');
-                  setTestMsg('Testing...');
-                  try {
-                    if (serverProxyActive) {
-                      const r = await fetch('/api/gemini', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ prompt: 'Reply OK', model: geminiModel, responseMimeType: 'text/plain' }),
-                      });
-                      const d = await r.json().catch(() => ({}));
-                      if (!r.ok) throw new Error(d?.error || `HTTP ${r.status}`);
-                      setTestMsg(`Connected cleanly to ${d?.modelUsed || geminiModel} via Vercel secure server proxy!`);
-                    } else {
-                      const r = await fetch(
-                        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
-                        {
-                          method: 'POST',
-                          headers: {
-                            'Content-Type': 'application/json',
-                            'x-goog-api-key': k,
-                          },
-                          body: JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }] }),
-                        }
-                      );
-                      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-                      setTestMsg(`Connected cleanly to ${geminiModel} via header auth!`);
-                    }
-                  } catch (err) {
-                    setTestMsg(`Failed: ${err.message}`);
-                  }
+                onClick={() => {
+                  setSettingsOpen(false);
+                  if (typeof window !== 'undefined') window.location.hash = '#/admin';
+                  setAdminMode(true);
                 }}
               >
-                Test Connection
+                <ShieldCheck size={13} /> Founder /admin Command Center
               </button>
             </div>
             {testMsg && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--accent)' }}>{testMsg}</p>}
@@ -3066,15 +3431,24 @@ export default function App() {
               </button>
               <input ref={backupInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleImportBackup} />
               <button type="button" className="btn btn-outline btn-sm" onClick={handleLoadSampleProfile}>
-                Load Sample Profile
+                Try Sample Profile
               </button>
               <button type="button" className="btn btn-outline btn-sm" style={{ color: 'var(--red-text)' }} onClick={handleClearAllLocalData}>
-                Clear My Local Data
+                Clear My Workspace
               </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* ANIMATED CARTOON GIA "UNLOCK UNLIMITED FOR $0" BYOK MODAL */}
+      <UnlockUnlimitedModal
+        open={quotaModalOpen}
+        onClose={() => setQuotaModalOpen(false)}
+        quotaState={quotaState}
+        customAvatarAssets={customAvatarAssets}
+        onSavePersonalKeys={handleSavePersonalKeys}
+      />
 
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
         {toasts.map((t) => (
