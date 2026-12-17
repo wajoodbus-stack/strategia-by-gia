@@ -2231,6 +2231,9 @@ export async function callGeminiWithGrounding(
     if (!res.ok) {
       const err = new Error(data?.error || `Vercel AI Proxy HTTP ${res.status}`);
       if (data?.code) err.code = data.code;
+      if (data?.resetAt) err.resetAt = data.resetAt;
+      if (data?.reason) err.reason = data.reason;
+      if (res.status === 429 && !err.code) err.code = 'DAILY_QUOTA_EXCEEDED';
       throw err;
     }
     const rawText = String(data?.text || '');
@@ -2243,7 +2246,7 @@ export async function callGeminiWithGrounding(
     };
   }
 
-  // 2. Direct browser Gemini API call (Personal BYOK key or unlocked vault key)
+  // 2. Direct browser Gemini API call (unlocked key)
   const candidates = [
     ...new Set([
       preferredModel || 'gemini-3.5-flash-lite',
@@ -2255,6 +2258,7 @@ export async function callGeminiWithGrounding(
   ];
 
   let lastErr = new Error('Gemini request failed.');
+  let hitQuotaOrRateLimit = false;
   for (const model of candidates) {
     const searchAttempts = useGoogleSearch ? [true, false] : [false];
     for (const withSearch of searchAttempts) {
@@ -2279,6 +2283,9 @@ export async function callGeminiWithGrounding(
         if (!res.ok) {
           const msg = data?.error?.message || `Gemini HTTP ${res.status}`;
           lastErr = new Error(msg);
+          if (res.status === 429 || /resource_exhausted|quota|rate limit|billing/i.test(msg)) {
+            hitQuotaOrRateLimit = true;
+          }
           if (withSearch && res.status === 400) continue;
           if ([429, 500, 502, 503, 504, 404].includes(res.status) || /high demand|overloaded|temporarily|unavailable/i.test(msg)) {
             break;
@@ -2301,11 +2308,21 @@ export async function callGeminiWithGrounding(
         };
       } catch (err) {
         lastErr = err;
-        if (/API key|invalid|permission|quota exceeded/i.test(String(err?.message || '')) && !/high demand|overloaded/i.test(String(err?.message || ''))) {
+        if (/resource_exhausted|quota|rate limit|billing/i.test(String(err?.message || ''))) {
+          hitQuotaOrRateLimit = true;
+        }
+        if (/API key|invalid|permission/i.test(String(err?.message || '')) && !/high demand|overloaded/i.test(String(err?.message || ''))) {
           throw err;
         }
       }
     }
+  }
+  if (hitQuotaOrRateLimit) {
+    const cooldownErr = new Error('StrateGia AI reached its free-tier limit and needs time before the next session.');
+    cooldownErr.code = 'DAILY_QUOTA_EXCEEDED';
+    cooldownErr.reason = 'capacity';
+    cooldownErr.resetAt = Date.now() + 2 * 60 * 60 * 1000;
+    throw cooldownErr;
   }
   throw lastErr;
 }

@@ -62,7 +62,7 @@ import {
 } from './editorialEngine.js';
 import { StrateGiaLogo } from './components/StrateGiaLogo.jsx';
 import GiaCartoonAvatar from './components/GiaCartoonAvatar.jsx';
-import UnlockUnlimitedModal from './components/UnlockUnlimitedModal.jsx';
+import AiCooldownModal from './components/AiCooldownModal.jsx';
 import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
 import AdminCommandCenter from './components/AdminCommandCenter.jsx';
@@ -88,7 +88,7 @@ import {
 import {
   getDailyQuotaState,
   consumeDailyAiCredit,
-  savePersonalByokKeys,
+  triggerAiSessionCooldown,
   recordJSearchCacheHit,
 } from './quotaEngine.js';
 import {
@@ -673,9 +673,22 @@ export default function App() {
     notify(`Switched to isolated workspace: ${next.label} (${next.uid.slice(0, 10)}...)`);
   };
 
-  const handleSavePersonalKeys = ({ geminiKey, jsearchKey }) => {
-    savePersonalByokKeys(activeUser.uid, { geminiKey, jsearchKey });
-    setQuotaState(getDailyQuotaState(activeUser.uid));
+  // Automatically refresh countdown timer every 30s while AI is recharging, unlocking automatically at reset
+  useEffect(() => {
+    if (!quotaState.exhausted) return;
+    const id = setInterval(() => {
+      setQuotaState(getDailyQuotaState(activeUser.uid));
+    }, 30000);
+    return () => clearInterval(id);
+  }, [quotaState.exhausted, activeUser.uid]);
+
+  const handleAiQuotaHit = (err = null) => {
+    const next = triggerAiSessionCooldown(activeUser.uid, {
+      resetAt: err?.resetAt || null,
+      reason: err?.reason || 'capacity',
+    });
+    setQuotaState(next);
+    setQuotaModalOpen(true);
   };
 
   const checkAndConsumeCredit = (actionLabel) => {
@@ -797,8 +810,12 @@ export default function App() {
     });
   };
 
-  // Effective Gemini Key resolution: 1) User's own BYOK key (Unlimited $0) -> 2) Vercel Server Proxy (8/day) -> 3) Optional unlocked vault key
-  const effectiveGeminiKey = quotaState.byok?.geminiKey || (serverProxyActive ? VERCEL_PROXY_TOKEN : geminiApiKey.trim());
+  // Hard free-tier safety shutoff: returns '' while AI session is in cooldown so zero paid calls can ever fire
+  const effectiveGeminiKey = quotaState.exhausted
+    ? ''
+    : serverProxyActive
+      ? VERCEL_PROXY_TOKEN
+      : geminiApiKey.trim();
 
   const handleFetchLive = async (overrideDays = null) => {
     const windowDays = overrideDays !== null ? Number(overrideDays) : freshnessDays;
@@ -856,7 +873,7 @@ export default function App() {
       setState((prev) => ({ ...prev, jobs: res.jobs }));
       notify(`✓ Batched Gemini AI evaluated ${res.upgradedCount} top roles in 1 credit (${res.modelUsed || geminiModel})!`);
     } catch (err) {
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
       else notify(`Batched AI match paused: ${err?.message || 'error'}`);
     } finally {
       setBatchAiBusy(false);
@@ -888,7 +905,7 @@ export default function App() {
       });
       setGiaJobCoach((prev) => ({ ...prev, [job.id]: { loading: false, data } }));
     } catch (err) {
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
       setGiaJobCoach((prev) => {
         const next = { ...prev };
         delete next[job.id];
@@ -963,7 +980,7 @@ export default function App() {
       setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: updated } }));
       notify(`Gemini (${updated.aiTailoredWith || geminiModel}) tailored your summary, bullets, and notes with zero banned AI words.`);
     } catch (err) {
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
       else notify(`Gemini error: ${err.message}`);
     } finally {
       setAiBusy(false);
@@ -1004,7 +1021,7 @@ export default function App() {
       })
       .catch((err) => {
         autoAiAttemptedRef.current.delete(attemptKey);
-        if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+        if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
         else notify(`Gemini auto-tailor paused: ${err.message}`);
       })
       .finally(() => {
@@ -1036,7 +1053,7 @@ export default function App() {
       setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: polished } }));
       notify(`Deep AI Editorial Polish finished — Grade: ${polished.editorialAudit.grade} (${polished.editorialAudit.score}/100).`);
     } catch (err) {
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
       else notify(`Editorial polish error: ${err.message}`);
     } finally {
       setEditorialBusy(false);
@@ -1134,7 +1151,7 @@ export default function App() {
           modeLabel = `Gemini Executive Polish (${geminiModel})`;
         } catch (aiErr) {
           if (aiErr?.code === 'DAILY_QUOTA_EXCEEDED') {
-            setQuotaModalOpen(true);
+            handleAiQuotaHit(aiErr);
             return;
           }
           nextPacket = autoFixEditorialIssues(activePacket, state.resume);
@@ -1168,7 +1185,7 @@ export default function App() {
         `Gia Polish complete — Unified Score: ${afterCritique?.grade} (${afterCritique?.score}/100)!`
       );
     } catch (err) {
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
       else notify(`Gia polish paused: ${err?.message || 'please try again'}`);
     } finally {
       setEditorialBusy(false);
@@ -1242,15 +1259,19 @@ export default function App() {
             </button>
             <button
               type="button"
-              className={`badge ${quotaState.unlimited ? 'badge-green' : quotaState.exhausted ? 'badge-amber' : 'badge-gold'}`}
+              className={`badge ${quotaState.exhausted ? 'badge-amber' : 'badge-gold'}`}
               style={{ cursor: 'pointer', padding: '6px 11px' }}
-              title="Manage your AI credits or connect a personal Gemini API key"
+              title={
+                quotaState.exhausted
+                  ? `AI paused until next session (resets in ${quotaState.resetInLabel || 'soon'})`
+                  : 'View current AI session status'
+              }
               onClick={() => setQuotaModalOpen(true)}
             >
               <Sparkles size={12} />
-              {quotaState.unlimited
-                ? '∞ Unlimited (Personal Key)'
-                : `AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
+              {quotaState.exhausted
+                ? `AI Recharging · ${quotaState.resetInLabel || 'Soon'}`
+                : `AI Session: ${quotaState.remaining} / ${quotaState.limit} Left`}
             </button>
             <button
               type="button"
@@ -1616,7 +1637,7 @@ export default function App() {
               uid={activeUser.uid}
               customAvatarAssets={customAvatarAssets}
               onCheckConsumeCredit={checkAndConsumeCredit}
-              onTriggerQuotaModal={() => setQuotaModalOpen(true)}
+              onTriggerQuotaModal={handleAiQuotaHit}
               notify={notify}
             />
 
@@ -1992,7 +2013,7 @@ export default function App() {
             uid={activeUser.uid}
             customAvatarAssets={customAvatarAssets}
             onCheckConsumeCredit={checkAndConsumeCredit}
-            onTriggerQuotaModal={() => setQuotaModalOpen(true)}
+            onTriggerQuotaModal={handleAiQuotaHit}
             notify={notify}
           />
         )}
@@ -3180,7 +3201,7 @@ export default function App() {
               uid={activeUser.uid}
               customAvatarAssets={customAvatarAssets}
               onCheckConsumeCredit={checkAndConsumeCredit}
-              onTriggerQuotaModal={() => setQuotaModalOpen(true)}
+              onTriggerQuotaModal={handleAiQuotaHit}
               onCopy={copyField}
             />
           </div>
@@ -3550,30 +3571,35 @@ export default function App() {
               </form>
             </div>
 
-            {/* AI CREDITS & PERSONAL API KEY */}
-            <div style={{ padding: 14, borderRadius: 12, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
+            {/* AI SESSION COOLDOWN STATUS */}
+            <div style={{ padding: 14, borderRadius: 12, background: quotaState.exhausted ? 'var(--amber-bg)' : 'var(--gold-soft)', border: `1px solid ${quotaState.exhausted ? 'var(--amber-border)' : 'var(--gold-border)'}` }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <strong style={{ fontSize: '0.88rem', color: '#8A5D1B', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <KeyRound size={15} /> {quotaState.unlimited ? 'Unlimited Personal Key Mode' : `Starter AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
+                <strong style={{ fontSize: '0.88rem', color: quotaState.exhausted ? 'var(--amber-text)' : '#8A5D1B', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={15} />{' '}
+                  {quotaState.exhausted
+                    ? `AI Paused · Next Session in ${quotaState.resetInLabel || 'soon'}`
+                    : `AI Session: ${quotaState.remaining} / ${quotaState.limit} Actions Left`}
                 </strong>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className="btn btn-outline btn-sm"
                   onClick={() => {
                     setSettingsOpen(false);
                     setQuotaModalOpen(true);
                   }}
                 >
-                  <Sparkles size={12} /> {quotaState.unlimited ? 'Manage API Keys' : 'Expand AI Access'}
+                  Session Details
                 </button>
               </div>
               <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.48 }}>
-                Connect your own Google AI Studio Gemini key (and optional RapidAPI JSearch key) anytime — saved strictly inside your own browser for unlimited personal sessions.
+                {quotaState.exhausted
+                  ? `Live AI automatically paused to stay safely within free capacity and will reopen around ${quotaState.resetClockLabel || 'the next window'}. All resume editing, templates, trimming, and exports still work.`
+                  : 'Includes 8 live AI actions per 4-hour session. If capacity is reached, live AI pauses automatically until the next session window.'}
               </p>
             </div>
 
             {/* OPTIONAL INVITE VAULT UNLOCK (FOR GITHUB PAGES FRIENDS) */}
-            {!serverProxyActive && !quotaState.unlimited && !geminiApiKey && (
+            {!serverProxyActive && !geminiApiKey && (
               <form
                 onSubmit={handleUnlockBuiltInAi}
                 style={{ padding: 14, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}
@@ -3652,13 +3678,12 @@ export default function App() {
         </div>
       )}
 
-      {/* ANIMATED CARTOON GIA "UNLOCK UNLIMITED FOR $0" BYOK MODAL */}
-      <UnlockUnlimitedModal
+      {/* CLAUDE / CHATGPT-STYLE AI SESSION COOLDOWN MODAL */}
+      <AiCooldownModal
         open={quotaModalOpen}
         onClose={() => setQuotaModalOpen(false)}
         quotaState={quotaState}
         customAvatarAssets={customAvatarAssets}
-        onSavePersonalKeys={handleSavePersonalKeys}
       />
 
       <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">

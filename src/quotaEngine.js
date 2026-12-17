@@ -1,104 +1,157 @@
-// Strict $0 Founder-Cost Daily AI Quota Guardrails & Self-Serve BYOK Engine
-// Guarantees founder (Gia) NEVER pays out-of-pocket or handles user billing.
+// Claude/ChatGPT-Style AI Session Cooldown & Hard Free-Tier Safety Shutoff
+// Automatically pauses live AI calls before any paid billing can ever occur,
+// showing a calm countdown until the next session opens (4-hour sliding window).
 
 import { getUserStorageKey } from './userIsolation.js';
 
-export const DAILY_FREE_AI_LIMIT = 8;
-const BYOK_GEMINI_SUFFIX = 'byok_gemini_key';
-const BYOK_JSEARCH_SUFFIX = 'byok_jsearch_key';
-const QUOTA_SUFFIX = 'daily_quota';
+export const SESSION_AI_LIMIT = 8;
+export const DAILY_FREE_AI_LIMIT = SESSION_AI_LIMIT;
+export const SESSION_WINDOW_MS = 4 * 60 * 60 * 1000; // 4-hour sliding session window
+export const GLOBAL_SAFETY_COOLDOWN_MS = 2 * 60 * 60 * 1000; // 2-hour cooldown if upstream 429 hits
+
+const QUOTA_SUFFIX = 'session_quota_v2';
+const GLOBAL_COOLDOWN_KEY = 'strategia_ai_global_cooldown_v1';
 const PLATFORM_METRICS_KEY = 'strategia_platform_quota_telemetry_v1';
 
 function getTodayBucket() {
-  return new Date().toISOString().slice(0, 10); // YYYY-MM-DD UTC
+  return new Date().toISOString().slice(0, 10);
 }
 
-export function getPersonalByokKeys(uid) {
+export function formatCooldownRemaining(resetAtMs, nowMs = Date.now()) {
+  if (!resetAtMs || resetAtMs <= nowMs) return 'ready now';
+  const diffMin = Math.max(1, Math.ceil((resetAtMs - nowMs) / 60000));
+  const hrs = Math.floor(diffMin / 60);
+  const mins = diffMin % 60;
+  if (hrs > 0 && mins > 0) return `${hrs}h ${mins}m`;
+  if (hrs > 0) return `${hrs}h`;
+  return `${mins}m`;
+}
+
+export function formatResetClockTime(resetAtMs) {
+  if (!resetAtMs) return '';
   try {
-    const geminiKey = localStorage.getItem(getUserStorageKey(uid, BYOK_GEMINI_SUFFIX)) || '';
-    const jsearchKey = localStorage.getItem(getUserStorageKey(uid, BYOK_JSEARCH_SUFFIX)) || '';
-    return {
-      geminiKey: geminiKey.trim(),
-      jsearchKey: jsearchKey.trim(),
-      hasPersonalGemini: geminiKey.trim().length > 12,
-      hasPersonalJSearch: jsearchKey.trim().length > 10,
-    };
+    return new Date(resetAtMs).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   } catch {
-    return { geminiKey: '', jsearchKey: '', hasPersonalGemini: false, hasPersonalJSearch: false };
+    return '';
   }
 }
 
-export function savePersonalByokKeys(uid, { geminiKey, jsearchKey }) {
+function readGlobalCooldown() {
   try {
-    if (geminiKey !== undefined) {
-      const k = String(geminiKey || '').trim();
-      const storageKey = getUserStorageKey(uid, BYOK_GEMINI_SUFFIX);
-      if (k) localStorage.setItem(storageKey, k);
-      else localStorage.removeItem(storageKey);
+    const raw = localStorage.getItem(GLOBAL_COOLDOWN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed?.resetAt && Number(parsed.resetAt) > Date.now()) {
+      return { resetAt: Number(parsed.resetAt), reason: String(parsed.reason || 'capacity') };
     }
-    if (jsearchKey !== undefined) {
-      const k = String(jsearchKey || '').trim();
-      const storageKey = getUserStorageKey(uid, BYOK_JSEARCH_SUFFIX);
-      if (k) localStorage.setItem(storageKey, k);
-      else localStorage.removeItem(storageKey);
-    }
-    return getPersonalByokKeys(uid);
-  } catch {
-    return getPersonalByokKeys(uid);
-  }
+    localStorage.removeItem(GLOBAL_COOLDOWN_KEY);
+  } catch {}
+  return null;
+}
+
+// Trips an immediate hard AI shutoff whenever Gemini hits free-tier capacity (429 / RESOURCE_EXHAUSTED)
+export function triggerAiSessionCooldown(uid, { resetAt = null, reason = 'capacity' } = {}) {
+  const targetReset = Number(resetAt) > Date.now() ? Number(resetAt) : Date.now() + GLOBAL_SAFETY_COOLDOWN_MS;
+  try {
+    localStorage.setItem(GLOBAL_COOLDOWN_KEY, JSON.stringify({ resetAt: targetReset, reason }));
+  } catch {}
+  return getDailyQuotaState(uid);
+}
+
+// Backwards-compatible stubs (personal BYOK UI removed per founder preference)
+export function getPersonalByokKeys() {
+  return { geminiKey: '', jsearchKey: '', hasPersonalGemini: false, hasPersonalJSearch: false };
+}
+
+export function savePersonalByokKeys() {
+  return getPersonalByokKeys();
 }
 
 export function getDailyQuotaState(uid) {
-  const today = getTodayBucket();
-  const byok = getPersonalByokKeys(uid);
-  let used = 0;
+  const now = Date.now();
+  const cutoff = now - SESSION_WINDOW_MS;
+  let timestamps = [];
   let actions = [];
+
   try {
     const raw = localStorage.getItem(getUserStorageKey(uid, QUOTA_SUFFIX));
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed?.date === today) {
-        used = Math.max(0, Number(parsed.used) || 0);
-        actions = Array.isArray(parsed.actions) ? parsed.actions : [];
+      if (Array.isArray(parsed?.timestamps)) {
+        timestamps = parsed.timestamps.map(Number).filter((t) => Number.isFinite(t) && t > cutoff);
+      }
+      if (Array.isArray(parsed?.actions)) {
+        actions = parsed.actions;
       }
     }
   } catch {}
 
-  const remaining = byok.hasPersonalGemini ? Infinity : Math.max(0, DAILY_FREE_AI_LIMIT - used);
+  const used = timestamps.length;
+  const remaining = Math.max(0, SESSION_AI_LIMIT - used);
+  const globalPause = readGlobalCooldown();
+
+  const userExhausted = used >= SESSION_AI_LIMIT;
+  const userResetAt = userExhausted && timestamps.length ? Math.min(...timestamps) + SESSION_WINDOW_MS : null;
+
+  const globalPaused = Boolean(globalPause && globalPause.resetAt > now);
+  const exhausted = userExhausted || globalPaused;
+
+  let resetAt = null;
+  let pauseReason = null;
+  if (globalPaused && (!userResetAt || globalPause.resetAt >= userResetAt)) {
+    resetAt = globalPause.resetAt;
+    pauseReason = globalPause.reason || 'capacity';
+  } else if (userExhausted) {
+    resetAt = userResetAt;
+    pauseReason = 'session_limit';
+  }
+
   return {
-    date: today,
-    limit: DAILY_FREE_AI_LIMIT,
+    date: getTodayBucket(),
+    limit: SESSION_AI_LIMIT,
     used,
-    remaining,
-    unlimited: byok.hasPersonalGemini,
-    exhausted: !byok.hasPersonalGemini && used >= DAILY_FREE_AI_LIMIT,
-    utilizationPct: byok.hasPersonalGemini ? 0 : Math.min(100, Math.round((used / DAILY_FREE_AI_LIMIT) * 100)),
+    remaining: exhausted ? 0 : remaining,
+    unlimited: false,
+    exhausted,
+    resetAt,
+    resetInLabel: resetAt ? formatCooldownRemaining(resetAt, now) : '',
+    resetClockLabel: resetAt ? formatResetClockTime(resetAt) : '',
+    pauseReason,
+    utilizationPct: Math.min(100, Math.round((used / SESSION_AI_LIMIT) * 100)),
     actions,
-    byok,
+    byok: getPersonalByokKeys(),
   };
 }
 
 export function consumeDailyAiCredit(uid, actionLabel = 'AI Action') {
   const current = getDailyQuotaState(uid);
-  if (current.unlimited) {
-    recordPlatformTelemetry(actionLabel, true);
-    return { allowed: true, state: current };
-  }
-  if (current.used >= DAILY_FREE_AI_LIMIT) {
+  if (current.exhausted) {
     return { allowed: false, state: current };
   }
-  const nextUsed = current.used + 1;
-  const nextActions = [
-    { label: actionLabel, at: new Date().toISOString() },
-    ...(current.actions || []),
-  ].slice(0, 20);
+
+  const now = Date.now();
+  const cutoff = now - SESSION_WINDOW_MS;
+  let timestamps = [];
+  try {
+    const raw = localStorage.getItem(getUserStorageKey(uid, QUOTA_SUFFIX));
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.timestamps)) {
+        timestamps = parsed.timestamps.map(Number).filter((t) => Number.isFinite(t) && t > cutoff);
+      }
+    }
+  } catch {}
+
+  const nextTimestamps = [...timestamps, now];
+  const nextActions = [{ label: actionLabel, at: new Date(now).toISOString() }, ...(current.actions || [])].slice(0, 20);
 
   try {
     localStorage.setItem(
       getUserStorageKey(uid, QUOTA_SUFFIX),
-      JSON.stringify({ date: current.date, used: nextUsed, actions: nextActions })
+      JSON.stringify({ timestamps: nextTimestamps, actions: nextActions })
     );
   } catch {}
+
   recordPlatformTelemetry(actionLabel, false);
 
   return {
@@ -115,7 +168,7 @@ function recordPlatformTelemetry(actionLabel, isByok) {
     const base = prev.date === today ? prev : { date: today, freeCallsToday: 0, byokCallsToday: 0, jsearchCacheHits: 0, log: [] };
     if (isByok) base.byokCallsToday += 1;
     else base.freeCallsToday += 1;
-    base.log = [{ action: actionLabel, mode: isByok ? 'BYOK ($0)' : 'Free Tier ($0)', at: new Date().toISOString() }, ...(base.log || [])].slice(0, 30);
+    base.log = [{ action: actionLabel, mode: 'Session Guard ($0)', at: new Date().toISOString() }, ...(base.log || [])].slice(0, 30);
     localStorage.setItem(PLATFORM_METRICS_KEY, JSON.stringify(base));
   } catch {}
 }
@@ -140,3 +193,4 @@ export function getPlatformQuotaTelemetry() {
   } catch {}
   return { date: today, freeCallsToday: 0, byokCallsToday: 0, jsearchCacheHits: 0, log: [] };
 }
+
