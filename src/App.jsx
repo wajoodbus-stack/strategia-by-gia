@@ -1272,7 +1272,7 @@ export default function App() {
             <div className="explain-box">
               <div className="explain-kicker">Step 2 · What This Step Does &amp; Why</div>
               <p className="explain-text">
-                Pull live matching jobs from public APIs (filtered strictly to your field), open pre-built boolean searches tailored to your exact role and location, or paste multiple job descriptions separated by <code>---</code>. Every role is scored 0–100% strictly against your real experience, highlighting <strong>80%+</strong> matches as <strong>Top Qualified — Ready to Auto-Prep</strong>.
+                Start with <strong>6 tailored Role Match Blueprints</strong> spanning your exact role and closely related transferable paths (zero unrelated filler roles). For real currently-open local or remote roles, click any <strong>1-Click Live Job Board Launcher</strong> (LinkedIn, Indeed, ClearanceJobs/ATS) pre-filtered to your exact titles and city, scan public remote APIs, or paste real job descriptions on the right separated by <code>---</code> to score and tailor immediately.
               </p>
               {strengths.domain && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>

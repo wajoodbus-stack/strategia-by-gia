@@ -275,11 +275,11 @@ export function getProfileMeta(resume) {
 // Multi-field domain classifier weighted heavily toward actual role titles, headline & certifications
 const DOMAIN_SIGNALS = {
   proposal: {
-    label: 'Proposal, Bid & Capture Management',
+    label: 'Proposal, RFP & Bid Operations',
     titleRx: /\b(proposal|bid|rfp|rfi|rfq|capture|grant writer|grants manager|tender|solicitation|pricing coordinator|volume lead)\b/i,
     bodyRx: /\b(proposal|proposals|rfp|rfi|rfq|apmp|shipley|color review|pink team|red team|gold team|compliance matri|capture manager|past performance|boilerplate|desktop publishing|federal procurement|state procurement|government contractor|govcon|solicitation|bid and proposal|volume lead|subcontractor|teaming partner)\b/gi,
     museCategory: 'Project Management',
-    searchTerms: ['Proposal', 'RFP', 'Bid Manager', 'Capture'],
+    searchTerms: ['Proposal Coordinator', 'Proposal Specialist', 'RFP'],
   },
   engineering: {
     label: 'Software Engineering & Cloud',
@@ -426,6 +426,9 @@ export function detectPrimaryDomain(resume) {
   const secondaryKey = ranked[1] && ranked[1][1] >= 10 ? ranked[1][0] : null;
 
   const hasClearance = /\b(top secret|ts\/sci|secret clearance|security clearance|active clearance|cleared)\b/i.test(bodyText);
+  const hasCapture = /\b(capture manager|capture management|capture planning|capture lead|win strategy|bid\/no-bid|pre-rfp capture)\b/i.test(bodyText);
+  const hasSharePoint = /\b(sharepoint|document control|file management|content library|boilerplate)\b/i.test(bodyText);
+  const hasEditing = /\b(desktop publishing|editing|editorial|formatting|graphics|document production|proofreading)\b/i.test(bodyText);
   const isGovCon =
     hasClearance ||
     /\b(federal|government contract|govcon|dod|department of defense|intelligence community|national security|far\/dfars|state procurement|federal procurement|usajobs)\b/i.test(
@@ -450,7 +453,9 @@ export function detectPrimaryDomain(resume) {
 
   const label = isClinicalTrials
     ? 'Clinical Trials, Biotech & Regulatory Operations'
-    : DOMAIN_SIGNALS[topKey]?.label || 'Cross-Functional Professional';
+    : topKey === 'proposal' && hasCapture
+      ? 'Proposal, Bid & Capture Management'
+      : DOMAIN_SIGNALS[topKey]?.label || 'Cross-Functional Professional';
 
   return {
     primary: topKey,
@@ -459,6 +464,9 @@ export function detectPrimaryDomain(resume) {
     seniority,
     scores,
     hasClearance,
+    hasCapture,
+    hasSharePoint,
+    hasEditing,
     isGovCon,
     isClinicalTrials,
     museCategory: DOMAIN_SIGNALS[topKey]?.museCategory || '',
@@ -491,28 +499,32 @@ export function buildDynamicStrengths(resume) {
   if (domain.primary === 'proposal') {
     superpowers = [
       {
-        title: 'End-to-End Proposal Lifecycle & Compliance Execution',
-        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you translate complex RFP, RFI, and RFQ requirements into structured outlines, compliance matrices, and on-time submissions.`,
-        evidenceIds: pickEvidence(/rfp|rfi|rfq|proposal|compliance|solicitation|schedule|deadline|matrix|kick-?off/i, 0),
+        title: 'End-to-End Proposal Lifecycle & RFP Compliance',
+        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you turn complex RFP and procurement requirements into clear schedules, compliance matrices, outlines, and on-time submissions.`,
+        evidenceIds: pickEvidence(/rfp|rfi|rfq|proposal|compliance|procurement|schedule|deadline|matrix|portal/i, 0),
       },
       {
         title: 'Color Review Coordination, Editing & Production Quality',
-        detail: `You keep multi-author bids polished and audit-ready—coordinating color reviews, desktop publishing, formatting, and clean version control across tools like ${meta.topSkills.slice(0, 4).join(', ') || 'SharePoint and Microsoft Office'}.`,
+        detail: `You keep multi-author proposals polished and compliant, coordinating color reviews, desktop publishing, formatting, and version control across tools like ${meta.topSkills.slice(0, 4).join(', ') || 'SharePoint and Microsoft Office'}.`,
         evidenceIds: pickEvidence(/color review|sharepoint|format|edit|publish|production|boilerplate|file management|template|proof/i, 1),
       },
       {
-        title: 'Cross-Functional SME, Capture & Partner Alignment',
-        detail: 'You keep capture managers, technical SMEs, volume leads, and teaming partners moving in sync under tight submission deadlines without letting deliverables slip.',
-        evidenceIds: pickEvidence(/capture|sme|subject matter|subcontract|team|partner|stakeholder|lead|facilitat|coordinat|correspond/i, 2),
+        title: domain.hasCapture
+          ? 'Cross-Functional SME, Capture & Partner Alignment'
+          : 'Cross-Functional SME, Editorial & Stakeholder Coordination',
+        detail: domain.hasCapture
+          ? 'You keep capture managers, technical SMEs, volume leads, and teaming partners aligned under tight submission deadlines.'
+          : 'You act as the steady hub connecting proposal managers, subject matter experts, graphics, editorial, and document production teams so complex deliverables finish on time.',
+        evidenceIds: pickEvidence(/sme|subject matter|editorial|graphics|stakeholder|proposal manager|facilitat|coordinat|correspond|liaison/i, 2),
       },
       {
         title: meta.certs.length
-          ? `Verified Credentials & High-Trust Readiness (${meta.certs.slice(0, 2).join(' · ')})`
-          : 'Structured Bid Operations & Knowledge Management',
+          ? `Verified Credentials & Document Governance (${meta.certs.slice(0, 2).join(' · ')})`
+          : 'Structured Bid Operations & SharePoint Administration',
         detail: meta.certs.length
-          ? `Backed by ${meta.certShort}, you bring industry-recognized proposal methodology${domain.hasClearance ? ' and active cleared readiness' : ''} that employers actively filter for.`
-          : 'You maintain reusable past-performance libraries, resumes, and clean document repositories that make every subsequent bid faster and stronger.',
-        evidenceIds: pickEvidence(/apmp|clearance|federal|state|government|repository|past performance|resume|archiv|track|database/i, 3),
+          ? `Backed by ${meta.certShort}, you bring recognized proposal methodology${domain.hasClearance ? ' and active security clearance readiness' : ''} alongside organized file and content management.`
+          : 'You maintain reusable past-performance libraries, resumes, and clean SharePoint repositories that keep every submission organized and repeatable.',
+        evidenceIds: pickEvidence(/apmp|clearance|federal|state|government|sharepoint|past performance|resume|file|access/i, 3),
       },
     ];
   } else if (domain.primary === 'healthcare') {
@@ -785,55 +797,63 @@ export function buildDynamicStrengths(resume) {
   };
 
   if (domain.primary === 'proposal') {
-    const govPrefix = domain.isGovCon ? 'Federal / GovCon ' : '';
     const clearedNote = domain.hasClearance
-      ? ' Your active security clearance puts you in a scarce, higher-compensated tier.'
+      ? ' Your active security clearance also qualifies you for cleared roles at a higher compensation tier.'
       : '';
     pushUnique(bestFitTitles, [
       {
-        title: isExperienced ? `${govPrefix}Proposal Manager` : `Senior ${govPrefix}Proposal Coordinator`,
-        salaryBand: domain.hasClearance ? '$115k - $155k' : '$95k - $135k',
-        why: `Natural step up from your end-to-end RFP analysis, proposal schedule management, and color review coordination.${clearedNote}`,
+        title: 'Proposal Specialist / Bid Specialist',
+        salaryBand: domain.hasClearance ? '$95k - $130k' : '$82k - $118k',
+        why: `Direct match to your RFP analysis, compliance matrices, SME coordination, schedules, and portal submissions across public and private sectors.${clearedNote}`,
       },
       {
-        title: `${govPrefix}Proposal Specialist / Bid Coordinator`,
-        salaryBand: domain.hasClearance ? '$95k - $130k' : '$82k - $115k',
-        why: 'Direct match to your hands-on solicitation breakdown, SharePoint administration, formatting, and proposal production.',
+        title: isExperienced ? 'Proposal Manager / Senior Proposal Coordinator' : 'Senior Proposal Coordinator',
+        salaryBand: domain.hasClearance ? '$108k - $148k' : '$92k - $130k',
+        why: 'Natural step up owning end-to-end proposal schedules, color review facilitation, resource planning, and final submission quality.',
       },
       {
-        title: 'Proposal Operations Specialist / Volume Lead',
-        salaryBand: domain.hasClearance ? '$105k - $142k' : '$90k - $125k',
-        why: 'Matches your compliance tracking, SME follow-ups, boilerplate management, and final submission quality checks.',
+        title: 'Proposal Operations & Production Specialist',
+        salaryBand: domain.hasClearance ? '$95k - $132k' : '$85k - $120k',
+        why: 'Matches your desktop publishing, editing, formatting, SharePoint workspace administration, and resume/boilerplate library management.',
       },
       {
-        title: 'RFP & Bid Management Lead',
-        salaryBand: '$100k - $138k',
-        why: 'Strong fit for commercial and public-sector bid desks seeking APMP-grounded proposal structure and deadline reliability.',
+        title: 'RFP & Bid Coordinator',
+        salaryBand: '$85k - $120k',
+        why: 'Strong fit across tech, consulting, healthcare, research, and enterprise bid teams needing APMP-grounded coordination and deadline reliability.',
       },
     ]);
 
-    pushUnique(hiddenHighMatchRoles, [
+    const hiddenCandidates = [];
+    if (domain.hasCapture) {
+      hiddenCandidates.push({
+        title: 'Capture Coordinator / Capture Operations Specialist',
+        salaryBand: domain.hasClearance ? '$112k - $150k' : '$98k - $135k',
+        why: 'Directly connects your capture coordination, solicitation analysis, and proposal readiness background.',
+      });
+    }
+    hiddenCandidates.push(
       {
-        title: domain.isGovCon ? 'Capture Coordinator / Junior Capture Manager' : 'Strategic Bid & Capture Coordinator',
-        salaryBand: domain.hasClearance ? '$115k - $155k' : '$100k - $138k',
-        why: `Teams promote strong proposal coordinators into pre-RFP capture because you already understand solicitation compliance, win themes, and teaming partner alignment.${clearedNote}`,
+        title: 'Project Coordinator / Operations Coordinator',
+        salaryBand: '$85k - $122k',
+        why: 'Building schedules, coordinating meetings, tracking resources, and keeping cross-functional SMEs on deadline transfer directly into Project & Operations Coordination in any industry.',
       },
       {
-        title: 'Proposal Knowledge & Content Library Manager',
-        salaryBand: '$100k - $135k',
-        why: 'Your SharePoint administration, file management, past-performance tracking, and reusable boilerplate work directly match high-demand Proposal Ops / Knowledge Management roles.',
+        title: 'SharePoint & Knowledge / Content Library Specialist',
+        salaryBand: '$92k - $130k',
+        why: 'Your SharePoint administration, file management, access control, and reusable boilerplate/resume libraries match high-demand Knowledge & Content Operations roles.',
       },
       {
-        title: domain.isGovCon ? 'GovCon Contracts & Subcontracts Administrator' : 'Procurement & Contracts Specialist',
-        salaryBand: domain.hasClearance ? '$105k - $142k' : '$92k - $128k',
-        why: 'Reading complex RFP sections, coordinating subcontractors, and enforcing compliance checklists transfer seamlessly into contracts and procurement administration.',
+        title: 'Technical Editor & Document Production Coordinator',
+        salaryBand: '$85k - $122k',
+        why: 'Directly leverages your desktop publishing, editing, formatting, and liaison work between subject matter experts, graphics, and editorial teams.',
       },
       {
-        title: 'Technical Editor / Grant & Proposals Operations Lead',
-        salaryBand: '$90k - $125k',
-        why: 'Research institutes, nonprofits, and enterprise consultancies pay well for professionals who can organize multi-author submissions, edit technical content, and run review cycles.',
-      },
-    ]);
+        title: 'Procurement & Compliance Documentation Specialist',
+        salaryBand: '$90k - $128k',
+        why: 'Reviewing procurement documents, verifying RFP specifications, building compliance matrices, and managing portal submissions transfer cleanly into procurement and compliance roles.',
+      }
+    );
+    pushUnique(hiddenHighMatchRoles, hiddenCandidates);
   } else if (domain.primary === 'engineering') {
     pushUnique(bestFitTitles, [
       { title: 'Senior Software Engineer / Full-Stack Engineer', salaryBand: '$140k - $185k', why: 'Direct match to your hands-on production engineering, architecture, and code delivery.' },
@@ -1123,207 +1143,204 @@ export function buildDynamicLaunchers(resume) {
   return launchers;
 }
 
-// Generate field-authentic benchmark starter jobs tailored to ANY uploaded resume's actual profession!
+// Generate 6 diverse, field-authentic role match blueprints strictly grounded in the uploaded resume's actual skills & experience!
+// ZERO unrelated distractor jobs (no fake Embedded Firmware / ICU Nursing cards) and ZERO unverified specializations.
 export function buildDynamicStarterJobs(resume) {
   const meta = getProfileMeta(resume);
   const strengths = buildDynamicStrengths(resume);
   const domain = strengths.domain;
-  const primaryTitle = strengths.bestFitTitles[0]?.title || meta.primaryRole;
-  const secondTitle = strengths.bestFitTitles[1]?.title || strengths.bestFitTitles[0]?.title || meta.primaryRole;
-  const hiddenTitle = strengths.hiddenHighMatchRoles[0]?.title || 'Operations & Strategy Lead';
-  const s1 = meta.topSkills.slice(0, 5);
+  const best = strengths.bestFitTitles || [];
+  const hidden = strengths.hiddenHighMatchRoles || [];
+  const primaryTitle = best[0]?.title || meta.primaryRole;
+  const secondTitle = best[1]?.title || best[0]?.title || meta.primaryRole;
+  const thirdTitle = best[2]?.title || best[1]?.title || primaryTitle;
+  const hidden1 = hidden[0]?.title || 'Operations & Program Coordinator';
+  const hidden2 = hidden[1]?.title || 'Knowledge & Process Specialist';
+  const hidden3 = hidden[2]?.title || 'Stakeholder & Compliance Coordinator';
+  const s1 = meta.topSkills.slice(0, 6);
   const s2 = meta.topSkills.slice(0, 4);
   const loc = meta.location ? `${meta.location} (Hybrid / Remote)` : 'Remote (US)';
   const launchers = buildDynamicLaunchers(resume);
-
-  const lowMatchJob =
-    domain.primary === 'engineering'
-      ? {
-          id: `bench-low-${Date.now()}`,
-          source: 'Low-Match Filter Example',
-          company: 'Metro Regional Medical Center',
-          title: 'Director of Pediatric Intensive Care Nursing (RN)',
-          location: 'On-site',
-          salary: '$145,000 - $175,000',
-          applyUrl: 'https://www.linkedin.com/jobs/',
-          description:
-            'Seeking a licensed Registered Nurse (RN, BSN/MSN) with 8+ years of pediatric ICU clinical care, Epic EHR clinical charting, HIPAA hospital compliance, and bedside triage leadership.',
-        }
-      : {
-          id: `bench-low-${Date.now()}`,
-          source: 'Low-Match Filter Example',
-          company: 'Apex Robotics Lab',
-          title: 'Staff Embedded C++ Firmware Architect',
-          location: 'On-site',
-          salary: '$195,000 - $230,000',
-          applyUrl: 'https://www.linkedin.com/jobs/',
-          description:
-            'Seeking a hands-on Staff Embedded Systems Engineer designing real-time RTOS firmware in C++, Rust, Kubernetes edge clusters, and custom PCB bring-up.',
-        };
+  const ts = Date.now();
 
   if (domain.primary === 'proposal') {
-    const clearedLine = domain.hasClearance
-      ? '\n- Active Secret or Top Secret security clearance strongly preferred.'
+    const clearedNote = domain.hasClearance
+      ? '\n- Active security clearance (Secret or Top Secret) is a strong plus.'
       : '';
     return [
       {
-        id: `bench-1-${Date.now()}`,
-        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
-        company: domain.isGovCon ? 'Meridian Federal Systems (Sample Benchmark)' : 'Summit Advisory Group (Sample Benchmark)',
-        title: secondTitle,
-        location: loc,
-        salary: strengths.bestFitTitles[1]?.salaryBand || '$95,000 - $130,000',
-        applyUrl: launchers[0].url,
-        hiringContact: 'Proposal Operations Hiring Lead',
-        description: `We are seeking an experienced ${secondTitle} to coordinate compliant, high-scoring ${domain.isGovCon ? 'federal and state government' : 'enterprise'} RFP, RFI, and RFQ submissions.\n\nKey Responsibilities:\n- Analyze RFP solicitation documents, build compliance matrices, and maintain proposal schedules from kickoff through final submission.\n- Coordinate Pink, Red, and Gold color reviews, consolidate reviewer comments, and partner with technical SMEs, capture leads, and volume leads.\n- Manage proposal SharePoint workspaces, file management, boilerplate libraries, resume tailoring, and final desktop publishing / proposal production in Microsoft Office.${s1.length ? `\n- Apply hands-on expertise across ${s1.join(', ')}.` : ''}\n\nQualifications:\n- ${Math.max(3, meta.yearsCount - 1)}+ years of hands-on proposal coordination or bid management experience.\n- APMP Foundation certification or structured proposal lifecycle training preferred.${clearedLine}`,
-      },
-      {
-        id: `bench-2-${Date.now()}`,
-        source: 'Hidden High-Match Benchmark',
-        company: domain.isGovCon ? 'Vanguard Defense & Mission Solutions (Sample Benchmark)' : 'Harbor Consulting Partners (Sample Benchmark)',
-        title: hiddenTitle,
-        location: loc,
-        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$105,000 - $140,000',
-        applyUrl: launchers[2]?.url || launchers[0].url,
-        hiringContact: 'Director of Capture & Proposals',
-        description: `Seeking a ${hiddenTitle} to bridge pre-RFP capture planning, proposal operations, and partner readiness.\n\nWhat You Will Do:\n- Support capture managers with opportunity tracking, solicitation analysis, past performance write-ups, and teaming partner coordination.\n- Maintain SharePoint proposal repositories, compliance checklists, color review schedules, and reusable boilerplate content.\n- Edit technical and management volumes for compliance, formatting consistency, and clear win themes using ${s2.join(', ') || 'Microsoft Office and SharePoint'}.${clearedLine}`,
-      },
-      lowMatchJob,
-    ];
-  }
-
-  if (domain.primary === 'healthcare') {
-    if (domain.isClinicalTrials) {
-      return [
-        {
-          id: `bench-1-${Date.now()}`,
-          source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
-          company: 'Solstice Therapeutics (Sample Benchmark)',
-          title: secondTitle,
-          location: loc,
-          salary: strengths.bestFitTitles[1]?.salaryBand || '$130,000 - $172,000',
-          applyUrl: launchers[0].url,
-          hiringContact: 'VP of Clinical Operations',
-          description: `We are seeking a ${secondTitle} to lead multi-center Phase I-III clinical trials, CRO oversight, and FDA inspection readiness.\n\nKey Responsibilities:\n- Own study startup, IRB submissions, site monitoring oversight, and protocol compliance in alignment with ICH E6(R2) GCP and FDA 21 CFR Part 11.\n- Manage clinical trial documentation and audit readiness across Veeva Vault eTMF, Medidata Rave EDC, and CTMS platforms.\n- Partner with Biostatistics, Regulatory Affairs, Pharmacovigilance, and investigator sites to hit enrollment and database lock milestones.${s1.length ? `\n- Apply hands-on experience in ${s1.join(', ')}.` : ''}\n\nQualifications:\n- ${Math.max(4, meta.yearsCount - 1)}+ years in clinical trial operations or biotech/pharma clinical research.\n- CCRP or GCP/ICH certification strongly preferred.`,
-        },
-        {
-          id: `bench-2-${Date.now()}`,
-          source: 'Hidden High-Match Benchmark',
-          company: 'Verve BioSciences (Sample Benchmark)',
-          title: hiddenTitle,
-          location: loc,
-          salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$132,000 - $170,000',
-          applyUrl: launchers[1].url,
-          hiringContact: 'Director of Clinical Systems & Regulatory Operations',
-          description: `Seeking a ${hiddenTitle} to standardize eTMF quality, EDC data workflows, and inspection-ready clinical operations across active oncology and rare-disease trials.\n\nWhat You Will Do:\n- Oversee Veeva Vault eTMF governance, Medidata Rave EDC setup, and CRO deliverable tracking.\n- Maintain HIPAA, GCP, and FDA 21 CFR Part 11 compliance across study teams using ${s2.join(', ') || 'clinical trial systems'}.`,
-        },
-        lowMatchJob,
-      ];
-    }
-    return [
-      {
-        id: `bench-1-${Date.now()}`,
-        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
-        company: 'Beacon Health Network (Sample Benchmark)',
+        id: `bench-1-${ts}`,
+        source: 'Direct Role Match · Ready to Tailor',
+        company: 'Enterprise & Public-Sector Bid Teams (Role Blueprint)',
         title: primaryTitle,
         location: loc,
-        salary: strengths.bestFitTitles[0]?.salaryBand || '$85,000 - $120,000',
+        salary: best[0]?.salaryBand && best[0].salaryBand !== 'Direct Seniority Match' ? best[0].salaryBand : '$88,000 - $120,000',
         applyUrl: launchers[0].url,
-        description: `Hiring a ${primaryTitle} to support patient-centered clinical operations, care coordination, and HIPAA-compliant documentation.\n\nKey Responsibilities:\n- Coordinate multidisciplinary clinical workflows, patient follow-ups, and quality assurance standards.\n- Maintain accurate electronic health records and compliance metrics using ${s1.join(', ') || 'EHR and clinical tools'}.\n- Partner with clinicians and operations leaders to improve access and patient outcomes.`,
+        hiringContact: 'Proposal Operations Hiring Manager',
+        description: `We are hiring a ${primaryTitle} to keep multi-author RFP, RFI, and RFQ responses organized, compliant, and delivered on time across commercial and public-sector opportunities.\n\nKey Responsibilities:\n- Coordinate end-to-end proposal schedules, kickoff/status meetings, compliance matrices, and final portal or email submissions.\n- Facilitate color reviews (Pink, Red, Gold), consolidate reviewer comments, and distribute actionable feedback reports.\n- Administer proposal SharePoint workspaces, file management, access permissions, and clean version control using ${s1.join(', ') || 'Microsoft Office and SharePoint'}.\n\nQualifications:\n- ${Math.max(3, meta.yearsCount - 1)}+ years coordinating proposals across consulting, research, technology, healthcare, or contracting teams.\n- APMP Foundation certification or structured proposal lifecycle experience preferred.${clearedNote}`,
       },
       {
-        id: `bench-2-${Date.now()}`,
-        source: 'Hidden High-Match Benchmark',
-        company: 'CareBridge Digital Health (Sample Benchmark)',
-        title: hiddenTitle,
-        location: 'Remote (US)',
-        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$95,000 - $132,000',
-        applyUrl: launchers[1].url,
-        description: `Seeking a ${hiddenTitle} to translate real clinical workflows into smooth EHR adoption, provider training, and healthcare compliance excellence.\n\nQualifications:\n- ${Math.max(2, meta.yearsCount - 1)}+ years in healthcare or clinical operations with ${s2.join(', ') || 'HIPAA and care coordination'}.`,
-      },
-      lowMatchJob,
-    ];
-  }
-
-  if (domain.primary === 'cybersecurity') {
-    return [
-      {
-        id: `bench-1-${Date.now()}`,
-        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
-        company: 'Aegis Cloud Trust (Sample Benchmark)',
+        id: `bench-2-${ts}`,
+        source: 'Best-Fit Core Match · Ready to Tailor',
+        company: 'Consulting, Research & Tech Bid Desks (Role Blueprint)',
         title: secondTitle,
         location: loc,
-        salary: strengths.bestFitTitles[1]?.salaryBand || '$135,000 - $178,000',
-        applyUrl: launchers[0].url,
-        hiringContact: 'Head of Security & Compliance',
-        description: `Seeking a ${secondTitle} to lead SOC 2, ISO 27001, NIST, and FedRAMP readiness across cloud infrastructure and enterprise risk programs.\n\nKey Responsibilities:\n- Manage continuous control monitoring, IAM governance, vulnerability remediation tracking, and external security audits.\n- Partner with engineering and legal leaders using ${s1.join(', ') || 'SIEM, GRC, and Cloud Security tools'}.`,
+        salary: best[1]?.salaryBand || '$92,000 - $128,000',
+        applyUrl: launchers[1]?.url || launchers[0].url,
+        hiringContact: 'Director of Proposals',
+        description: `Seeking a ${secondTitle} to partner closely with Proposal Managers, subject matter experts, and graphics/editorial teams on complex RFP responses.\n\nWhat You Will Do:\n- Analyze RFP and procurement specifications, build outlines and compliance checklists, and track contributor milestones.\n- Compile and tailor staff resumes, past performance summaries, and reusable boilerplate content.\n- Ensure final formatting, editing accuracy, and compliant on-time submission through client portals using ${s1.join(', ') || 'Microsoft Office, RFP Analysis, and SharePoint'}.${clearedNote}`,
       },
       {
-        id: `bench-2-${Date.now()}`,
-        source: 'Hidden High-Match Benchmark',
-        company: 'Sentinel Enterprise Systems (Sample Benchmark)',
-        title: hiddenTitle,
-        location: 'Remote (US)',
-        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$140,000 - $180,000',
-        applyUrl: launchers[2]?.url || launchers[0].url,
-        hiringContact: 'VP of Trust & Risk',
-        description: `Hiring a ${hiddenTitle} to guide enterprise security assurance, Zero Trust controls, vendor risk assessments, and executive compliance reporting across ${s2.join(', ') || 'NIST, SOC 2, and Cloud Security'}.`,
+        id: `bench-3-${ts}`,
+        source: 'Step-Up Role Match · Ready to Tailor',
+        company: 'Mid-Size & Enterprise Organizations (Role Blueprint)',
+        title: thirdTitle,
+        location: loc,
+        salary: best[2]?.salaryBand || '$98,000 - $135,000',
+        applyUrl: launchers[0].url,
+        hiringContact: 'Head of Bid & Proposal Operations',
+        description: `Hiring a ${thirdTitle} to oversee proposal production workflows, quality reviews, and document standards across simultaneous submissions.\n\nKey Responsibilities:\n- Own proposal production calendars, desktop publishing, formatting templates, editing reviews, and delivery logistics.\n- Serve as SharePoint administrator for proposal collaboration sites, boilerplate repositories, and sensitive materials.\n- Coordinate closely with internal stakeholders, SMEs, and proposal leads to keep schedules and compliance on track.${clearedNote}`,
       },
-      lowMatchJob,
+      {
+        id: `bench-4-${ts}`,
+        source: 'Transferable Match · Broad Industry Fit',
+        company: 'Technology, Research & Healthcare Teams (Role Blueprint)',
+        title: hidden1,
+        location: loc,
+        salary: hidden[0]?.salaryBand || '$85,000 - $120,000',
+        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden1.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+        hiringContact: 'Program & Operations Hiring Lead',
+        description: `Seeking a detail-oriented ${hidden1} who excels at turning complex multi-team requirements into structured schedules, clean documentation, and reliable on-time delivery.\n\nWhat You Will Do:\n- Build and maintain project schedules, administrative trackers, and milestone checklists across cross-functional teams.\n- Serve as central liaison coordinating meetings, gathering inputs from subject matter experts, and tracking action items to completion.\n- Maintain organized SharePoint collaboration workspaces, file management standards, and stakeholder status communications using ${s2.join(', ') || 'Microsoft Office and SharePoint'}.`,
+      },
+      {
+        id: `bench-5-${ts}`,
+        source: 'Transferable Match · Systems & Content',
+        company: 'Enterprise Knowledge & Content Teams (Role Blueprint)',
+        title: hidden2,
+        location: 'Remote / Hybrid (US)',
+        salary: hidden[1]?.salaryBand || '$92,000 - $128,000',
+        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden2.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+        hiringContact: 'Knowledge Management Hiring Lead',
+        description: `Hiring a ${hidden2} to manage SharePoint libraries, document control standards, and reusable institutional content.\n\nKey Responsibilities:\n- Administer SharePoint sites, folder taxonomies, access permissions, and sensitive/proprietary document repositories.\n- Curate, update, and standardize boilerplate libraries, staff bios/resumes, past performance records, and templates.\n- Partner with internal teams to ensure fast retrieval, version accuracy, and clean file management across ${s2.join(', ') || 'SharePoint and Microsoft Office'}.`,
+      },
+      {
+        id: `bench-6-${ts}`,
+        source: 'Transferable Match · Editorial & Production',
+        company: 'Research, Healthcare & Consulting Publishers (Role Blueprint)',
+        title: hidden3,
+        location: loc,
+        salary: hidden[2]?.salaryBand || '$85,000 - $122,000',
+        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden3.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+        hiringContact: 'Editorial & Production Manager',
+        description: `Seeking a ${hidden3} to bridge technical subject matter experts, graphics, and document production teams on high-stakes client deliverables.\n\nWhat You Will Do:\n- Edit, proofread, and format multi-author documents for voice consistency, visual polish, and compliance with client specifications.\n- Manage desktop publishing, document layout, review cycles, comment adjudication, and final soft-copy or print production.\n- Apply hands-on fluency in Microsoft Office, SharePoint, editing, and file management.`,
+      },
     ];
   }
 
-  if (domain.primary === 'legal') {
+  if (domain.primary === 'healthcare' && domain.isClinicalTrials) {
     return [
       {
-        id: `bench-1-${Date.now()}`,
-        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
-        company: 'Northstar Enterprise Group (Sample Benchmark)',
-        title: secondTitle,
+        id: `bench-1-${ts}`,
+        source: 'Direct Role Match · Ready to Tailor',
+        company: 'Biotech & Pharma Sponsors (Role Blueprint)',
+        title: primaryTitle,
         location: loc,
-        salary: strengths.bestFitTitles[1]?.salaryBand || '$98,000 - $138,000',
+        salary: '$130,000 - $175,000',
         applyUrl: launchers[0].url,
-        description: `Seeking a ${secondTitle} to review commercial and vendor agreements, track regulatory compliance, and advise internal stakeholders.\n\nKey Responsibilities:\n- Draft, redline, and administer contracts, NDAs, and compliance documentation.\n- Maintain contract repositories, renewal calendars, and audit-ready governance controls using ${s1.join(', ') || 'contract lifecycle tools'}.`,
+        hiringContact: 'VP of Clinical Operations',
+        description: `We are seeking a ${primaryTitle} to lead multi-center Phase I-III clinical trials, CRO oversight, and FDA inspection readiness.\n\nKey Responsibilities:\n- Own study startup, IRB submissions, site monitoring oversight, and protocol compliance aligned with ICH E6(R2) GCP and FDA 21 CFR Part 11.\n- Manage clinical trial documentation and audit readiness across Veeva Vault eTMF, Medidata Rave EDC, and CTMS platforms.\n- Partner with Biostatistics, Regulatory Affairs, and investigator sites to protect enrollment and database lock milestones.${s1.length ? `\n- Apply hands-on expertise across ${s1.join(', ')}.` : ''}`,
       },
       {
-        id: `bench-2-${Date.now()}`,
-        source: 'Hidden High-Match Benchmark',
-        company: 'Civic Governance Partners (Sample Benchmark)',
-        title: hiddenTitle,
+        id: `bench-2-${ts}`,
+        source: 'Best-Fit Core Match · Ready to Tailor',
+        company: 'Clinical Research & Regulatory Teams (Role Blueprint)',
+        title: secondTitle,
         location: loc,
-        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$108,000 - $148,000',
-        applyUrl: launchers[1].url,
-        description: `Seeking a ${hiddenTitle} to lead vendor compliance reviews, policy interpretation, and cross-functional risk governance.\n\nRequirements:\n- Proven background in ${s2.join(', ') || 'contract review and regulatory compliance'}.`,
+        salary: best[1]?.salaryBand || '$125,000 - $168,000',
+        applyUrl: launchers[1]?.url || launchers[0].url,
+        hiringContact: 'Director of Clinical Operations',
+        description: `Hiring a ${secondTitle} to oversee protocol execution, IRB/regulatory submissions, and audit-ready eTMF governance across active clinical studies.\n\nQualifications:\n- ${Math.max(4, meta.yearsCount - 1)}+ years in clinical trial operations with ${s1.join(', ') || 'Veeva Vault eTMF, Medidata Rave EDC, and GCP/FDA compliance'}.`,
       },
-      lowMatchJob,
+      {
+        id: `bench-3-${ts}`,
+        source: 'Best-Fit Core Match · Ready to Tailor',
+        company: 'Oncology & Rare Disease Sponsors (Role Blueprint)',
+        title: thirdTitle,
+        location: loc,
+        salary: best[2]?.salaryBand || '$118,000 - $155,000',
+        applyUrl: launchers[0].url,
+        hiringContact: 'Study Startup Lead',
+        description: `Seeking a ${thirdTitle} to accelerate multi-center study startup, IRB approvals, site contracts, and investigator readiness across Phase I-III clinical trials using ${s2.join(', ') || 'CTMS, eTMF, and EDC systems'}.`,
+      },
+      {
+        id: `bench-4-${ts}`,
+        source: 'Transferable Match · Clinical Systems',
+        company: 'Biotech Clinical Systems Teams (Role Blueprint)',
+        title: hidden1,
+        location: 'Remote / Hybrid (US)',
+        salary: hidden[0]?.salaryBand || '$132,000 - $172,000',
+        applyUrl: launchers[1]?.url || launchers[0].url,
+        hiringContact: 'Director of Clinical Systems',
+        description: `Seeking a ${hidden1} to standardize Veeva Vault eTMF governance, Medidata Rave EDC workflows, CTMS dashboards, and inspection readiness across clinical study teams.`,
+      },
+      {
+        id: `bench-5-${ts}`,
+        source: 'Transferable Match · Regulatory Operations',
+        company: 'Life Sciences Regulatory Teams (Role Blueprint)',
+        title: hidden2,
+        location: loc,
+        salary: hidden[1]?.salaryBand || '$128,000 - $170,000',
+        applyUrl: launchers[0].url,
+        hiringContact: 'Head of Regulatory Affairs',
+        description: `Hiring a ${hidden2} to manage IRB/IND documentation, FDA 21 CFR Part 11 inspection readiness, and ICH E6(R2) GCP compliance across clinical development programs.`,
+      },
+      {
+        id: `bench-6-${ts}`,
+        source: 'Transferable Match · CRO & Vendor Oversight',
+        company: 'Sponsor Alliance Management Teams (Role Blueprint)',
+        title: hidden3,
+        location: 'Remote / Hybrid (US)',
+        salary: hidden[2]?.salaryBand || '$125,000 - $165,000',
+        applyUrl: launchers[0].url,
+        hiringContact: 'Director of Clinical Outsourcing',
+        description: `Seeking a ${hidden3} to manage CRO deliverables, clinical trial budgets, site agreements, and vendor KPI performance across multi-center studies.`,
+      },
     ];
   }
 
-  // Dynamic field-neutral benchmark jobs for all other professions (never hardcodes SaaS/KPIs unless relevant)
+  // Universal 6-Role Builder for ALL other 14 fields (Healthcare Nursing, Cybersecurity, Legal, Finance, Eng, Data, ProductOps, Marketing, Design, HR, Sales, Comms, Supply Chain, Education, Client, General)
+  // Generates 3 Core Best-Fit + 3 Adjacent Transferable Role Blueprints with ZERO unrelated distractors!
   const domainLabel = domain.label;
-  return [
-    {
-      id: `bench-1-${Date.now()}`,
-      source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
-      company: `Target ${domainLabel.split(',')[0]} Organization (Sample Benchmark)`,
-      title: primaryTitle,
-      location: loc,
-      salary: strengths.bestFitTitles[0]?.salaryBand || 'Competitive Senior Band',
-      applyUrl: launchers[0].url,
-      description: `We are hiring a ${primaryTitle} to own key initiatives across ${domainLabel}.\n\nKey Responsibilities:\n- Own end-to-end planning, execution, stakeholder alignment, and quality standards.\n- Deliver measurable outcomes using ${s1.join(', ') || 'core domain tools and workflows'}.\n- Partner with leadership and cross-functional teammates on documentation, reporting, and continuous improvement.\n\nQualifications:\n- ${Math.max(2, meta.yearsCount - 1)}+ years of relevant experience.\n- Hands-on fluency with ${s1.join(', ') || 'core tools'}${meta.certs.length ? ` (${meta.certs[0]} preferred)` : ''}.`,
-    },
-    {
-      id: `bench-2-${Date.now()}`,
-      source: 'Hidden High-Match Benchmark',
-      company: `Growth ${domainLabel.split(',')[0]} Partner (Sample Benchmark)`,
-      title: hiddenTitle,
-      location: loc,
-      salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || 'Competitive Senior Band',
-      applyUrl: launchers[2]?.url || launchers[0].url,
-      description: `Seeking a ${hiddenTitle} to connect strategy, daily operations, and measurable quality across teams.\n\nWhat You Will Do:\n- Translate leadership priorities into clear execution plans, workflows, and stakeholder handoffs.\n- Apply hands-on experience with ${s2.join(', ') || 'core tools and structured processes'}.\n- Maintain clean documentation, review standards, and dependable delivery schedules.`,
-    },
-    lowMatchJob,
+  const domainShort = domainLabel.split(',')[0];
+  const makeRoleBlueprint = (idx, title, sourceLabel, salaryBand, whyNote, skillsList) => ({
+    id: `bench-${idx + 1}-${ts}`,
+    source: sourceLabel,
+    company: idx < 3 ? `${domainShort} Hiring Teams (Role Blueprint)` : `Adjacent ${domainShort} & Cross-Industry Teams (Role Blueprint)`,
+    title,
+    location: idx % 2 === 1 ? 'Remote / Hybrid (US)' : loc,
+    salary: salaryBand && salaryBand !== 'Direct Seniority Match' ? salaryBand : 'Market Competitive',
+    applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${title.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+    hiringContact: `${domainShort} Hiring Manager`,
+    description: `We are seeking a ${title} to contribute across ${domainLabel}.\n\nWhy This Fits Your Experience:\n- ${whyNote}\n\nKey Responsibilities:\n- Own end-to-end execution, quality standards, schedules, and cross-functional stakeholder alignment.\n- Apply hands-on fluency in ${skillsList.join(', ') || 'your core tools and domain workflows'}.\n- Maintain clear documentation, dependable handoffs, and measurable progress toward team goals.\n\nQualifications:\n- ${Math.max(2, meta.yearsCount - 1)}+ years of relevant experience in ${domainShort} or adjacent operations.${meta.certs.length ? `\n- ${meta.certs[0]} or related credentials preferred.` : ''}`,
+  });
+
+  const blueprints = [
+    makeRoleBlueprint(0, primaryTitle, 'Direct Role Match · Ready to Tailor', best[0]?.salaryBand, best[0]?.why || `Directly aligns with your experience as ${meta.primaryRole}.`, s1),
+    makeRoleBlueprint(1, secondTitle, 'Best-Fit Core Match · Ready to Tailor', best[1]?.salaryBand, best[1]?.why || `Strong core match within ${domainLabel}.`, s1),
+    makeRoleBlueprint(2, thirdTitle, 'Step-Up Role Match · Ready to Tailor', best[2]?.salaryBand, best[2]?.why || `Builds directly on your ${meta.yearsLabel} track record.`, s2),
+    makeRoleBlueprint(3, hidden1, 'Transferable Match · Broad Industry Fit', hidden[0]?.salaryBand, hidden[0]?.why || 'Leverages your strongest transferable skills in an adjacent role.', s2),
+    makeRoleBlueprint(4, hidden2, 'Transferable Match · Adjacent Growth', hidden[1]?.salaryBand, hidden[1]?.why || 'Strong transferable fit using your existing tools and workflow experience.', s2),
+    makeRoleBlueprint(5, hidden3, 'Transferable Match · Adjacent Growth', hidden[2]?.salaryBand, hidden[2]?.why || 'Applies your coordination, analysis, and delivery track record to a closely related role.', s2),
   ];
+
+  // Deduplicate by title cleanly
+  const seen = new Set();
+  return blueprints.filter((b) => {
+    const k = b.title.toLowerCase();
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 // Generic job-level modifiers excluded from single-word title matching so "Warehouse Coordinator" doesn't match "Proposal Coordinator"
@@ -1504,22 +1521,22 @@ export async function fetchLivePublicJobs(resume) {
         ]
       : []),
     {
-      name: 'The Muse',
+      name: 'Jobicy',
       fn: async () => {
-        const catParam = domain.museCategory ? `&category=${encodeURIComponent(domain.museCategory)}` : '';
-        const res = await fetch(`https://www.themuse.com/api/public/jobs?page=1${catParam}`);
+        const tagWord = primarySearch.split(/\s+/)[0].toLowerCase() || 'operations';
+        const res = await fetch(`https://jobicy.com/api/v2/remote-jobs?count=30&geo=usa&tag=${encodeURIComponent(tagWord)}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
-        return (data.results || []).slice(0, 15).map((j) => ({
-          id: `muse-${j.id}`,
-          source: 'Live · The Muse API',
-          company: j.company?.name || 'Company',
-          title: j.name || 'Role',
-          location: (j.locations || []).map((l) => l.name).join(', ') || 'US / Remote',
-          salary: 'Check posting',
-          applyUrl: sanitizeUrl(j.refs?.landing_page, 'https://www.themuse.com/jobs'),
-          hiringContact: `Recruiting Team at ${j.company?.name || 'Company'}`,
-          description: String(j.contents || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
+        return (data.jobs || []).slice(0, 15).map((j) => ({
+          id: `jobicy-${j.id}`,
+          source: 'Live · Jobicy US Feed',
+          company: j.companyName || 'Company',
+          title: j.jobTitle || 'Role',
+          location: j.jobGeo || 'Remote (US)',
+          salary: j.annualSalaryMin && j.annualSalaryMax ? `$${Number(j.annualSalaryMin).toLocaleString()} - $${Number(j.annualSalaryMax).toLocaleString()}` : 'Check posting',
+          applyUrl: sanitizeUrl(j.url, 'https://jobicy.com'),
+          hiringContact: `Recruiting Team at ${j.companyName || 'Company'}`,
+          description: String(j.jobDescription || j.jobExcerpt || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
         }));
       },
     },
