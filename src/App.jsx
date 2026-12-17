@@ -568,7 +568,8 @@ export default function App() {
       setUploadModalOpen(false);
       setStep(1);
       const factCount = parsedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
-      notify(`Loaded ${parsedProfile.contact.fullName}'s resume (${factCount} verified facts extracted locally)!`);
+      notify(`Loaded ${parsedProfile.contact.fullName}'s resume (${factCount} verified facts)! Scanning live employers now...`);
+      handleFetchLive(30, parsedProfile);
     } catch (err) {
       setUploadError(err?.message || 'Could not parse that file. Try saving as .docx/.pdf or paste your resume text.');
     } finally {
@@ -594,7 +595,8 @@ export default function App() {
       setUploadModalOpen(false);
       setStep(1);
       const factCount = parsedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
-      notify(`Loaded ${parsedProfile.contact.fullName}'s resume (${factCount} verified facts extracted)!`);
+      notify(`Loaded ${parsedProfile.contact.fullName}'s resume (${factCount} verified facts)! Scanning live employers now...`);
+      handleFetchLive(30, parsedProfile);
     } catch (err) {
       setUploadError(err?.message || 'Could not parse pasted text.');
     }
@@ -817,40 +819,66 @@ export default function App() {
       ? VERCEL_PROXY_TOKEN
       : geminiApiKey.trim();
 
-  const handleFetchLive = async (overrideDays = null) => {
+  const isPlaceholderBlueprint = (j) => {
+    if (!j) return false;
+    return (
+      /^(sample|starter|j-)/i.test(String(j.id || '')) ||
+      /role blueprint/i.test(String(j.company || '')) ||
+      /sample|starter|blueprint/i.test(String(j.source || ''))
+    );
+  };
+
+  const handleFetchLive = async (overrideDays = null, resumeOverride = null) => {
+    const targetResume = resumeOverride || state.resume;
     const windowDays = overrideDays !== null ? Number(overrideDays) : freshnessDays;
     setFetchingLive(true);
     setLiveStatus(
-      `Scanning JSearch (12h cached), official Direct Employer ATS boards (Greenhouse, Ashby & Lever), and zero-key public feeds for ${strengths.domain?.label || 'your field'}...`
+      `Scanning 50+ verified direct employer ATS portals (Greenhouse, Ashby, Lever & SmartRecruiters) + live feeds...`
     );
     try {
-      const res = await fetchLivePublicJobs(state.resume, {
+      const res = await fetchLivePublicJobs(targetResume, {
         maxAgeDays: windowDays,
         useServerJobs: serverProxyActive,
-        personalJSearchKey: quotaState.byok?.jsearchKey || '',
+        personalJSearchKey: '',
         includeExpansionFeeds: true,
       });
       if (res.jsearchCached) recordJSearchCacheHit();
 
       setState((prev) => {
-        const queuedSet = new Set(prev.queuedJobIds || []);
+        // Keep ONLY real user-pasted or real previously queued jobs — ALWAYS purge (Role Blueprint) placeholders once live jobs arrive!
         const keptExisting = prev.jobs.filter((j) => {
-          if (queuedSet.has(j.id)) return true;
-          // Once real live roles arrive, replace unqueued demo/sample/starter templates so only real employers appear!
-          if (res.jobs.length > 0 && (/^(sample|starter|j-)/i.test(String(j.id || '')) || /sample|starter/i.test(String(j.source || '')))) {
-            return false;
-          }
+          if (res.jobs.length > 0 && isPlaceholderBlueprint(j)) return false;
+          if (/^pasted-/i.test(String(j.id || ''))) return true;
           return !j.verifiedDirect && !String(j.source || '').startsWith('Live ·');
         });
         const keptIds = new Set(keptExisting.map((j) => j.id));
         const freshNew = res.jobs.filter((j) => !keptIds.has(j.id));
         const merged = diversifyAndRankJobs([...freshNew, ...keptExisting], { uniqueTopN: 10, maxPerCompanyTotal: 2 });
+
+        const validIds = new Set(merged.map((j) => j.id));
+        let nextQueue = (prev.queuedJobIds || []).filter((id) => validIds.has(id));
+        if (!nextQueue.length && merged.length) {
+          nextQueue = merged.slice(0, 3).map((j) => j.id);
+        }
+        const nextActiveId = validIds.has(prev.activeJobId) ? prev.activeJobId : merged[0]?.id || '';
+        const nextPackets = { ...(prev.packets || {}) };
+        if (nextActiveId && !nextPackets[nextActiveId]) {
+          const activeTarget = merged.find((j) => j.id === nextActiveId);
+          if (activeTarget) nextPackets[nextActiveId] = buildTailoredPacket(activeTarget, prev.resume);
+        }
+
         setLiveStatus(
           res.jobs.length
-            ? `✓ Discovered ${res.jobs.length} live roles (${res.directCount} Verified Direct Employer ATS${res.jsearchCount ? `, ${res.jsearchCount} JSearch` : ''}) across ${res.boardsScanned} official ATS boards. Top 10 are strictly diversified across 10 unique companies & rated by employer quality.`
-            : `Scanned ${res.boardsScanned} official ATS boards (${res.totalFreshFound} fresh roles) — try expanding Date Posted to "Any / 30d" or paste real postings on the right.`
+            ? `✓ Loaded ${res.jobs.length} real live openings (${res.directCount} Verified Direct Employer ATS across ${res.boardsScanned} portals). Top 10 are diversified across 10 unique companies & rated by employer quality.`
+            : `Scanned ${res.boardsScanned} official ATS boards (${res.totalFreshFound} fresh roles) — try expanding Date Posted to "Any / 30d" or paste a job posting on the right.`
         );
-        return { ...prev, jobs: merged };
+        return {
+          ...prev,
+          jobs: merged,
+          queuedJobIds: nextQueue,
+          activeJobId: nextActiveId,
+          packets: nextPackets,
+        };
       });
       setVerifiedOnly(false);
       setJobViewMode('all');
@@ -860,6 +888,18 @@ export default function App() {
       setFetchingLive(false);
     }
   };
+
+  // Automatically replace cached (Role Blueprint) placeholders with real live employer jobs when entering Step 3
+  const autoFetchedLiveForRef = useRef('');
+  useEffect(() => {
+    if (step !== 3 || fetchingLive) return;
+    const hasOnlyBlueprints = state.jobs.length > 0 && state.jobs.some((j) => isPlaceholderBlueprint(j));
+    const key = `${activeUser.uid}:${state.resume?.contact?.fullName || ''}:${state.resume?.experience?.length || 0}`;
+    if (hasOnlyBlueprints && autoFetchedLiveForRef.current !== key) {
+      autoFetchedLiveForRef.current = key;
+      handleFetchLive(30, state.resume);
+    }
+  }, [step, state.jobs, state.resume, activeUser.uid, fetchingLive]);
 
   const handleBatchAiMatch = async () => {
     if (!effectiveGeminiKey) {
@@ -871,7 +911,7 @@ export default function App() {
     try {
       const res = await batchAiMatchJobs(state.jobs, state.resume, effectiveGeminiKey, geminiModel, activeUser.uid);
       setState((prev) => ({ ...prev, jobs: res.jobs }));
-      notify(`✓ Batched Gemini AI evaluated ${res.upgradedCount} top roles in 1 credit (${res.modelUsed || geminiModel})!`);
+      notify(`✓ Batched Gemini AI evaluated ${res.upgradedCount} top roles in one pass (${res.modelUsed || geminiModel})!`);
     } catch (err) {
       if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
       else notify(`Batched AI match paused: ${err?.message || 'error'}`);
@@ -2024,7 +2064,7 @@ export default function App() {
             <div className="explain-box">
               <div className="explain-kicker">Tab 3 · What Happens Here</div>
               <p className="explain-text">
-                Discover <strong>30–75+ real live roles</strong> across <strong>JSearch (12h cached)</strong>, official <strong>Direct Employer ATS portals (Greenhouse, Ashby &amp; Lever)</strong>, and always-on zero-key feeds—all pre-ranked instantly against your real resume. Click <strong>Run Batched AI Deep Match</strong> to evaluate the top 16 jobs in a single Gemini call (just 1 credit!), filter by work mode, city, date posted, or Direct Fit vs. Career Pivot, and click <strong>Ask Gia: Why Am I Qualified?</strong> on any card.
+                Real, verified job openings pulled directly from <strong>50+ reputable employer ATS portals (Greenhouse, Ashby, Lever &amp; SmartRecruiters)</strong> plus live public feeds—automatically matched against your resume and rated by company size, work-life balance, and stability. Click <strong>Run Batched AI Deep Match</strong> to score the top 16 jobs in one AI pass, or click <strong>Ask Gia: Why Am I Qualified?</strong> on any card.
               </p>
               {strengths.domain && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
@@ -2039,15 +2079,15 @@ export default function App() {
             <div className="grid-2">
               <section className="card stack">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <h2 style={{ fontSize: '1.12rem' }}>1. Multi-Source Live Job Engine &amp; Launchers</h2>
+                  <h2 style={{ fontSize: '1.12rem' }}>1. Live Employer Job Engine &amp; Launchers</h2>
                   <span className="badge badge-green">{state.jobs.length} Roles Loaded</span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-primary" disabled={fetchingLive} onClick={() => handleFetchLive()}>
-                    <RefreshCw size={14} /> {fetchingLive ? 'Scanning Multi-Source Feeds...' : 'Fetch 30–75+ Live Jobs Now'}
+                    <RefreshCw size={14} /> {fetchingLive ? 'Scanning Live Employers...' : 'Refresh Live Employer Jobs'}
                   </button>
                   <button type="button" className="btn btn-soft" disabled={batchAiBusy || state.jobs.length === 0} onClick={handleBatchAiMatch}>
-                    <Sparkles size={14} /> {batchAiBusy ? 'Running Batched AI Match...' : 'Run Batched AI Deep Match (1 Credit)'}
+                    <Sparkles size={14} /> {batchAiBusy ? 'Running Batched AI Match...' : 'Run Batched AI Deep Match'}
                   </button>
                   <button type="button" className="btn btn-green" onClick={handleSelectAllTop}>
                     Queue All 80%+ ({topQualifiedJobs.length})

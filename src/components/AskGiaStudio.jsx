@@ -277,7 +277,7 @@ export default function AskGiaStudio({
                   )}
                   {m.blockedOffTopic && (
                     <span className="badge badge-gold" style={{ fontSize: '0.66rem', padding: '1px 7px' }}>
-                      Career-Only Scope · 0 Credits Used
+                      Career-Only Scope · Session Action Saved
                     </span>
                   )}
                 </div>

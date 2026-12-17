@@ -217,12 +217,12 @@ export default function AdminCommandCenter({
                   </div>
                 </div>
                 <div style={{ padding: 14, borderRadius: 14, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
-                  <div className="label">Daily Quota &amp; Overflow Protection</div>
+                  <div className="label">AI Session Cooldown &amp; Billing Guard</div>
                   <strong style={{ fontSize: '1.15rem' }}>
-                    {digest.founderCostStatus.dailyFreeLimitPerUser} Free AI Credits / User / 24h
+                    {digest.founderCostStatus.dailyFreeLimitPerUser} AI Actions / 4h Session
                   </strong>
                   <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 4 }}>
-                    Free calls today: {digest.founderCostStatus.freeCallsToday} · BYOK ($0): {digest.founderCostStatus.byokCallsToday}
+                    Live AI calls today: {digest.founderCostStatus.freeCallsToday} · Auto-pauses before billing
                   </div>
                 </div>
                 <div style={{ padding: 14, borderRadius: 14, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>

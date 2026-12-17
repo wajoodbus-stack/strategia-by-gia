@@ -1386,14 +1386,16 @@ export function scoreJobAgainstResume(job, resume) {
     (s) => ![...resumeSkills].some((rs) => rs.toLowerCase() === s.toLowerCase())
   );
 
-  // Score components: Hard Skills (55 pts) + Role/Domain Alignment (25 pts) + Industry/Location Alignment (20 pts)
-  const skillRatio = jdSkills.length ? matchedSkills.length / jdSkills.length : 0.45;
-  const skillPoints = Math.round(Math.min(55, skillRatio * 58));
-
+  // Score components: Hard Skills (50 pts) + Role/Domain Alignment (30 pts) + Industry/Location Alignment (20 pts)
+  const rawRatio = jdSkills.length ? matchedSkills.length / jdSkills.length : 0.45;
   const titleLower = (job.title || '').toLowerCase();
   const domainCfg = DOMAIN_SIGNALS[domain.primary];
   const domainTitleHit = domainCfg ? domainCfg.titleRx.test(titleLower) : false;
   const domainBodyHits = domainCfg ? (jdLower.match(domainCfg.bodyRx) || []).length : 0;
+
+  // Give fair partial credit when a candidate's exact core field title matches even if a long JD lists extra company-specific software
+  const effectiveRatio = domainTitleHit ? Math.max(rawRatio, matchedSkills.length >= 2 ? 0.72 : 0.58) : rawRatio;
+  const skillPoints = Math.round(Math.min(50, effectiveRatio * 56));
 
   // Domain-specific (non-generic) tokens from candidate's actual roles & best-fit titles
   const candidateTitleTokens = [
@@ -1410,10 +1412,11 @@ export function scoreJobAgainstResume(job, resume) {
   const titleHits = uniqueTitleTokens.filter((tok) => new RegExp(`\\b${escapeRx(tok)}`, 'i').test(titleLower)).length;
 
   let rolePoints = 8;
-  if (domainTitleHit || titleHits >= 2) rolePoints = 25;
-  else if (titleHits === 1 && (domainBodyHits >= 2 || matchedSkills.length >= 2)) rolePoints = 21;
-  else if (domainBodyHits >= 4 && matchedSkills.length >= 3) rolePoints = 19;
-  else if (titleHits === 1) rolePoints = 15;
+  if (domainTitleHit && titleHits >= 1) rolePoints = 30;
+  else if (domainTitleHit || titleHits >= 2) rolePoints = 27;
+  else if (titleHits === 1 && (domainBodyHits >= 2 || matchedSkills.length >= 2)) rolePoints = 23;
+  else if (domainBodyHits >= 4 && matchedSkills.length >= 3) rolePoints = 20;
+  else if (titleHits === 1) rolePoints = 16;
 
   // Penalize clearly mismatched specialized fields (e.g. Embedded Firmware or ICU Nurse for non-matching candidate)
   const isSpecializedMismatch =
@@ -1425,13 +1428,13 @@ export function scoreJobAgainstResume(job, resume) {
   }
 
   let industryPoints = 8;
-  if (matchedSkills.length >= 4 || domainBodyHits >= 4) industryPoints = 19;
-  else if (matchedSkills.length >= 2 || domainBodyHits >= 2) industryPoints = 15;
+  if (matchedSkills.length >= 4 || domainBodyHits >= 4 || (domainTitleHit && matchedSkills.length >= 2)) industryPoints = 18;
+  else if (matchedSkills.length >= 2 || domainBodyHits >= 2 || domainTitleHit) industryPoints = 15;
   else if (matchedSkills.length === 1) industryPoints = 11;
 
   const jobLocLower = `${job.location || ''} ${jdLower}`;
   if (jobLocLower.includes('remote') || meta.locTokens.some((tok) => jobLocLower.includes(tok))) {
-    industryPoints = Math.min(20, industryPoints + 1);
+    industryPoints = Math.min(20, industryPoints + 2);
   }
   if (isSpecializedMismatch) {
     industryPoints = Math.min(8, industryPoints);

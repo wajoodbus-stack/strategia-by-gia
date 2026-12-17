@@ -49,6 +49,12 @@ export const VERIFIED_ATS_BOARDS = {
   proposal: [
     { ats: 'gh', slug: 'axon', name: 'Axon' },
     { ats: 'gh', slug: 'esri', name: 'Esri' },
+    { ats: 'gh', slug: 'appian', name: 'Appian' },
+    { ats: 'gh', slug: 'purestorage', name: 'Pure Storage' },
+    { ats: 'gh', slug: 'vannevarlabs', name: 'Vannevar Labs' },
+    { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
+    { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
+    { ats: 'ashby', slug: 'defenseunicorns', name: 'Defense Unicorns' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
@@ -68,11 +74,18 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
     { ats: 'gh', slug: 'rti', name: 'RTI International' },
     { ats: 'gh', slug: 'air', name: 'American Institutes for Research (AIR)' },
-    { ats: 'gh', slug: 'planetlabs', name: 'Planet Labs' },
-    { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
-    { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
+    { ats: 'gh', slug: 'lyft', name: 'Lyft' },
+    { ats: 'gh', slug: 'coinbase', name: 'Coinbase' },
+    { ats: 'gh', slug: 'block', name: 'Block' },
+    { ats: 'gh', slug: 'waymo', name: 'Waymo' },
+    { ats: 'gh', slug: 'pagerduty', name: 'PagerDuty' },
+    { ats: 'gh', slug: 'chainguard', name: 'Chainguard' },
+    { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
     { ats: 'lever', slug: 'veeva', name: 'Veeva Systems' },
+    { ats: 'lever', slug: 'coupa', name: 'Coupa' },
+    { ats: 'sr', slug: 'Experian', name: 'Experian' },
+    { ats: 'sr', slug: 'BoschGroup', name: 'Bosch' },
   ],
   healthcare: [
     { ats: 'gh', slug: 'flatironhealth', name: 'Flatiron Health' },
@@ -88,6 +101,7 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'ashby', slug: 'benchling', name: 'Benchling' },
     { ats: 'ashby', slug: 'commure', name: 'Commure' },
     { ats: 'ashby', slug: 'abridge', name: 'Abridge' },
+    { ats: 'sr', slug: 'AbbVie', name: 'AbbVie' },
   ],
   cybersecurity: [
     { ats: 'gh', slug: 'zscaler', name: 'Zscaler' },
@@ -96,6 +110,8 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'rubrik', name: 'Rubrik' },
     { ats: 'gh', slug: 'datadog', name: 'Datadog' },
     { ats: 'gh', slug: 'elastic', name: 'Elastic' },
+    { ats: 'gh', slug: 'netskope', name: 'Netskope' },
+    { ats: 'gh', slug: 'chainguard', name: 'Chainguard' },
     { ats: 'gh', slug: 'andurilindustries', name: 'Anduril Industries' },
     { ats: 'gh', slug: 'gitlab', name: 'GitLab' },
     { ats: 'gh', slug: 'fastly', name: 'Fastly' },
@@ -103,10 +119,14 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'ashby', slug: 'drata', name: 'Drata' },
     { ats: 'ashby', slug: 'cribl', name: 'Cribl' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
+    { ats: 'ashby', slug: 'defenseunicorns', name: 'Defense Unicorns' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
   ],
   legal: [
     { ats: 'ashby', slug: 'harvey', name: 'Harvey' },
+    { ats: 'gh', slug: 'appian', name: 'Appian' },
+    { ats: 'gh', slug: 'purestorage', name: 'Pure Storage' },
+    { ats: 'gh', slug: 'vannevarlabs', name: 'Vannevar Labs' },
     { ats: 'gh', slug: 'esri', name: 'Esri' },
     { ats: 'gh', slug: 'axon', name: 'Axon' },
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
@@ -114,17 +134,20 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
     { ats: 'gh', slug: 'coinbase', name: 'Coinbase' },
     { ats: 'gh', slug: 'robinhood', name: 'Robinhood' },
+    { ats: 'gh', slug: 'block', name: 'Block' },
     { ats: 'gh', slug: 'carta', name: 'Carta' },
     { ats: 'gh', slug: 'checkr', name: 'Checkr' },
     { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
+    { ats: 'sr', slug: 'Experian', name: 'Experian' },
   ],
   finance: [
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'coinbase', name: 'Coinbase' },
     { ats: 'gh', slug: 'robinhood', name: 'Robinhood' },
+    { ats: 'gh', slug: 'block', name: 'Block' },
     { ats: 'gh', slug: 'brex', name: 'Brex' },
     { ats: 'gh', slug: 'chime', name: 'Chime' },
     { ats: 'gh', slug: 'affirm', name: 'Affirm' },
@@ -132,10 +155,12 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'carta', name: 'Carta' },
     { ats: 'gh', slug: 'gusto', name: 'Gusto' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
+    { ats: 'ashby', slug: 'plaid', name: 'Plaid' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'ashby', slug: 'zip', name: 'Zip' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'lever', slug: 'coupa', name: 'Coupa' },
+    { ats: 'sr', slug: 'Experian', name: 'Experian' },
   ],
   productOps: [
     { ats: 'gh', slug: 'asana', name: 'Asana' },
@@ -144,6 +169,10 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
     { ats: 'gh', slug: 'figma', name: 'Figma' },
+    { ats: 'gh', slug: 'waymo', name: 'Waymo' },
+    { ats: 'gh', slug: 'doordashusa', name: 'DoorDash' },
+    { ats: 'gh', slug: 'block', name: 'Block' },
+    { ats: 'gh', slug: 'mongodb', name: 'MongoDB' },
     { ats: 'gh', slug: 'smartsheet', name: 'Smartsheet' },
     { ats: 'gh', slug: 'gitlab', name: 'GitLab' },
     { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
@@ -151,11 +180,13 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'dropbox', name: 'Dropbox' },
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
     { ats: 'gh', slug: 'samsara', name: 'Samsara' },
+    { ats: 'ashby', slug: 'snowflake', name: 'Snowflake' },
     { ats: 'ashby', slug: 'notion', name: 'Notion' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
+    { ats: 'lever', slug: 'zoox', name: 'Zoox' },
   ],
   engineering: [
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
@@ -338,7 +369,7 @@ const DOMAIN_TITLE_FILTERS = {
     includeRx:
       /\b(proposal|rfp|rfi|rfq|bid\b|grant|solicitation|contracts?\s+(manager|specialist|coordinator|administrator|analyst)|procurement|document\s+control|technical\s+(writer|editor)|editorial|knowledge\s+management|sharepoint|program\s+(coordinator|manager|operations)|project\s+coordinator|operations\s+coordinator|compliance\s+(specialist|coordinator|analyst)|public\s+sector\s+(operations|program|proposal|contracts|delivery)|deal\s+desk|capture)\b/i,
     excludeRx:
-      /\b(account executive|sales development|sdr\b|bdr\b|software engineer|staff engineer|principal engineer|machine learning|research scientist|intern\b|recruiter|counsel|attorney|technician|machinist|welder|mechanic|pilot|nurse|physician)\b/i,
+      /\b(account executive|sales development|sdr\b|bdr\b|software engineer|staff engineer|principal engineer|machine learning|research scientist|intern\b|recruiter|recruiting\s+coordinator|sourcer|talent\s+acquisition|counsel|attorney|technician|machinist|welder|mechanic|pilot|nurse|physician|12[- ]month\s+contract|6[- ]month\s+contract|fixed[- ]term\s+contract)\b/i,
   },
   healthcare: {
     includeRx:
@@ -423,7 +454,10 @@ const DOMAIN_TITLE_FILTERS = {
 };
 
 const NON_US_ONLY_RX =
-  /\b(united kingdom|london|dublin|ireland|germany|berlin|munich|france|paris|netherlands|amsterdam|spain|madrid|barcelona|italy|milan|poland|warsaw|sweden|stockholm|switzerland|zurich|india|bengaluru|bangalore|hyderabad|mumbai|delhi|pune|singapore|tokyo|japan|sydney|melbourne|australia|brazil|sao paulo|mexico city|toronto|vancouver|montreal|canada|israel|tel aviv|korea|seoul|taiwan|hong kong|dubai|uae|emea|apac|latam)\b/i;
+  /\b(united kingdom|uk\b|london|scotland|wales|dublin|ireland|germany|berlin|munich|france|paris|netherlands|amsterdam|spain|madrid|barcelona|italy|milan|poland|warsaw|sweden|stockholm|switzerland|zurich|croatia|zagreb|slovenia|ljubljana|romania|bucharest|czech|prague|portugal|lisbon|belgium|brussels|finland|helsinki|norway|oslo|denmark|copenhagen|greece|athens|hungary|budapest|austria|india|bengaluru|bangalore|hyderabad|mumbai|delhi|pune|singapore|tokyo|japan|sydney|melbourne|brisbane|perth|adelaide|australia|qld\b|nsw\b|thailand|bangkok|philippines|manila|vietnam|malaysia|indonesia|china|beijing|shanghai|brazil|sao paulo|mexico|argentina|colombia|chile|peru|costa rica|toronto|vancouver|montreal|ottawa|calgary|canada|israel|tel aviv|korea|seoul|taiwan|hong kong|dubai|uae|south africa|new zealand|auckland|emea|apac|apj|latam)\b/i;
+
+const EXPLICIT_US_RX =
+  /\b(united states|usa\b|u\.s\.|us\s*remote|remote\s*[-–/(]\s*us\b|remote\s*,\s*us\b|washington\s*,?\s*d\.?c\.?|virginia|\bva\b|maryland|\bmd\b|california|\bca\b|new york|\bny\b|texas|\btx\b|florida|\bfl\b|illinois|\bil\b|massachusetts|\bma\b|georgia|\bga\b|colorado|\bco\b|seattle|austin|boston|chicago|atlanta|denver|san francisco|los angeles|arlington|reston|mclean|herndon|bethesda|tysons|north carolina|\bnc\b|pennsylvania|\bpa\b|ohio|\boh\b|new jersey|\bnj\b|arizona|\baz\b|minnesota|\bmn\b|michigan|\bmi\b|oregon|\bor\b|utah|\but\b|tennessee|\btn\b)\b/i;
 
 const US_LOC_RX =
   /\b(united states|usa|u\.s\.|remote|us-|washington|dc|d\.c\.|virginia|va\b|maryland|md\b|california|ca\b|new york|ny\b|texas|tx\b|florida|fl\b|illinois|il\b|massachusetts|ma\b|georgia|ga\b|colorado|co\b|seattle|austin|boston|chicago|atlanta|denver|san francisco|los angeles|arlington|reston|mclean|herndon|bethesda|tysons)\b/i;
@@ -432,8 +466,9 @@ function isLikelyForeignForUsCandidate(jobLoc, candidateIsUs) {
   if (!candidateIsUs) return false;
   const loc = String(jobLoc || '').trim();
   if (!loc) return false;
-  if (US_LOC_RX.test(loc)) return false;
-  return NON_US_ONLY_RX.test(loc);
+  // Check NON-US markers FIRST so "Remote - Croatia" or "Remote, Canada" never sneak through!
+  if (NON_US_ONLY_RX.test(loc) && !EXPLICIT_US_RX.test(loc)) return true;
+  return false;
 }
 
 async function fetchJsonWithTimeout(url, timeoutMs = 5500) {
@@ -609,6 +644,46 @@ export async function fetchDirectAtsJobs({
             postedAt: new Date(pubMs).toISOString(),
             daysAgo: Math.max(0, Math.floor((now - pubMs) / 86400000)),
             description: desc,
+          });
+        }
+        return out;
+      }
+
+      if (board.ats === 'sr') {
+        const data = await fetchJsonWithTimeout(
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(board.slug)}/postings?limit=100`,
+          5500
+        );
+        const out = [];
+        for (const j of Array.isArray(data?.content) ? data.content : []) {
+          const title = String(j.name || '').trim();
+          if (!title) continue;
+          const pubMs = Date.parse(j.releasedDate || '');
+          if (!pubMs || now - pubMs > maxAgeMs) continue;
+          const locObj = j.location || {};
+          const country = String(locObj.country || '').toUpperCase();
+          if (candidateIsUs && country && country !== 'US' && country !== 'USA') continue;
+          const location =
+            [locObj.city, locObj.region, country === 'US' ? 'United States' : country]
+              .filter(Boolean)
+              .join(', ') || (locObj.remote ? 'Remote - US' : 'United States');
+          if (isLikelyForeignForUsCandidate(location, candidateIsUs)) continue;
+          const url = `https://jobs.smartrecruiters.com/${encodeURIComponent(board.slug)}/${encodeURIComponent(j.id)}`;
+          out.push({
+            id: `sr-${board.slug}-${j.id}`,
+            ats: 'SmartRecruiters',
+            boardSlug: board.slug,
+            source: 'Verified Direct ATS · SmartRecruiters',
+            verifiedDirect: true,
+            company: j.company?.name || board.name,
+            title,
+            location: locObj.remote ? `${location} (Remote)` : location,
+            salary: 'Listed on employer ATS',
+            applyUrl: url,
+            hiringContact: `Hiring Team at ${j.company?.name || board.name}`,
+            postedAt: new Date(pubMs).toISOString(),
+            daysAgo: Math.max(0, Math.floor((now - pubMs) / 86400000)),
+            description: `${title} at ${j.company?.name || board.name} (${location}). ${j.department?.label ? `Department: ${j.department.label}. ` : ''}Direct employer opening verified on SmartRecruiters.`,
           });
         }
         return out;

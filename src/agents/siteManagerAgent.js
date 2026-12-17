@@ -45,7 +45,7 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     jsearchCacheHitsToday: telemetry.jsearchCacheHits || 0,
     hostingTier: serverProxyActive ? 'Vercel Hobby ($0 Free Tier)' : 'GitHub Pages Static ($0 Free Tier)',
     databaseTier: dbStatus.mode,
-    overflowProtection: 'Active — Auto-prompts self-serve $0 Google AI Studio BYOK modal at 8/8 credits.',
+    overflowProtection: 'Active — Claude-style 4h session cooldown + hard free-tier shutoff pauses AI before any billing.',
   };
 
   const brandToEngineeringHandoff = {
@@ -56,8 +56,8 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
       'Quiet Luxury Relief Sanctuary palette (Warm Linen #F7F3EE, Botanical Charcoal #1C2421, Mulberry Rose #8F3D56, Eucalyptus Sage #2D6A4F)',
       '5\'10" Full-Body 3D Pixar-style Gia standing companion with lifelike idle arm/posture animations even when muted',
       'Smooth camera zoom-in to Close-Up 3D Gia with real sound-synced phoneme-to-viseme lip movement when speaking',
-      'Ask Gia upgraded to handle general career & AI-transition questions while strictly blocking non-career topics at $0 credit cost',
-      '100% functional parity preserved across all 6 tabs, PDF/DOCX/TXT exports, 30-75+ job matching, and 7-Agent Command Center',
+      'Ask Gia upgraded to handle general career & AI-transition questions while strictly keeping off-topic chats out of session limits',
+      'Auto-fetches live US roles across 4 Direct ATS networks (Greenhouse, Ashby, Lever & SmartRecruiters) immediately on resume upload',
     ],
   };
 
