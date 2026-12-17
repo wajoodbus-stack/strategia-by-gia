@@ -1,0 +1,577 @@
+// Conversational Gia Resume Editor & Executive Resume-Writer Strategist Engine
+// Allows users to simply TELL Gia in plain English:
+// 1. Add a new job (role, company, location, start date, what they do) -> Gia crafts tense-verified,
+//    zero-AI-trace executive bullets and adds it straight into their Master Profile!
+// 2. Remove a section or role -> Gia FIRST analyzes the resume like a senior resume writer and gives
+//    a warm, honest recommendation on whether to keep or delete it; if the user still chooses to
+//    delete, Gia warmly agrees and removes it cleanly!
+// 3. Cut resume down to 1 page or 2 pages -> Gia calculates live page count, recommends specific
+//    smart cuts (and how to trim without losing core wins), and offers a 1-click Apply Trim Plan!
+// 4. Add skills, certifications, or update headline/summary conversationally.
+
+import { scrubAiGiveaways, callGeminiWithGrounding } from '../jobEngine.js';
+import { isCurrentRole, normalizeBulletEditorial } from '../editorialEngine.js';
+import { sanitizePromptInput } from './securityPrivacyAgent.js';
+
+export function estimateResumePageCount(resume, packet = null) {
+  const roles = (packet?.tailoredRoles || []).length
+    ? packet.tailoredRoles.map((r) => ({
+        role: r.role,
+        company: r.company,
+        bullets: (r.bullets || []).map((b) => (b.useTailored ? b.tailored : b.original)),
+      }))
+    : (resume?.experience || []).map((r) => ({
+        role: r.role,
+        company: r.company,
+        bullets: (r.facts || []).map((f) => f.text),
+      }));
+
+  const summary = packet?.tailoredSummary || resume?.summary || '';
+  const allBullets = roles.flatMap((r) => r.bullets || []);
+  const totalWords =
+    summary.split(/\s+/).filter(Boolean).length +
+    allBullets.join(' ').split(/\s+/).filter(Boolean).length +
+    (resume?.coreCompetencies || []).join(' ').split(/\s+/).filter(Boolean).length +
+    (resume?.technicalProficiencies || []).join(' ').split(/\s+/).filter(Boolean).length +
+    (resume?.certifications || []).join(' ').split(/\s+/).filter(Boolean).length +
+    String(resume?.education || '').split(/\s+/).filter(Boolean).length;
+
+  // Estimate visual lines on US Letter (approx 46–48 body lines per standard page)
+  let lines = 6; // Header + rule
+  if (summary.trim()) lines += 2 + Math.ceil(summary.length / 94);
+  if ((resume?.certifications || []).length) lines += 3;
+  if ((resume?.coreCompetencies || []).length) lines += 2 + Math.ceil((resume.coreCompetencies.join(' | ').length || 1) / 92);
+  if ((resume?.technicalProficiencies || []).length) lines += 2 + Math.ceil((resume.technicalProficiencies.join(' | ').length || 1) / 92);
+  if (String(resume?.education || '').trim()) lines += 3;
+  lines += 2; // Work experience heading
+  for (const r of roles) {
+    lines += 3; // Role + Company + gap
+    for (const b of r.bullets || []) {
+      lines += Math.max(1, Math.ceil(String(b || '').length / 90));
+    }
+  }
+
+  const estimatedPages = Math.max(0.4, Math.round((lines / 47) * 100) / 100);
+  return {
+    estimatedPages,
+    displayPages: estimatedPages <= 1.05 ? '1 page' : `${estimatedPages.toFixed(1)} pages`,
+    totalWords,
+    totalBullets: allBullets.length,
+    totalRoles: roles.length,
+    estimatedLines: lines,
+  };
+}
+
+function getNextFactIndex(resume) {
+  let maxN = 0;
+  for (const r of resume?.experience || []) {
+    for (const f of r.facts || []) {
+      const m = String(f.id || '').match(/(\d+)/);
+      if (m) maxN = Math.max(maxN, Number(m[1]));
+    }
+  }
+  return maxN + 1;
+}
+
+function splitDescriptionIntoBullets(rawDesc, isCurr) {
+  const clean = String(rawDesc || '')
+    .replace(/\b(i also|i mainly|my duties include|my job is to|i am responsible for|i was responsible for|what i do is|i currently|i)\b/gi, '')
+    .trim();
+
+  // Split by newlines, semicolons, periods, or ", and " when long
+  let chunks = clean
+    .split(/(?:\n+|;\s*|\.\s+|\s+-\s+|\s*•\s*)/)
+    .map((s) => s.trim().replace(/^[,.\-•\s]+|[,.\s]+$/g, ''))
+    .filter((s) => s.length >= 12);
+
+  if (chunks.length === 1 && chunks[0].length > 95) {
+    chunks = chunks[0]
+      .split(/,\s*(?:and\s+)?/i)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 12);
+  }
+
+  if (!chunks.length && rawDesc.trim().length >= 8) {
+    chunks = [rawDesc.trim()];
+  }
+
+  return chunks.slice(0, 5).map((ch) => {
+    const scrubbed = scrubAiGiveaways(ch, true);
+    const fixedObj = normalizeBulletEditorial(scrubbed, isCurr ? 'Present' : '2024', isCurr);
+    const fixed = typeof fixedObj === 'string' ? fixedObj : fixedObj?.text || scrubbed;
+    return fixed.replace(/^[a-z]/, (c) => c.toUpperCase());
+  });
+}
+
+function parseAddRoleDeterministically(message, resume) {
+  const text = String(message || '').trim();
+
+  // Extract company ("at Acme Corp", "for Stripe", "with Google")
+  const compMatch = text.match(/\b(?:at|for|with|company(?:\s+is|\s*:)?)\s+([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})/);
+  const company = compMatch ? compMatch[1].replace(/\b(in|from|since|starting|where|doing|as)\b.*$/i, '').trim() : 'New Employer';
+
+  // Extract role title ("as a Senior Product Manager", "job as Operations Lead", "role: Data Analyst")
+  const roleMatch =
+    text.match(/\b(?:as\s+(?:a|an)\s+|as\s+|role(?:\s+is|\s*:)?\s+|position(?:\s+is|\s*:)?\s+|title(?:\s+is|\s*:)?\s+)([A-Za-z][A-Za-z0-9/& -]{2,48}?)(?=\s+(?:at|for|with|in|from|since|starting|where|,|\.|$))/i) ||
+    text.match(/\badd\s+(?:my\s+)?(?:new\s+)?(?:job|role|position)\s+([A-Za-z][A-Za-z0-9/& -]{2,45}?)(?=\s+(?:at|for|in|from|since|starting|,|\.|$))/i);
+  const role = roleMatch
+    ? roleMatch[1].trim().replace(/\b\w/g, (c) => c.toUpperCase())
+    : 'Specialist / Manager';
+
+  // Extract location ("in Austin, TX", "in Remote", "based in Seattle, WA")
+  const locMatch = text.match(/\b(?:in|based in|located in)\s+(Remote|Hybrid|[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?(?:,\s*[A-Z]{2})?)/);
+  const location = locMatch ? locMatch[1].trim() : 'Remote / United States';
+
+  // Extract dates ("starting March 2025", "from Jan 2023 to Feb 2025", "since 2024", "2022 - 2024")
+  const dateRangeMatch =
+    text.match(/\b(?:from|between)\s+([A-Z][a-z]{2,8}\s+\d{4}|\d{4})\s*(?:to|-|–|through|until)\s*(Present|Current|[A-Z][a-z]{2,8}\s+\d{4}|\d{4})/i) ||
+    text.match(/\b([A-Z][a-z]{2,8}\s+\d{4}|\d{4})\s*(?:-|–|to)\s*(Present|Current|[A-Z][a-z]{2,8}\s+\d{4}|\d{4})\b/i);
+  const startOnlyMatch = text.match(/\b(?:started|starting|since|began|joined(?:\s+in)?)\s+([A-Z][a-z]{2,8}\s+\d{4}|\d{4})/i);
+
+  let dates = '2025 – Present';
+  if (dateRangeMatch) {
+    dates = `${dateRangeMatch[1]} – ${/current|present/i.test(dateRangeMatch[2]) ? 'Present' : dateRangeMatch[2]}`;
+  } else if (startOnlyMatch) {
+    dates = `${startOnlyMatch[1]} – Present`;
+  }
+  const isCurrent = isCurrentRole(dates);
+
+  // Extract duties/achievements portion (everything after the first sentence or "where I" / "I do" / "I led" / "duties")
+  const dutySplit =
+    text.match(/(?:where i|what i do|i led|i lead|i manage|i managed|i built|i build|i handle|i run|i coordinate|i work on|i oversee|responsibilities include|duties include|doing)\s+(.+)$/i) ||
+    text.match(/\.\s+(.+)$/);
+  const rawDesc = dutySplit ? dutySplit[1] : text;
+  const bullets = splitDescriptionIntoBullets(rawDesc, isCurrent);
+
+  const nextIdx = getNextFactIndex(resume);
+  const facts = bullets.map((b, i) => ({
+    id: `F-${nextIdx + i}`,
+    text: b,
+  }));
+
+  const hasMetrics = facts.some((f) => /\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(f.text));
+
+  return {
+    roleId: `role-${Date.now()}`,
+    role,
+    company,
+    location,
+    dates,
+    isCurrent,
+    facts,
+    hasMetrics,
+  };
+}
+
+function buildSmartRemovalAdvice(message, resume) {
+  const low = String(message || '').toLowerCase();
+  const roles = resume?.experience || [];
+  const est = estimateResumePageCount(resume);
+
+  // Detect which section or specific role they asked to delete
+  let target = null;
+  if (/\b(summary|profile|about me|bio|objective)\b/.test(low)) {
+    target = { type: 'summary', label: 'Professional Summary' };
+  } else if (/\b(education|degree|university|college|school)\b/.test(low)) {
+    target = { type: 'education', label: 'Education Section' };
+  } else if (/\b(certifications?|certs?|licenses?|credentials?)\b/.test(low)) {
+    target = { type: 'certifications', label: `Certifications (${(resume?.certifications || []).length} items)` };
+  } else if (/\b(technical|tech skills|tools|software|proficiencies)\b/.test(low)) {
+    target = { type: 'technicalProficiencies', label: `Technical Proficiencies (${(resume?.technicalProficiencies || []).length} tools)` };
+  } else if (/\b(competencies|core skills|skills)\b/.test(low)) {
+    target = { type: 'coreCompetencies', label: `Core Competencies (${(resume?.coreCompetencies || []).length} skills)` };
+  } else {
+    // Check if they named a specific company/role OR said "oldest job" / "first job" / "last job"
+    const matchedRoleIdx = roles.findIndex(
+      (r) =>
+        (r.company && low.includes(r.company.toLowerCase())) ||
+        (r.role && low.includes(r.role.toLowerCase()))
+    );
+    if (matchedRoleIdx >= 0) {
+      const r = roles[matchedRoleIdx];
+      target = { type: 'role', roleIdx: matchedRoleIdx, roleId: r.id, label: `${r.role} at ${r.company} (${r.dates})` };
+    } else if (/\b(oldest|earliest|first|last|bottom)\b.*\b(job|role|position|experience)\b|\b(job|role|position)\b/.test(low) && roles.length > 0) {
+      const lastIdx = roles.length - 1;
+      const r = roles[lastIdx];
+      target = { type: 'role', roleIdx: lastIdx, roleId: r.id, label: `${r.role} at ${r.company} (${r.dates})` };
+    }
+  }
+
+  if (!target) {
+    return {
+      intent: 'clarify',
+      reply:
+        'I am happy to help you clean up your resume! Which exact section or past job are you thinking about removing (for example: your Summary, Education, Certifications, Skills, or a specific company name)? Tell me which one and I will give you my honest resume-writer take before we touch anything.',
+    };
+  }
+
+  let recommendation = 'keep'; // 'keep' | 'safe_to_delete'
+  let rationale = '';
+
+  if (target.type === 'summary') {
+    if (roles.length >= 2) {
+      recommendation = 'keep';
+      rationale =
+        `I hear you wanting a cleaner layout, and we can absolutely remove it if you want. Before we do, here is my honest take as a resume writer: because you have ${roles.length} roles, recruiters spend about 6 seconds at the top deciding your level and fit. Keeping a tight 2-sentence summary helps frame your story immediately—especially for career pivots. That said, if you are aiming for an ultra-crisp 1-page look, removing it will save ~4 lines.`;
+    } else {
+      recommendation = 'safe_to_delete';
+      rationale =
+        'Honestly, with a concise work history, you can safely remove the Summary section and let your experience bullets speak right away. Just say the word below and I will take it off cleanly!';
+    }
+  } else if (target.type === 'education') {
+    recommendation = 'keep';
+    rationale =
+      'I want to be candid with you: many corporate ATS filters and HR screens still scan for an Education line (even if you graduated years ago). Unless you have a specific reason to leave it off, I recommend keeping it as a clean 1-line entry at the very bottom so you never get auto-filtered out. Still want me to remove it? Totally your call—just confirm below.';
+  } else if (target.type === 'certifications') {
+    const count = (resume?.certifications || []).length;
+    if (count > 0) {
+      recommendation = 'keep';
+      rationale =
+        `Hold on—before we delete Certifications, you currently have ${count} credential(s) (${resume.certifications.slice(0, 3).join(', ')}). Recruiters actively search ATS databases for those exact keywords, and removing them only saves 2 lines. I strongly recommend keeping them unless a certification is completely unrelated to the roles you want next.`;
+    } else {
+      recommendation = 'safe_to_delete';
+      rationale = 'Your Certifications section is already empty, so nothing extra is taking up space.';
+    }
+  } else if (target.type === 'technicalProficiencies' || target.type === 'coreCompetencies') {
+    const list = resume?.[target.type] || [];
+    recommendation = 'keep';
+    rationale =
+      `I am going to be gently direct here because I want you getting interviews: your ${target.label} holds ${list.length} searchable ATS keywords (${list.slice(0, 5).join(', ')}). Deleting this section can drop your ATS match score by 15–25%. Instead of deleting it, I recommend trimming weak or outdated tools—but if you still want the whole section gone, I will back your decision 100%.`;
+  } else if (target.type === 'role') {
+    const r = roles[target.roleIdx];
+    const isMiddle = target.roleIdx > 0 && target.roleIdx < roles.length - 1;
+    const isNewest = target.roleIdx === 0;
+    const metricCount = (r.facts || []).filter((f) => /\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(f.text)).length;
+
+    if (isNewest) {
+      recommendation = 'keep';
+      rationale =
+        `I strongly advise keeping "${target.label}" because it is your most recent role. Removing it would look like a recent employment gap to hiring managers and erase ${r.facts?.length || 0} verified accomplishments. If you disliked that job or want to pivot away from it, we can shorten it to 2 crisp transferable bullets instead—or if you still want it deleted, just click confirm below.`;
+    } else if (isMiddle) {
+      recommendation = 'keep';
+      rationale =
+        `Heads up like a friend who edits resumes every day: "${target.label}" sits right in the middle of your timeline. Deleting it will leave a visible date gap between ${roles[target.roleIdx + 1]?.dates || 'your earlier role'} and ${roles[target.roleIdx - 1]?.dates || 'your next role'}. Unless it was a very short stint, I recommend keeping it trimmed to 2 high-impact bullets. Still prefer to delete it? You have final say!`;
+    } else if (roles.length >= 3 && est.estimatedPages > 1.08) {
+      recommendation = 'safe_to_delete';
+      rationale =
+        `Honestly? I actually agree with you on this one! "${target.label}" is your earliest role, removing it does NOT create a timeline gap, and it frees up ~${(r.facts?.length || 2) + 3} lines (helping bring your resume from ${est.displayPages} closer to 1 crisp page). ${metricCount > 0 ? `Note: it does carry ${metricCount} quantified win(s), so double-check you don't need those numbers.` : 'Your newer roles already prove your core strengths.'} Click below whenever you want me to delete it!`;
+    } else {
+      recommendation = 'keep';
+      rationale =
+        `"${target.label}" adds helpful career depth${metricCount > 0 ? ` and ${metricCount} quantified win(s)` : ''}, and your resume is currently ${est.displayPages}, so you are not forced to drop it for space. I lean toward keeping it (maybe trimmed to 2–3 tight bullets), but if you want a cleaner focus on your recent roles, I am happy to remove it.`;
+    }
+  }
+
+  return {
+    intent: 'remove_section',
+    recommendation,
+    target,
+    reply: rationale,
+    pendingDeleteAction: target,
+  };
+}
+
+export function executeSectionDeletion(resume, target) {
+  if (!resume || !target) return resume;
+  if (target.type === 'summary') return { ...resume, summary: '' };
+  if (target.type === 'education') return { ...resume, education: '' };
+  if (target.type === 'certifications') return { ...resume, certifications: [] };
+  if (target.type === 'technicalProficiencies') return { ...resume, technicalProficiencies: [] };
+  if (target.type === 'coreCompetencies') return { ...resume, coreCompetencies: [] };
+  if (target.type === 'role') {
+    return {
+      ...resume,
+      experience: (resume.experience || []).filter((r, idx) =>
+        target.roleId ? r.id !== target.roleId : idx !== target.roleIdx
+      ),
+    };
+  }
+  return resume;
+}
+
+function tightenBulletToOneLine(text) {
+  let s = String(text || '').trim();
+  // Trim redundant filler clauses while preserving every single real number/metric!
+  s = s
+    .replace(/\bin order to\b/gi, 'to')
+    .replace(/\bfor the purpose of\b/gi, 'to')
+    .replace(/\bon a (?:daily|weekly|monthly|regular) basis\b/gi, (m) =>
+      m.includes('daily') ? 'daily' : m.includes('weekly') ? 'weekly' : m.includes('monthly') ? 'monthly' : 'regularly'
+    )
+    .replace(/\bwith a focus on\b/gi, 'focusing on')
+    .replace(/\bacross a variety of\b/gi, 'across')
+    .replace(/\ba wide range of\b/gi, 'diverse')
+    .replace(/\bsuccessfully\s+/gi, '')
+    .replace(/\beffectively\s+/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // If still > 135 chars and has a trailing non-metric clause after a comma, trim cleanly
+  if (s.length > 135) {
+    const parts = s.split(/,\s+/);
+    if (parts.length >= 3) {
+      const last = parts[parts.length - 1];
+      if (!/\d+%|\$\d|\b\d{2,}\b/.test(last)) {
+        s = parts.slice(0, -1).join(', ').replace(/[,;:\s]+$/, '') + '.';
+      }
+    }
+  }
+  return s;
+}
+
+function buildSmartPageTrimPlan(targetPages, resume) {
+  const est = estimateResumePageCount(resume);
+  const roles = resume?.experience || [];
+  const cutSuggestions = [];
+
+  // Deep clone candidate trimmed resume
+  const nextResume = {
+    ...resume,
+    experience: roles.map((r) => ({ ...r, facts: (r.facts || []).map((f) => ({ ...f })) })),
+    coreCompetencies: [...(resume.coreCompetencies || [])],
+    technicalProficiencies: [...(resume.technicalProficiencies || [])],
+  };
+
+  // 1. Check summary length
+  const sumWords = String(nextResume.summary || '').split(/\s+/).filter(Boolean).length;
+  if (sumWords > 42) {
+    const sentences = String(nextResume.summary).split(/(?<=[.!?])\s+/).filter(Boolean);
+    const trimmedSum = sentences.slice(0, 2).join(' ');
+    if (trimmedSum.length < nextResume.summary.length - 25) {
+      nextResume.summary = trimmedSum;
+      cutSuggestions.push({
+        id: 'trim-summary',
+        area: 'Professional Summary',
+        action: `Tighten summary from ${sumWords} words to ${trimmedSum.split(/\s+/).length} crisp words (2 punchy lines).`,
+        saves: '~2–3 lines',
+      });
+    }
+  }
+
+  // 2. Cap bullets on older roles (prioritizing keeping ALL metric-rich bullets!)
+  const maxBulletsRecent = targetPages === 1 ? 4 : 6;
+  const maxBulletsOlder = targetPages === 1 ? 2 : 4;
+  nextResume.experience = nextResume.experience.map((r, idx) => {
+    const cap = idx === 0 ? maxBulletsRecent : idx === 1 ? Math.max(3, maxBulletsOlder) : maxBulletsOlder;
+    if ((r.facts || []).length > cap) {
+      const scored = r.facts.map((f, fi) => ({
+        f,
+        fi,
+        weight: (/\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(f.text) ? 10 : 0) + (f.text.length >= 50 && f.text.length <= 135 ? 3 : 0),
+      }));
+      scored.sort((a, b) => b.weight - a.weight || a.fi - b.fi);
+      const keptIds = new Set(scored.slice(0, cap).map((x) => x.f.id));
+      const droppedCount = r.facts.length - cap;
+      cutSuggestions.push({
+        id: `trim-role-${idx}`,
+        area: `${r.role} at ${r.company}`,
+        action: `Keep your ${cap} highest-impact (metric-rich) bullets and trim ${droppedCount} lower-impact routine bullet${droppedCount > 1 ? 's' : ''}.`,
+        saves: `~${droppedCount * 2} lines`,
+      });
+      return { ...r, facts: r.facts.filter((f) => keptIds.has(f.id)) };
+    }
+    return r;
+  });
+
+  // 3. Tighten wordy bullets (> 130 chars) into crisp 1-line executive statements
+  let tightenedCount = 0;
+  nextResume.experience = nextResume.experience.map((r) => ({
+    ...r,
+    facts: r.facts.map((f) => {
+      if (f.text.length > 130) {
+        const shorter = tightenBulletToOneLine(f.text);
+        if (shorter.length < f.text.length - 8) {
+          tightenedCount += 1;
+          return { ...f, text: shorter };
+        }
+      }
+      return f;
+    }),
+  }));
+  if (tightenedCount > 0) {
+    cutSuggestions.push({
+      id: 'trim-wordy-bullets',
+      area: 'Multi-Line Bullets',
+      action: `Condense ${tightenedCount} wordy bullet${tightenedCount > 1 ? 's' : ''} by stripping filler phrases while keeping 100% of your numbers intact.`,
+      saves: `~${tightenedCount} lines`,
+    });
+  }
+
+  // 4. Trim excess generic competencies if targeting 1 page
+  if (targetPages === 1 && nextResume.coreCompetencies.length > 10) {
+    const removed = nextResume.coreCompetencies.length - 9;
+    nextResume.coreCompetencies = nextResume.coreCompetencies.slice(0, 9);
+    cutSuggestions.push({
+      id: 'trim-skills',
+      area: 'Core Competencies',
+      action: `Trim ${removed} redundant skills so Core Competencies fits on 1–2 scannable lines.`,
+      saves: '~2 lines',
+    });
+  }
+
+  const afterEst = estimateResumePageCount(nextResume);
+  const suggestCompactTemplate = targetPages === 1 && afterEst.estimatedPages > 1.0;
+
+  let reply = '';
+  if (est.estimatedPages <= targetPages + 0.05) {
+    reply =
+      `Good news! Your resume is already right around ${est.displayPages} (${est.totalWords} words across ${est.totalBullets} bullets), which fits cleanly inside your ${targetPages}-page goal. ` +
+      (cutSuggestions.length
+        ? `Even so, I spotted ${cutSuggestions.length} optional tightening tweaks below if you want even more breathing room!`
+        : 'You do not need to cut a single accomplishment right now.');
+  } else {
+    reply =
+      `I measured your current resume at roughly ${est.displayPages} (${est.totalWords} words, ${est.totalBullets} bullets). ` +
+      `To land cleanly on ${targetPages} page${targetPages > 1 ? 's' : ''} WITHOUT sacrificing your strongest metrics, here is my exact resume-writer cutting plan (brings it down to ~${afterEst.displayPages}):` +
+      (suggestCompactTemplate
+        ? '\n\nPro tip: Pairing these cuts with our "One-Page Power Dense" template in Tab 5 guarantees zero awkward spillover onto page 2!'
+        : '');
+  }
+
+  return {
+    intent: 'trim_pages',
+    targetPages,
+    currentEstimate: est,
+    afterEstimate: afterEst,
+    cutSuggestions,
+    proposedTrimmedResume: nextResume,
+    suggestCompactTemplate,
+    reply,
+  };
+}
+
+export async function processGiaResumeCommand({
+  message,
+  resume,
+  apiKey = '',
+  model = 'gemini-3.5-flash-lite',
+  uid = '',
+}) {
+  const clean = sanitizePromptInput(message).slice(0, 1800);
+  const low = clean.toLowerCase();
+
+  // 1. Page-trimming / shortening intent
+  if (/\b(cut|trim|shorten|reduce|fit|shrink|condense|get)\b.*\b(1\s*page|one\s*page|2\s*pages?|two\s*pages?|page|pages|shorter|down)\b|\btoo long\b/i.test(low)) {
+    const targetPages = /\b(2|two)\s*pages?\b/i.test(low) ? 2 : 1;
+    return buildSmartPageTrimPlan(targetPages, resume);
+  }
+
+  // 2. Removal / deletion intent -> ALWAYS run Smart Resume-Writer Advisory first!
+  if (/\b(remove|delete|drop|take off|get rid of|cut out|omit)\b/i.test(low)) {
+    return buildSmartRemovalAdvice(clean, resume);
+  }
+
+  // 3. Add Skills / Certifications intent
+  if (/\b(add|include|put)\b.*\b(skill|skills|tool|tools|certification|certifications|cert|credential)\b/i.test(low) && !/\b(job|role|position|worked|working|company)\b/i.test(low)) {
+    const isCert = /\b(certification|certifications|cert|credential|license)\b/i.test(low);
+    const itemsMatch = clean.match(/(?:add|include|put)\s+(?:my\s+)?(?:skills?|tools?|certifications?|certs?)?\s*(?::|\s+)?(.+?)(?:\s+to\s+my|\s+on\s+my|$)/i);
+    const rawItems = (itemsMatch ? itemsMatch[1] : clean)
+      .replace(/\b(skills?|tools?|certifications?|certs?|please|to my resume|to my profile)\b/gi, '')
+      .split(/,|and\s+|\n/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2 && s.length <= 65);
+
+    if (rawItems.length) {
+      return {
+        intent: isCert ? 'add_certifications' : 'add_skills',
+        items: rawItems,
+        reply: isCert
+          ? `Love it! I added ${rawItems.join(', ')} to your verified Certifications & Credentials so ATS scanners spot them right away.`
+          : `Done! I added ${rawItems.join(', ')} to your verified Technical & Domain Skills — this immediately improves your live job matches in Tab 3.`,
+      };
+    }
+  }
+
+  // 4. Add a New Job / Role intent
+  if (/\b(add|new job|new role|new position|started working|i work at|i worked at|joined|put my job|update my resume with)\b/i.test(low)) {
+    // Try Gemini extraction when available for even richer phrasing (still strictly zero-fabrication!)
+    if (apiKey) {
+      const prompt = `You are Gia, a warm, sharp executive resume writer inside StrateGia.
+The user wants to add a new job to their resume based on their description below.
+STRICT TRUTH RULE: NEVER invent metrics, tools, or achievements they did not mention. Convert ONLY what they actually said into 3-4 crisp, natural, executive resume bullets (present tense if current/Present, past tense if ended; zero em-dashes; zero AI clichés like delve/spearheaded/leverage/synergy/dynamic/orchestrated/results-driven).
+
+USER MESSAGE:
+${clean}
+
+Return ONLY valid JSON:
+{
+  "role": "Job Title",
+  "company": "Company Name",
+  "location": "City, State or Remote",
+  "dates": "Month Year – Present (or End Date)",
+  "isCurrent": true or false,
+  "bullets": ["Crisp truth-locked bullet 1", "Crisp truth-locked bullet 2", "Crisp truth-locked bullet 3"],
+  "friendlyNote": "1-2 warm encouraging sentences from Gia confirming what was added, plus 1 gentle honest suggestion if a metric or detail would make it even stronger."
+}`;
+      try {
+        const res = await callGeminiWithGrounding(prompt, apiKey, {
+          preferredModel: model,
+          useGoogleSearch: false,
+          expectJson: true,
+          uid,
+        });
+        const p = res.parsed;
+        if (p?.role && p?.company && Array.isArray(p.bullets) && p.bullets.length) {
+          const nextIdx = getNextFactIndex(resume);
+          const curr = Boolean(p.isCurrent || isCurrentRole(p.dates));
+          const cleanBullets = p.bullets.slice(0, 5).map((b, i) => {
+            const normObj = normalizeBulletEditorial(scrubAiGiveaways(b, true), p.dates || 'Present', curr);
+            return {
+              id: `F-${nextIdx + i}`,
+              text: typeof normObj === 'string' ? normObj : normObj?.text || scrubAiGiveaways(b, true),
+            };
+          });
+          return {
+            intent: 'add_role',
+            proposedRole: {
+              id: `role-${Date.now()}`,
+              role: String(p.role).trim(),
+              company: String(p.company).trim(),
+              location: String(p.location || 'Remote / United States').trim(),
+              dates: String(p.dates || '2025 – Present').trim(),
+              isCurrent: curr,
+              facts: cleanBullets,
+            },
+            reply: scrubAiGiveaways(
+              p.friendlyNote ||
+                `I just drafted and added your ${p.role} role at ${p.company} (${p.dates}) with ${cleanBullets.length} clean, tense-verified bullets!`,
+              false
+            ),
+          };
+        }
+      } catch (err) {
+        if (err?.code === 'DAILY_QUOTA_EXCEEDED') throw err;
+      }
+    }
+
+    // Deterministic natural-language fallback (works 100% at $0 without API key!)
+    const parsed = parseAddRoleDeterministically(clean, resume);
+    return {
+      intent: 'add_role',
+      proposedRole: {
+        id: parsed.roleId,
+        role: parsed.role,
+        company: parsed.company,
+        location: parsed.location,
+        dates: parsed.dates,
+        isCurrent: parsed.isCurrent,
+        facts: parsed.facts,
+      },
+      reply:
+        `I just added **${parsed.role}** at **${parsed.company}** (${parsed.dates}, ${parsed.location}) right to the top of your Master Profile with ${parsed.facts.length} clean, ${parsed.isCurrent ? 'present-tense' : 'past-tense'} bullet${parsed.facts.length > 1 ? 's' : ''}! ` +
+        (parsed.hasMetrics
+          ? 'Love that you included real numbers — recruiters notice those immediately.'
+          : 'Friendly resume-writer tip: if you know one real number from this role (team size, volume handled, or % saved), tell me and I will weave it in to boost your interview rate!'),
+    };
+  }
+
+  return {
+    intent: 'help',
+    reply:
+      'You can talk to me just like a personal resume writer! Try telling me:\n' +
+      '• "Add my new job as Senior Operations Manager at Stripe in Austin, TX starting March 2025. I led quarterly launch readiness across 6 teams and cut onboarding time by 32%."\n' +
+      '• "Remove my oldest job" (or "Remove my Education section") — I will give you my honest take before deleting.\n' +
+      '• "Cut my resume down to 1 page" — I will map out the smartest cuts without losing your best wins.\n' +
+      '• "Add SQL, Tableau, and Salesforce to my skills."',
+  };
+}

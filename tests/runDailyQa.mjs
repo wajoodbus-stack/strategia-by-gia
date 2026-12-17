@@ -81,12 +81,53 @@ try {
     fs.existsSync(path.join(distDir, 'gia_ref_1.png'));
   console.log('Raw .private_refs/ leaked into public/ or dist/ (MUST BE false):', privateRefLeaked);
 
+  console.log('\n=== 5. CONVERSATIONAL GIA EDITOR, 20 ATS TEMPLATES & AUTO GRADER ===');
+  const giaEditor = await server.ssrLoadModule('/src/agents/giaResumeEditorAgent.js');
+  const giaGrader = await server.ssrLoadModule('/src/agents/giaResumeGraderAgent.js');
+  const templates = await server.ssrLoadModule('/src/resumeTemplates.js');
+
+  const addRes = await giaEditor.processGiaResumeCommand({
+    message: 'Add my new job as Senior Operations Manager at Stripe in Austin, TX starting March 2025 to Present. I led quarterly launch readiness across 6 teams and cut onboarding time by 32%.',
+    resume: sample.SAMPLE_RESUME,
+  });
+  const delAdv = await giaEditor.processGiaResumeCommand({
+    message: 'Remove my Education section',
+    resume: sample.SAMPLE_RESUME,
+  });
+  const afterDel = giaEditor.executeSectionDeletion(sample.SAMPLE_RESUME, delAdv.pendingDeleteAction);
+  const trimRes = await giaEditor.processGiaResumeCommand({
+    message: 'Cut my resume down to 1 page',
+    resume: sample.SAMPLE_RESUME,
+  });
+  const autoGrade = giaGrader.buildGiaHonestResumeCritique(samplePacket, sample.SAMPLE_RESUME, sampleJob);
+  const metricsMode = giaGrader.applyTailoringModeToPacket(samplePacket, sampleJob, sample.SAMPLE_RESUME, 'metrics');
+
+  const editorOk =
+    addRes.intent === 'add_role' &&
+    /stripe/i.test(addRes.proposedRole?.company || '') &&
+    (addRes.proposedRole?.facts?.length || 0) >= 1 &&
+    delAdv.intent === 'remove_section' &&
+    delAdv.recommendation === 'keep' &&
+    afterDel.education === '' &&
+    trimRes.intent === 'trim_pages' &&
+    trimRes.targetPages === 1 &&
+    Boolean(trimRes.proposedTrimmedResume);
+  const templatesOk = templates.RESUME_LAYOUTS.length === 20 && new Set(templates.RESUME_LAYOUTS.map((t) => t.id)).size === 20;
+  const graderOk = Boolean(autoGrade && Number.isFinite(autoGrade.score) && autoGrade.realTalk.length >= 1 && metricsMode.tailoringMode === 'metrics');
+
+  console.log(`Conversational Gia Editor (Add Job + Advisory Delete + 1-Page Trim): ${editorOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Industry-Approved ATS Templates: ${templates.RESUME_LAYOUTS.length}/20 unique (${templatesOk ? 'PASS' : 'FAIL'})`);
+  console.log(`Automatic Gia Quality Grader & Advanced Tailoring Modes: ${graderOk ? 'PASS' : 'FAIL'} (Grade=${autoGrade?.grade} ${autoGrade?.score}/100)`);
+
   const ok =
     digest.status === 'HEALTHY' &&
     digest.reports.qa.passed &&
     digest.reports.security.passed &&
     digest.reports.branding.passed &&
     guardrailOk &&
+    editorOk &&
+    templatesOk &&
+    graderOk &&
     avatarFiles.length === 16 &&
     uniqueTop10Count === top10.length &&
     allHaveCompanyIntel &&
@@ -98,7 +139,7 @@ try {
     console.error('DAILY QA ASSERTION FAILED');
     process.exitCode = 1;
   } else {
-    console.log('\nALL AUTOMATED QA, COMPANY DIVERSITY, EMPLOYER RATINGS, DANCE SPRITES & ZERO-TRUST SECURITY CHECKS PASSED!');
+    console.log('\nALL AUTOMATED QA, GIA EDITOR, 20 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST SECURITY CHECKS PASSED!');
   }
 } finally {
   await server.close();

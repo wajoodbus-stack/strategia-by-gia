@@ -66,6 +66,14 @@ import UnlockUnlimitedModal from './components/UnlockUnlimitedModal.jsx';
 import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
 import AdminCommandCenter from './components/AdminCommandCenter.jsx';
+import GiaResumeEditor from './components/GiaResumeEditor.jsx';
+import TemplatePickerGallery from './components/TemplatePickerGallery.jsx';
+import {
+  TAILORING_MODES,
+  applyTailoringModeToPacket,
+  tightenSingleBullet,
+  buildGiaHonestResumeCritique,
+} from './agents/giaResumeGraderAgent.js';
 import { loadCustomAvatarAssets } from './brand/brandSystem.js';
 import {
   getOrCreateActiveUser,
@@ -180,75 +188,156 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
 
 function AtsResumePreview({ resume, packet, layoutOverride = null }) {
   const d = buildExportData(resume, packet, layoutOverride);
-  const isSerif = d.layout === 'executive';
+  const spec = d.templateSpec;
+  const isSerif = spec.fontFamily === 'serif';
+  const isMixed = spec.fontFamily === 'mixed';
+  const bodyFont = isSerif
+    ? "Georgia, 'Times New Roman', serif"
+    : "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const headingFont = isSerif || isMixed
+    ? "Georgia, 'Times New Roman', serif"
+    : "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const accent = spec.accentHex || '#1A1F2C';
+  const compact = Boolean(spec.compact);
+
+  const secStyle = {
+    fontFamily: headingFont,
+    fontSize: compact ? '8.7pt' : '9.2pt',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+    letterSpacing: '0.08em',
+    color: accent,
+    margin: compact ? '11px 0 5px' : '15px 0 7px',
+    paddingBottom: 3,
+    paddingLeft: spec.ruleStyle === 'leftBar' ? 8 : 0,
+    borderLeft: spec.ruleStyle === 'leftBar' ? `3px solid ${accent}` : 'none',
+    borderBottom:
+      spec.ruleStyle === 'double'
+        ? `2.5px double ${accent}`
+        : spec.ruleStyle === 'subtle'
+          ? '1px solid #CBD5E1'
+          : `1.25px solid ${accent}`,
+  };
+
+  const renderEducation = () =>
+    d.education ? (
+      <section>
+        <h3 style={secStyle}>Education</h3>
+        <p>{d.education}</p>
+      </section>
+    ) : null;
+
+  const renderSkills = () => (
+    <>
+      {d.coreCompetencies.length > 0 && (
+        <section>
+          <h3 style={secStyle}>Core Competencies</h3>
+          <p>{d.coreCompetencies.join('  |  ')}</p>
+        </section>
+      )}
+      {d.technicalProficiencies.length > 0 && (
+        <section>
+          <h3 style={secStyle}>Technical Proficiencies</h3>
+          <p>{d.technicalProficiencies.join(' | ')}</p>
+        </section>
+      )}
+    </>
+  );
+
   return (
-    <article className={`ats-paper layout-${d.layout}`}>
+    <article
+      className="ats-paper"
+      style={{
+        fontFamily: bodyFont,
+        fontSize: compact ? '9.1pt' : '9.8pt',
+        lineHeight: compact ? 1.35 : 1.44,
+        padding: compact ? '28px 34px' : '38px 44px',
+        borderTop: spec.ruleStyle === 'topBand' ? `7px solid ${accent}` : '1px solid #d7dce3',
+      }}
+    >
       <header
         style={{
-          textAlign: isSerif ? 'center' : 'left',
-          paddingBottom: 10,
-          marginBottom: 12,
-          borderBottom: isSerif ? '1.8px solid #1f242d' : '1px solid #cbd5e1',
+          textAlign: spec.headerAlign === 'center' ? 'center' : 'left',
+          paddingBottom: compact ? 8 : 10,
+          marginBottom: compact ? 9 : 12,
+          borderBottom:
+            spec.ruleStyle === 'double'
+              ? `2.5px double ${accent}`
+              : spec.ruleStyle === 'subtle'
+                ? '1px solid #cbd5e1'
+                : `1.6px solid ${accent}`,
         }}
       >
-        <h2 style={{ fontSize: '18.5pt', fontWeight: 700, margin: '0 0 3px' }}>{d.fullName}</h2>
-        <div style={{ fontSize: '10pt', color: '#374151', marginBottom: 4 }}>{d.headline}</div>
-        <div style={{ fontSize: '8.8pt', color: '#4b5563' }}>{d.contactLine}</div>
+        <h2
+          style={{
+            fontFamily: headingFont,
+            fontSize: compact ? '17pt' : '18.5pt',
+            fontWeight: 700,
+            color: accent,
+            margin: '0 0 3px',
+          }}
+        >
+          {d.fullName}
+        </h2>
+        {d.headline && <div style={{ fontSize: compact ? '9.4pt' : '10pt', color: '#374151', marginBottom: 4 }}>{d.headline}</div>}
+        <div style={{ fontSize: compact ? '8.3pt' : '8.8pt', color: '#4b5563' }}>{d.contactLine}</div>
       </header>
+
       {d.summary && (
         <section>
-          <h3 className="ats-sec">Professional Summary</h3>
+          <h3 style={secStyle}>{spec.summaryTitle || 'Professional Summary'}</h3>
           <p>{d.summary}</p>
         </section>
       )}
-      {d.layout === 'impact' && d.keyHighlights.length > 0 && (
+
+      {spec.showHighlights && d.keyHighlights.length > 0 && (
         <section>
-          <h3 className="ats-sec">Key Career Highlights</h3>
+          <h3 style={secStyle}>Selected Impact Highlights</h3>
           <ul style={{ margin: 0, paddingLeft: 18 }}>
             {d.keyHighlights.map((h, i) => (
-              <li key={i} style={{ marginBottom: 3 }}>
+              <li key={i} style={{ marginBottom: compact ? 2 : 3 }}>
                 {h}
               </li>
             ))}
           </ul>
         </section>
       )}
+
+      {spec.educationTop && renderEducation()}
+
       {d.certifications.length > 0 && (
         <section>
-          <h3 className="ats-sec">Certifications</h3>
+          <h3 style={secStyle}>Certifications &amp; Credentials</h3>
           <p>
             <strong>{d.certifications.join('   |   ')}</strong>
           </p>
         </section>
       )}
-      {d.coreCompetencies.length > 0 && (
-        <section>
-          <h3 className="ats-sec">Core Competencies</h3>
-          <p>{d.coreCompetencies.join('  |  ')}</p>
-        </section>
-      )}
+
+      {spec.skillsTop && renderSkills()}
+
       <section>
-        <h3 className="ats-sec">Work Experience</h3>
+        <h3 style={secStyle}>{spec.experienceTitle || 'Work Experience'}</h3>
         {d.roles.map((r, i) => (
-          <div key={i} style={{ marginBottom: 11 }}>
+          <div key={i} style={{ marginBottom: compact ? 8 : 11 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
               <strong>{r.role}</strong>
-              <span style={{ fontSize: '8.9pt', color: '#4b5563' }}>{r.dates}</span>
+              <span style={{ fontSize: compact ? '8.4pt' : '8.9pt', color: '#4b5563' }}>{r.dates}</span>
             </div>
             <div
               style={{
-                fontSize: '9.3pt',
-                color: '#374151',
+                fontSize: compact ? '8.9pt' : '9.3pt',
+                color: accent,
                 fontStyle: isSerif ? 'italic' : 'normal',
                 fontWeight: isSerif ? 400 : 600,
-                marginBottom: 4,
+                marginBottom: compact ? 2.5 : 4,
               }}
             >
               {[r.company, r.location].filter(Boolean).join(', ')}
             </div>
             <ul style={{ margin: 0, paddingLeft: 18 }}>
               {r.bullets.map((b, bi) => (
-                <li key={bi} style={{ marginBottom: 2.8 }}>
+                <li key={bi} style={{ marginBottom: compact ? 1.8 : 2.8 }}>
                   {b}
                 </li>
               ))}
@@ -256,18 +345,9 @@ function AtsResumePreview({ resume, packet, layoutOverride = null }) {
           </div>
         ))}
       </section>
-      {d.technicalProficiencies.length > 0 && (
-        <section>
-          <h3 className="ats-sec">Technical Proficiencies</h3>
-          <p>{d.technicalProficiencies.join(' | ')}</p>
-        </section>
-      )}
-      {d.education && (
-        <section>
-          <h3 className="ats-sec">Education</h3>
-          <p>{d.education}</p>
-        </section>
-      )}
+
+      {!spec.skillsTop && renderSkills()}
+      {!spec.educationTop && renderEducation()}
     </article>
   );
 }
@@ -1033,6 +1113,10 @@ export default function App() {
     () => (activePacket ? auditFinalResumeCraft(activePacket, state.resume) : null),
     [activePacket, state.resume]
   );
+  const giaAutoCritique = useMemo(
+    () => (activePacket ? buildGiaHonestResumeCritique(activePacket, state.resume, activeJob) : null),
+    [activePacket, state.resume, activeJob]
+  );
 
   // PRIVATE FOUNDER COMMAND CENTER (/admin or #/admin)
   if (adminMode) {
@@ -1444,6 +1528,27 @@ export default function App() {
                 </div>
               </div>
             </section>
+
+            <GiaResumeEditor
+              resume={state.resume}
+              onUpdateResume={(nextResume) =>
+                setState((prev) => ({
+                  ...prev,
+                  resume: nextResume,
+                  packets: {},
+                }))
+              }
+              onSelectTemplate={(tplId) => {
+                if (activeJob) updatePacket(activeJob.id, (p) => ({ ...p, template: tplId }));
+              }}
+              apiKey={effectiveGeminiKey}
+              model={geminiModel}
+              uid={activeUser.uid}
+              customAvatarAssets={customAvatarAssets}
+              onCheckConsumeCredit={checkAndConsumeCredit}
+              onTriggerQuotaModal={() => setQuotaModalOpen(true)}
+              notify={notify}
+            />
 
             <section className="card stack">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
@@ -2281,11 +2386,89 @@ export default function App() {
         {step === 4 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Tab 4 · What Happens Here</div>
+              <div className="explain-kicker">Step 4 · Best-in-Class Truth-Locked Tailoring &amp; Automatic Gia Quality Grading</div>
               <p className="explain-text">
-                Review the <strong>Side-by-Side Diff</strong> and live <strong>Deep Editorial Quality Grade</strong> for <strong>{activeJob.title} at {activeJob.company}</strong>. Every bullet is strictly fact-locked, enforces consistent past/present verb tense by role status, strips robotic AI buzzwords and em-dashes, and explains each edit in plain English.
+                Switch between <strong>3 Executive Tailoring Modes</strong>, inspect your live <strong>ATS Keyword Gap Radar</strong>, edit or tighten any bullet in 1 click, and review <strong>Gia's Automatic Quality Grade &amp; Honest Coaching Critique</strong> for <strong>{activeJob.title} at {activeJob.company}</strong>. Every line stays 100% locked to your real verified facts.
               </p>
             </div>
+
+            {/* AUTOMATIC GIA EXECUTIVE QUALITY GRADER & WARM-BUT-HONEST CRITIQUE */}
+            {giaAutoCritique && (
+              <section
+                className="card stack"
+                style={{
+                  background: 'linear-gradient(145deg, #FFFFFF 0%, #FAF6F2 62%, #F8EEF2 100%)',
+                  borderColor: 'var(--border-strong)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 320px', minWidth: 0 }}>
+                    <GiaCartoonAvatar
+                      state={editorialBusy || aiBusy ? 'thinking' : giaAutoCritique.score >= 90 ? 'celebrating' : 'idle'}
+                      framing="closeup"
+                      size="md"
+                      customAssets={customAvatarAssets}
+                    />
+                    <div
+                      className={`grade-badge ${
+                        giaAutoCritique.score >= 90 ? '' : giaAutoCritique.score >= 80 ? 'grade-amber' : 'grade-red'
+                      }`}
+                    >
+                      <div className="grade-letter">{giaAutoCritique.grade}</div>
+                      <div className="grade-score">{giaAutoCritique.score} / 100</div>
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span className="badge badge-rose"><Sparkles size={11} /> Auto-Graded by Gia</span>
+                        <span className="badge badge-gold">Est. {giaAutoCritique.pageEstimate.displayPages}</span>
+                        <span className="badge badge-green">Metrics: {giaAutoCritique.metricRatio}% ({giaAutoCritique.metricCount}/{giaAutoCritique.totalBullets})</span>
+                        <span className="badge badge-gray">ATS Match: {giaAutoCritique.atsCoveragePct}%</span>
+                      </div>
+                      <h2 style={{ fontSize: '1.18rem', marginTop: 6 }}>Gia's Honest Executive Resume Review</h2>
+                      <p style={{ fontSize: '0.84rem', color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.52 }}>
+                        {giaAutoCritique.openingLine}
+                      </p>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={editorialBusy || aiBusy}
+                      onClick={handleGeminiEditorialPolish}
+                    >
+                      <Sparkles size={13} /> {editorialBusy ? 'Gia Is Polishing...' : 'Let Gia Auto-Polish & Re-Grade'}
+                    </button>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setStep(1)}>
+                      Ask Gia to Add / Cut Sections
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid-2">
+                  <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--green-bg)', border: '1px solid var(--green-border)' }}>
+                    <strong style={{ fontSize: '0.8rem', color: 'var(--green-text)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      What Is Already Working
+                    </strong>
+                    <ul style={{ margin: '6px 0 0 16px', padding: 0, fontSize: '0.81rem', color: 'var(--ink)', lineHeight: 1.5 }}>
+                      {giaAutoCritique.wins.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
+                    <strong style={{ fontSize: '0.8rem', color: '#845A1A', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                      Gia's Supportive "Real Talk" Upgrades
+                    </strong>
+                    <ul style={{ margin: '6px 0 0 16px', padding: 0, fontSize: '0.81rem', color: 'var(--ink)', lineHeight: 1.5 }}>
+                      {giaAutoCritique.realTalk.map((rt, i) => (
+                        <li key={i}>{rt}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </section>
+            )}
 
             <section className="card stack">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
@@ -2309,9 +2492,66 @@ export default function App() {
                     {aiBusy ? 'Refining...' : 'Refine with Gemini AI'}
                   </button>
                   <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
-                    Next: Review Packet &amp; Apply →
+                    Next: Pick From 20 Templates &amp; Apply →
                   </button>
                 </div>
+              </div>
+
+              {/* ADVANCED TAILORING STRATEGY MODES */}
+              <div style={{ padding: '13px 15px', borderRadius: 14, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                  <strong style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
+                    Advanced Tailoring Strategy Mode
+                  </strong>
+                  <span className="badge badge-gold">Active: {TAILORING_MODES.find((m) => m.id === (activePacket.tailoringMode || 'balanced'))?.label}</span>
+                </div>
+                <div className="grid-3" style={{ gap: 8 }}>
+                  {TAILORING_MODES.map((m) => {
+                    const active = (activePacket.tailoringMode || 'balanced') === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          updatePacket(activeJob.id, (p) => applyTailoringModeToPacket(p, activeJob, state.resume, m.id));
+                          notify(`Switched tailoring strategy to "${m.label}" — bullets re-prioritized & truth-checked.`);
+                        }}
+                        style={{
+                          textAlign: 'left',
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          border: `1.5px solid ${active ? 'var(--accent)' : 'var(--border)'}`,
+                          background: active ? '#FFFFFF' : 'rgba(255,255,255,0.65)',
+                        }}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: '0.82rem', color: active ? 'var(--accent)' : 'var(--ink)' }}>{m.label}</div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--ink-2)', marginTop: 2 }}>{m.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* LIVE ATS KEYWORD GAP RADAR */}
+              <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', padding: '12px 14px', borderRadius: 12, background: '#FFFFFF', border: '1px solid var(--border)' }}>
+                <div style={{ flex: '1 1 260px' }}>
+                  <div className="label" style={{ marginBottom: 5 }}>✓ Matched Keywords ({(activeJob.matchedSkills || []).length})</div>
+                  <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                    {(activeJob.matchedSkills || []).slice(0, 10).map((k) => (
+                      <span key={k} className="chip chip-match">✓ {k}</span>
+                    ))}
+                  </div>
+                </div>
+                {(activeJob.missingSkills || []).length > 0 && (
+                  <div style={{ flex: '1 1 240px' }}>
+                    <div className="label" style={{ marginBottom: 5 }}>Honest Missing Keywords (Never Fabricated)</div>
+                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                      {(activeJob.missingSkills || []).slice(0, 6).map((k) => (
+                        <span key={k} className="chip chip-miss">{k}</span>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div
@@ -2577,24 +2817,50 @@ export default function App() {
                     </div>
                     <div className="diff-why">
                       <span>
-                        <strong>Why adjusted:</strong> {b.reason}
+                        <strong>Why adjusted:</strong> {b.reason}{' '}
+                        {/\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(b.useTailored ? b.tailored : b.original) ? (
+                          <span className="badge badge-green" style={{ marginLeft: 5, fontSize: '0.67rem' }}>✓ Quantified Impact</span>
+                        ) : (
+                          <span className="badge badge-amber" style={{ marginLeft: 5, fontSize: '0.67rem' }}>Tip: Add Scale / Number</span>
+                        )}
                       </span>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() =>
-                          updatePacket(activeJob.id, (p) => ({
-                            ...p,
-                            tailoredRoles: p.tailoredRoles.map((r, rIdx) =>
-                              rIdx === ri
-                                ? { ...r, bullets: r.bullets.map((x, bIdx) => (bIdx === bi ? { ...x, useTailored: !x.useTailored } : x)) }
-                                : r
-                            ),
-                          }))
-                        }
-                      >
-                        {b.useTailored ? 'Revert to Original' : 'Use Tailored Version'}
-                      </button>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {b.useTailored && (
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            onClick={() => {
+                              const curr = isCurrentRole(role.dates, role.isCurrent);
+                              const tighter = tightenSingleBullet(b.tailored, role.dates, curr);
+                              updatePacket(activeJob.id, (p) => ({
+                                ...p,
+                                tailoredRoles: p.tailoredRoles.map((r, rIdx) =>
+                                  rIdx === ri ? { ...r, bullets: r.bullets.map((x, bIdx) => (bIdx === bi ? { ...x, tailored: tighter } : x)) } : r
+                                ),
+                              }));
+                              notify('Tightened bullet cleanly while preserving every verified metric.');
+                            }}
+                          >
+                            Tighten to 1 Line
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() =>
+                            updatePacket(activeJob.id, (p) => ({
+                              ...p,
+                              tailoredRoles: p.tailoredRoles.map((r, rIdx) =>
+                                rIdx === ri
+                                  ? { ...r, bullets: r.bullets.map((x, bIdx) => (bIdx === bi ? { ...x, useTailored: !x.useTailored } : x)) }
+                                  : r
+                              ),
+                            }))
+                          }
+                        >
+                          {b.useTailored ? 'Revert to Original' : 'Use Tailored Version'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                   );
@@ -2873,10 +3139,15 @@ export default function App() {
                 )}
 
                 <section className="card stack">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-                    <h3 style={{ fontSize: '1.08rem' }}>
-                      1. Clean ATS Resume ({buildExportData(state.resume, activePacket).pdfFileName})
-                    </h3>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                    <div>
+                      <h3 style={{ fontSize: '1.1rem' }}>
+                        1. Clean ATS Resume ({buildExportData(state.resume, activePacket).pdfFileName})
+                      </h3>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 2 }}>
+                        Template: <strong>{buildExportData(state.resume, activePacket).templateSpec.name}</strong> · 100% selectable ATS text
+                      </div>
+                    </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <button
                         type="button"
@@ -2901,28 +3172,63 @@ export default function App() {
                       </button>
                     </div>
                   </div>
-                  <div className="grid-3">
-                    {RESUME_LAYOUTS.map((l) => (
-                      <button
-                        key={l.id}
-                        type="button"
-                        onClick={() => updatePacket(activeJob.id, (p) => ({ ...p, template: l.id }))}
-                        style={{
-                          textAlign: 'left',
-                          padding: '10px 12px',
-                          borderRadius: 10,
-                          border: `1.5px solid ${activePacket.template === l.id ? 'var(--accent)' : 'var(--border)'}`,
-                          background: activePacket.template === l.id ? 'var(--surface-tint)' : '#fff',
-                        }}
-                      >
-                        <div style={{ fontWeight: 700, fontSize: '0.86rem', color: activePacket.template === l.id ? 'var(--accent)' : 'var(--ink)' }}>
-                          {l.name}
+
+                  {/* AUTOMATIC GIA FINAL RESUME GRADE STRIP (Runs automatically on every final resume!) */}
+                  {giaAutoCritique && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 14,
+                        flexWrap: 'wrap',
+                        padding: '13px 15px',
+                        borderRadius: 14,
+                        background: 'linear-gradient(135deg, #FAF6F2 0%, #FAF4E8 100%)',
+                        border: '1px solid var(--gold-border)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 280px', minWidth: 0 }}>
+                        <GiaCartoonAvatar
+                          state={giaAutoCritique.score >= 90 ? 'celebrating' : 'idle'}
+                          framing="closeup"
+                          size="sm"
+                          customAssets={customAvatarAssets}
+                        />
+                        <div>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <span className={`badge ${giaAutoCritique.score >= 90 ? 'badge-green' : 'badge-gold'}`}>
+                              Gia Final Quality Grade: {giaAutoCritique.grade} ({giaAutoCritique.score}/100)
+                            </span>
+                            <span className="badge badge-gray">Est. {giaAutoCritique.pageEstimate.displayPages}</span>
+                          </div>
+                          <p style={{ fontSize: '0.8rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.48 }}>
+                            <strong>Gia's Final Take:</strong> {giaAutoCritique.realTalk[0]}
+                          </p>
                         </div>
-                        <div style={{ fontSize: '0.74rem', color: 'var(--ink-2)' }}>{l.desc}</div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        disabled={finalAuditBusy}
+                        onClick={handleRunFinalExecutiveAudit}
+                      >
+                        <Sparkles size={12} /> {finalAuditBusy ? 'Auditing...' : 'Re-Run Deep AI Audit'}
                       </button>
-                    ))}
-                  </div>
-                  <div style={{ background: '#f5f0f3', padding: 16, borderRadius: 12, overflowX: 'auto' }}>
+                    </div>
+                  )}
+
+                  {/* 20 INDUSTRY-APPROVED ATS RESUME TEMPLATES */}
+                  <TemplatePickerGallery
+                    activeTemplateId={activePacket.template || 'executive'}
+                    onSelectTemplate={(tplId) => {
+                      updatePacket(activeJob.id, (p) => ({ ...p, template: tplId }));
+                      const chosen = RESUME_LAYOUTS.find((l) => l.id === tplId);
+                      notify(`Applied "${chosen?.name || tplId}" template — ready to export as PDF or Word (.docx).`);
+                    }}
+                  />
+
+                  <div style={{ background: 'var(--bg-soft)', padding: 18, borderRadius: 14, overflowX: 'auto', border: '1px solid var(--border)' }}>
                     <AtsResumePreview resume={state.resume} packet={activePacket} />
                   </div>
                 </section>
