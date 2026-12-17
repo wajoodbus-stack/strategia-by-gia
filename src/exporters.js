@@ -30,9 +30,14 @@ export function buildExportData(resume, packet, layoutOverride = null) {
 
   const hidden = packet?.hiddenSections || {};
 
+  const verifiedHeadline =
+    (c.headline || '').trim() ||
+    (resume.experience?.[0]?.role || '').trim() ||
+    '';
+
   return {
     fullName,
-    headline: packet?.title || c.headline || '',
+    headline: verifiedHeadline,
     contactLine: [c.phone, c.email, c.location, c.linkedin].filter(Boolean).join('  |  '),
     summary: hidden.summary ? '' : (packet?.tailoredSummary ?? resume.summary ?? ''),
     certifications: hidden.certifications ? [] : (resume.certifications || []),

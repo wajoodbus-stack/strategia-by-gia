@@ -1964,9 +1964,12 @@ export function buildTailoredPacket(job, resume) {
     ? topMatched.join(', ')
     : meta.topSkills.join(', ') || 'cross-functional coordination and structured delivery';
 
+  const cleanTargetRole = String(scored.title || '')
+    .split(/\s*(?:,|—|–|\s-\s|\||\(|\bat\b)\s*/i)[0]
+    .trim() || meta.primaryRole;
   const certClause = meta.certShort ? ` Credentials include ${meta.certShort}.` : '';
   const tailoredSummary = scrubAiGiveaways(
-    `${meta.primaryRole} with ${meta.yearsLabel} of experience across organizations including ${meta.primaryEmployer}, delivering dependable outcomes aligned with ${scored.title} priorities.${certClause} Hands-on background in ${toolPhrase}, known for clear cross-functional alignment and practical execution.`,
+    `${meta.primaryRole} with ${meta.yearsLabel} of experience across organizations including ${meta.primaryEmployer}, delivering dependable outcomes aligned with ${cleanTargetRole} priorities.${certClause} Hands-on background in ${toolPhrase}, known for clear cross-functional alignment and practical execution.`,
     false
   );
 

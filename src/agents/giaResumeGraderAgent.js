@@ -45,8 +45,9 @@ export function applyTailoringModeToPacket(packet, job, resume, modeId = 'balanc
     }
   } else if (modeId === 'pivot') {
     const bridge = matched.length ? matched.slice(0, 4).join(', ') : 'cross-functional execution and operational governance';
+    const cleanPivotRole = String(job.title || '').split(/\s*(?:,|—|–|\s-\s|\||\(|\bat\b)\s*/i)[0].trim() || job.title;
     nextSummary = scrubAiGiveaways(
-      `Adaptable ${topRole} transitioning verified strengths in ${bridge} directly into ${job.title} at ${job.company}. Known for structured execution, stakeholder clarity, and measurable quality ownership without hand-holding.`,
+      `Adaptable ${topRole} transitioning verified strengths in ${bridge} directly into ${cleanPivotRole} responsibilities. Known for structured execution, stakeholder clarity, and measurable quality ownership without hand-holding.`,
       false
     );
   }
