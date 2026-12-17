@@ -1,14 +1,14 @@
-// Zero-Knowledge AES-256-GCM Encrypted Gemini AI Key Vault (PBKDF2-SHA256, 310,000 iterations)
-// Plaintext API keys are NEVER stored in source code or public builds.
-// Decrypted only locally in the user browser via private Auto-AI link or Access Code.
+// Zero-Knowledge AES-256-GCM Encrypted Site & Gemini 3.5 AI Vault (PBKDF2-SHA256, 310,000 iterations)
+// Plaintext API keys and passcodes are NEVER stored in source code or public builds.
+// Entering the site passcode unlocks StrateGia and activates built-in Gemini 3.5 AI automatically.
 
 export const ENCRYPTED_AI_VAULT = {
-  v: 2,
+  v: 3,
   alg: "AES-256-GCM",
   iterations: 310000,
-  saltB64: "zA1ruuBtr3mBxd3uhP0PrA==",
-  ivB64: "0OAdEWXQ7FRvpQtI",
-  ciphertextB64: "3kP+cNSTcBoG47LPriF0EXblDUOQ5z8rsr1CUgZvVhu1BoWqgqR79mNTJPSi4ji8yHLBiPsUg8cxFW3UdWe0F0nZi1m68qCGGJC23/T5wqOrEjdI6WVJPTbUtnQ9qpJI63eBMpkhim5PzfPjKXd400Hlaa11a9Biag==",
+  saltB64: "CXYGfLJH/ezCRt+qV7uD2A==",
+  ivB64: "yGAXiL4POCVfVKN0",
+  ciphertextB64: "+eEooCdYMMBP4vmv4EC2INZytzNkqeVZoksb8v77pR7Dqw+4+3MggYZtJYJ064cfOn0C+bVakjcu8l8UXxmFffQ16Pb6hwOxmUJimdi2V22MjLkZeS+n2d4G3sogrUqEbo/EJJYR634hgZKOjRoBaZBCHXI+21RpD1GpHqOaFZjC4a+ZnApr/GKnbTA9sC5i6HZW",
   defaultModel: "gemini-3.5-flash-lite",
 };
 
@@ -22,10 +22,10 @@ function b64ToBytes(b64) {
 export async function unlockBuiltInGeminiKey(accessCode) {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
-    throw new Error("Web Crypto is unavailable. Please open StrateGia over HTTPS.");
+    throw new Error("Secure Web Crypto is unavailable. Please open StrateGia over HTTPS.");
   }
   const code = String(accessCode || "").trim();
-  if (!code) throw new Error("Please enter the AI Access Code.");
+  if (!code) throw new Error("Please enter the site password.");
   const enc = new TextEncoder();
   const keyMaterial = await subtle.importKey("raw", enc.encode(code), { name: "PBKDF2" }, false, ["deriveKey"]);
   const aesKey = await subtle.deriveKey(
@@ -53,6 +53,6 @@ export async function unlockBuiltInGeminiKey(accessCode) {
       defaultModel: parsed.defaultModel || ENCRYPTED_AI_VAULT.defaultModel,
     };
   } catch {
-    throw new Error("Incorrect AI Access Code. Please double-check the code or paste your own Gemini API key below.");
+    throw new Error("Incorrect password. Please try again.");
   }
 }

@@ -16,6 +16,8 @@ import {
   ClipboardPaste,
   Award,
   Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { sanitizeUrl } from './urlUtils.js';
@@ -267,6 +269,10 @@ export default function App() {
   const [vaultCode, setVaultCode] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultMsg, setVaultMsg] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [rememberDevice, setRememberDevice] = useState(true);
+  const [lockFailCount, setLockFailCount] = useState(0);
+  const [lockUntil, setLockUntil] = useState(0);
   const [trackerFilter, setTrackerFilter] = useState('All');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [testMsg, setTestMsg] = useState('');
@@ -298,7 +304,8 @@ export default function App() {
     try {
       if (geminiApiKey) {
         sessionStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
-        localStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
+        if (rememberDevice) localStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
+        else localStorage.removeItem(SS_GEMINI_KEY);
       } else {
         sessionStorage.removeItem(SS_GEMINI_KEY);
         localStorage.removeItem(SS_GEMINI_KEY);
@@ -306,35 +313,7 @@ export default function App() {
       sessionStorage.setItem(SS_GEMINI_MODEL, geminiModel);
       localStorage.setItem(SS_GEMINI_MODEL, geminiModel);
     } catch {}
-  }, [geminiApiKey, geminiModel]);
-
-  // Zero-click automatic Gemini 3.5 AI unlock via private #unlock=... (or ?unlock=...) link; stripped immediately from URL bar
-  useEffect(() => {
-    const rawHash = window.location.hash || '';
-    const hashMatch = rawHash.match(/(?:^#|&)unlock=([^&]+)/i);
-    const searchParams = new URLSearchParams(window.location.search || '');
-    const rawCode = hashMatch ? decodeURIComponent(hashMatch[1]) : searchParams.get('unlock') || '';
-    const code = rawCode.trim();
-    if (!code) return;
-    // Immediately scrub the token from the visible URL bar & browser history
-    try {
-      searchParams.delete('unlock');
-      const cleanQuery = searchParams.toString();
-      window.history.replaceState(null, '', window.location.pathname + (cleanQuery ? `?${cleanQuery}` : ''));
-    } catch {}
-    unlockBuiltInGeminiKey(code)
-      .then((unlocked) => {
-        setGeminiApiKey(unlocked.apiKey);
-        setGeminiModel(unlocked.defaultModel || 'gemini-3.5-flash-lite');
-        setVaultMsg(`✓ Built-in Gemini AI (${unlocked.defaultModel}) unlocked automatically on this device.`);
-        const tid = Date.now();
-        setToasts((t) => [...t, { id: tid, msg: '✓ Gemini 3.5 AI is active! Resumes will automatically tailor and polish with AI.' }]);
-        setTimeout(() => setToasts((t) => t.filter((x) => x.id !== tid)), 4500);
-      })
-      .catch((err) => {
-        setVaultMsg(err?.message || 'Could not unlock AI link.');
-      });
-  }, []);
+  }, [geminiApiKey, geminiModel, rememberDevice]);
 
   // Close any open modal or drawer on Escape key
   useEffect(() => {
@@ -716,6 +695,11 @@ export default function App() {
 
   const handleUnlockBuiltInAi = async (e) => {
     if (e?.preventDefault) e.preventDefault();
+    if (Date.now() < lockUntil) {
+      const secs = Math.ceil((lockUntil - Date.now()) / 1000);
+      setVaultMsg(`Too many attempts. Please wait ${secs} second(s) and try again.`);
+      return;
+    }
     setVaultBusy(true);
     setVaultMsg('');
     try {
@@ -723,13 +707,34 @@ export default function App() {
       setGeminiApiKey(unlocked.apiKey);
       setGeminiModel(unlocked.defaultModel || 'gemini-3.5-flash-lite');
       setVaultCode('');
-      setVaultMsg(`✓ Built-in Gemini AI (${unlocked.defaultModel}) unlocked for this browser session!`);
-      notify(`Gemini AI (${unlocked.defaultModel}) unlocked for this session.`);
+      setLockFailCount(0);
+      setLockUntil(0);
+      setVaultMsg('');
+      notify(`Welcome to StrateGia! Gemini 3.5 AI (${unlocked.defaultModel}) is active.`);
     } catch (err) {
-      setVaultMsg(err.message);
+      const nextFails = lockFailCount + 1;
+      setLockFailCount(nextFails);
+      if (nextFails >= 5) {
+        setLockUntil(Date.now() + 15000);
+        setLockFailCount(0);
+        setVaultMsg('5 incorrect attempts — paused for 15 seconds for security.');
+      } else {
+        setVaultMsg(err.message);
+      }
     } finally {
       setVaultBusy(false);
     }
+  };
+
+  const handleLockWorkspace = () => {
+    try {
+      sessionStorage.removeItem(SS_GEMINI_KEY);
+      localStorage.removeItem(SS_GEMINI_KEY);
+    } catch {}
+    setGeminiApiKey('');
+    setSettingsOpen(false);
+    setVaultCode('');
+    setVaultMsg('');
   };
 
   const handleRunFinalExecutiveAudit = async () => {
@@ -761,6 +766,126 @@ export default function App() {
     () => (activePacket ? auditFinalResumeCraft(activePacket, state.resume) : null),
     [activePacket, state.resume]
   );
+
+  // PRIVATE PASSWORD-LOCKED GATE: Entering the site password decrypts built-in Gemini 3.5 AI automatically!
+  if (!effectiveGeminiKey) {
+    return (
+      <main className="lock-shell" aria-label="StrateGia Private Access Gate">
+        <div className="lock-card stack" style={{ gap: 18 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <div className="lock-icon" aria-hidden="true">
+              <Lock size={22} />
+            </div>
+            <div>
+              <h1 style={{ fontSize: '1.38rem', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                StrateGia<span className="brand-gia-pill">by Gia</span>
+              </h1>
+              <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 2 }}>
+                Private AI Career &amp; Resume Studio
+              </p>
+            </div>
+          </div>
+
+          <p style={{ fontSize: '0.88rem', color: 'var(--ink-2)', lineHeight: 1.55 }}>
+            Enter the invite password to unlock <strong>StrateGia</strong>. Built-in <strong>Gemini 3.5 AI</strong> resume tailoring and executive editing activate automatically as soon as you sign in—no settings or API keys to configure.
+          </p>
+
+          <form onSubmit={handleUnlockBuiltInAi} className="stack" style={{ gap: 12 }}>
+            <div>
+              <label className="label" htmlFor="site-password-input">
+                Invite Password
+              </label>
+              <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                <input
+                  id="site-password-input"
+                  type={showPass ? 'text' : 'password'}
+                  className="input"
+                  autoComplete="current-password"
+                  autoFocus
+                  placeholder="Enter password to unlock"
+                  value={vaultCode}
+                  onChange={(e) => setVaultCode(e.target.value)}
+                  style={{ paddingRight: 44, fontSize: '16px' }}
+                />
+                <button
+                  type="button"
+                  aria-label={showPass ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowPass((v) => !v)}
+                  style={{
+                    position: 'absolute',
+                    right: 8,
+                    background: 'transparent',
+                    border: 'none',
+                    color: 'var(--ink-2)',
+                    padding: 6,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                  }}
+                >
+                  {showPass ? <EyeOff size={17} /> : <Eye size={17} />}
+                </button>
+              </div>
+            </div>
+
+            <label
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: '0.83rem',
+                color: 'var(--ink-2)',
+                cursor: 'pointer',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={rememberDevice}
+                onChange={(e) => setRememberDevice(e.target.checked)}
+              />
+              Keep me unlocked on this device
+            </label>
+
+            {vaultMsg && (
+              <div
+                role="alert"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: 'var(--red-bg)',
+                  border: '1px solid var(--red-border)',
+                  color: 'var(--red-text)',
+                  fontSize: '0.82rem',
+                  fontWeight: 600,
+                }}
+              >
+                {vaultMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={vaultBusy || !vaultCode.trim()}
+              style={{ width: '100%', justifyContent: 'center', minHeight: 46, fontSize: '0.94rem' }}
+            >
+              <Lock size={15} /> {vaultBusy ? 'Unlocking StrateGia & Gemini AI...' : 'Unlock StrateGia →'}
+            </button>
+          </form>
+
+          <ul className="lock-list" style={{ borderTop: '1px solid var(--border)', paddingTop: 14 }}>
+            <li>
+              <Sparkles size={15} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
+              <span><strong>Built-In Gemini 3.5 AI:</strong> Automatically tailors and executive-edits every resume bullet once unlocked.</span>
+            </li>
+            <li>
+              <ShieldCheck size={15} style={{ color: 'var(--green-text)', flexShrink: 0, marginTop: 2 }} />
+              <span><strong>AES-256-GCM Encrypted:</strong> Protected client-side so your resume and AI access stay private in your browser.</span>
+            </li>
+          </ul>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <div>
@@ -797,17 +922,14 @@ export default function App() {
             >
               <Upload size={14} /> Upload Your Resume
             </button>
-            {effectiveGeminiKey ? (
-              <span className="badge badge-green" title={`Gemini AI active (${geminiModel}) — automatically tailoring & polishing resumes`}>
-                <Sparkles size={12} /> ✓ Gemini 3.5 AI Active
-              </span>
-            ) : (
-              <span className="badge badge-green" title="Resumes are parsed and stored 100% locally in your browser">
-                <ShieldCheck size={12} /> 100% Private · Local
-              </span>
-            )}
+            <span className="badge badge-green" title={`Gemini AI active (${geminiModel}) — automatically tailoring & polishing resumes`}>
+              <Sparkles size={12} /> ✓ Gemini 3.5 AI Active
+            </span>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={handleLockWorkspace} title="Lock StrateGia">
+              <Lock size={13} /> Lock
             </button>
           </div>
         </div>
@@ -2718,11 +2840,11 @@ export default function App() {
               }}
             >
               <strong style={{ color: 'var(--green-text)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                <ShieldCheck size={15} /> Local-First Privacy by StrateGia
+                <ShieldCheck size={15} /> Private, Password-Protected Workspace
               </strong>
+              <div>• Protected by AES-256-GCM encryption (PBKDF2-SHA256, 310,000 iterations)</div>
+              <div>• Built-in <strong>Gemini 3.5 AI</strong> is unlocked automatically—zero API keys to configure</div>
               <div>• Your uploaded resume, job matches, and edits stay 100% in your own browser</div>
-              <div>• Zero accounts, zero servers, zero trackers or analytics</div>
-              <div>• Optional Gemini API key stays in session memory only (clears when tab closes) &amp; uses header auth</div>
             </div>
 
             <div
@@ -2733,63 +2855,23 @@ export default function App() {
                 border: '1px solid var(--border-strong)',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
                 <strong style={{ fontSize: '0.88rem', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Sparkles size={15} /> Built-In Gemini 3.5 AI Studio (Encrypted Vault)
+                  <Sparkles size={15} /> Built-In Gemini 3.5 AI Studio
                 </strong>
-                {effectiveGeminiKey && <span className="badge badge-green">✓ Active ({geminiModel})</span>}
+                <span className="badge badge-green">✓ Active ({geminiModel})</span>
               </div>
-              <p style={{ fontSize: '0.79rem', color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>
-                StrateGia includes a pre-loaded Gemini 3.5 Flash Lite API key protected with AES-256-GCM encryption so it can never be scraped from public code. Enter your AI Access Code once to unlock live Gemini AI resume tailoring and Final Executive Editorial Polish for this session.
+              <p style={{ fontSize: '0.79rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                Gemini AI automatically tailors and executive-edits your resume bullets on Steps 3 &amp; 4, with automatic multi-model fallback if Google has momentary demand spikes.
               </p>
-              <form onSubmit={handleUnlockBuiltInAi} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <input
-                  id="builtin-ai-code-input"
-                  type="password"
-                  className="input"
-                  style={{ flex: '1 1 200px' }}
-                  placeholder="Enter AI Access Code"
-                  value={vaultCode}
-                  onChange={(e) => setVaultCode(e.target.value)}
-                />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={vaultBusy || !vaultCode.trim()}>
-                  <Lock size={13} /> {vaultBusy ? 'Unlocking...' : 'Unlock Built-In Gemini AI'}
-                </button>
-              </form>
-              {vaultMsg && (
-                <p
-                  role="status"
-                  style={{
-                    fontSize: '0.79rem',
-                    marginTop: 8,
-                    fontWeight: 600,
-                    color: vaultMsg.startsWith('✓') ? 'var(--green-text)' : 'var(--red-text)',
-                  }}
-                >
-                  {vaultMsg}
-                </p>
-              )}
-            </div>
-
-            <div>
-              <label className="label" htmlFor="gemini-key-input">
-                Or Paste Your Own Gemini API Key (Session-Only — Never Saved to Disk)
-              </label>
-              <input
-                id="gemini-key-input"
-                type="password"
-                className="input"
-                placeholder="Paste your Gemini API key from aistudio.google.com/apikey"
-                value={geminiApiKey}
-                onChange={(e) => setGeminiApiKey(e.target.value)}
-              />
             </div>
 
             <div>
               <label className="label" htmlFor="gemini-model-select">Gemini Model</label>
               <select id="gemini-model-select" className="select" value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
                 <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Recommended · Fast)</option>
-                <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+                <option value="gemini-3.5-flash">gemini-3.5-flash (Deeper Reasoning)</option>
+                <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
                 <option value="gemini-flash-latest">gemini-flash-latest</option>
               </select>
             </div>
