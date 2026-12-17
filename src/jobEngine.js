@@ -1866,10 +1866,29 @@ export function verifyTruthLockedNumbers(candidateText, verifiedSourceText) {
   };
 }
 
-// Resilient Gemini JSON Caller with automatic model fallback on 503/429 high-demand spikes
+export const VERCEL_PROXY_TOKEN = '__VERCEL_PROXY__';
+
+// Resilient Gemini JSON Caller with Vercel /api/gemini proxy support + automatic multi-model fallback on 503/429 spikes
 export async function callGeminiJsonWithFallback(prompt, apiKey, preferredModel = 'gemini-3.5-flash-lite') {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('No Gemini API key configured.');
+
+  // When running on Vercel with server-side GEMINI_API_KEY, route securely through /api/gemini (key never leaves server)
+  if (key === VERCEL_PROXY_TOKEN) {
+    const res = await fetch('/api/gemini', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt,
+        model: preferredModel || 'gemini-3.5-flash-lite',
+        responseMimeType: 'application/json',
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data?.error || `Vercel AI Proxy HTTP ${res.status}`);
+    const cleaned = String(data?.text || '').replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+    return { parsed: JSON.parse(cleaned || '{}'), modelUsed: data?.modelUsed || preferredModel };
+  }
 
   const candidates = [
     ...new Set([

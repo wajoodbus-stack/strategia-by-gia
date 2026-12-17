@@ -35,6 +35,7 @@ import {
   refinePacketWithGemini,
   auditHumanTone,
   getProfileMeta,
+  VERCEL_PROXY_TOKEN,
 } from './jobEngine.js';
 import {
   RESUME_LAYOUTS,
@@ -273,6 +274,7 @@ export default function App() {
   const [rememberDevice, setRememberDevice] = useState(true);
   const [lockFailCount, setLockFailCount] = useState(0);
   const [lockUntil, setLockUntil] = useState(0);
+  const [serverProxyActive, setServerProxyActive] = useState(false);
   const [trackerFilter, setTrackerFilter] = useState('All');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [testMsg, setTestMsg] = useState('');
@@ -293,6 +295,23 @@ export default function App() {
   const backupInputRef = useRef(null);
   const autoAiAttemptedRef = useRef(new Set());
   const inFlightAiRef = useRef(false);
+
+  // Detect Vercel server-side /api/gemini proxy automatically (if configured on Vercel, no password is needed!)
+  useEffect(() => {
+    let active = true;
+    fetch('/api/gemini', { method: 'GET' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.configured && data?.mode === 'vercel-proxy') {
+          setServerProxyActive(true);
+          if (data.defaultModel) setGeminiModel(data.defaultModel);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -605,7 +624,7 @@ export default function App() {
     setStep(3);
   };
 
-  const effectiveGeminiKey = geminiApiKey.trim();
+  const effectiveGeminiKey = serverProxyActive ? VERCEL_PROXY_TOKEN : geminiApiKey.trim();
 
   const handleGeminiRefine = async () => {
     if (!effectiveGeminiKey) {
@@ -928,9 +947,11 @@ export default function App() {
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
             </button>
-            <button type="button" className="btn btn-outline btn-sm" onClick={handleLockWorkspace} title="Lock StrateGia">
-              <Lock size={13} /> Lock
-            </button>
+            {!serverProxyActive && (
+              <button type="button" className="btn btn-outline btn-sm" onClick={handleLockWorkspace} title="Lock StrateGia">
+                <Lock size={13} /> Lock
+              </button>
+            )}
           </div>
         </div>
 
@@ -2895,19 +2916,30 @@ export default function App() {
                   if (!k) return setTestMsg('Leave blank to use Built-In Smart Mode (no key required).');
                   setTestMsg('Testing...');
                   try {
-                    const r = await fetch(
-                      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
-                      {
+                    if (serverProxyActive) {
+                      const r = await fetch('/api/gemini', {
                         method: 'POST',
-                        headers: {
-                          'Content-Type': 'application/json',
-                          'x-goog-api-key': k,
-                        },
-                        body: JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }] }),
-                      }
-                    );
-                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-                    setTestMsg(`Connected cleanly to ${geminiModel} via header auth!`);
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ prompt: 'Reply OK', model: geminiModel, responseMimeType: 'text/plain' }),
+                      });
+                      const d = await r.json().catch(() => ({}));
+                      if (!r.ok) throw new Error(d?.error || `HTTP ${r.status}`);
+                      setTestMsg(`Connected cleanly to ${d?.modelUsed || geminiModel} via Vercel secure server proxy!`);
+                    } else {
+                      const r = await fetch(
+                        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`,
+                        {
+                          method: 'POST',
+                          headers: {
+                            'Content-Type': 'application/json',
+                            'x-goog-api-key': k,
+                          },
+                          body: JSON.stringify({ contents: [{ parts: [{ text: 'OK' }] }] }),
+                        }
+                      );
+                      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                      setTestMsg(`Connected cleanly to ${geminiModel} via header auth!`);
+                    }
                   } catch (err) {
                     setTestMsg(`Failed: ${err.message}`);
                   }
