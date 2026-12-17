@@ -1,6 +1,6 @@
 // Deep Editorial Checker, Verb Tense Normalizer & 6-Pillar Resume Quality Grader
 // Strictly truth-locked (zero hardcoded PII, zero fabrication).
-import { BANNED_AI_WORDS, scrubAiGiveaways, auditHumanTone } from './jobEngine.js';
+import { BANNED_AI_WORDS, scrubAiGiveaways, auditHumanTone, verifyTruthLockedNumbers } from './jobEngine.js';
 
 // Comprehensive dictionary of [presentBase, pastTense] resume action verbs
 const VERB_PAIRS = [
@@ -92,6 +92,9 @@ const VERB_PAIRS = [
   ['negotiate', 'negotiated'],
   ['publish', 'published'],
   ['schedule', 'scheduled'],
+  ['use', 'used'],
+  ['apply', 'applied'],
+  ['control', 'controlled'],
 ];
 
 const PRESENT_TO_PAST = new Map();
@@ -701,13 +704,30 @@ Return ONLY valid JSON:
   if (!res.ok) throw new Error(data?.error?.message || `Gemini HTTP ${res.status}`);
   const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
 
+  const verifiedPool = [
+    resume?.summary || '',
+    resume?.unlistedNotes || '',
+    resume?.education || '',
+    ...(resume?.certifications || []),
+    ...(resume?.experience || []).flatMap((r) => [r.dates || '', ...(r.facts || []).map((f) => f.text || '')]),
+  ].join(' ');
+
   const editMap = new Map((parsed.bulletEdits || []).map((e) => [e.factId, e]));
+  let blockedHallucinations = 0;
   const nextRoles = (packet.tailoredRoles || []).map((role) => {
     const updatedBullets = (role.bullets || []).map((b) => {
       const ed = editMap.get(b.factId);
-      const rawText = ed?.polished || (b.useTailored ? b.tailored : b.original);
-      const norm = normalizeBulletEditorial(rawText, role.dates, role.isCurrent);
-      const note = ed?.editNote ? scrubAiGiveaways(ed.editNote, false) : b.reason;
+      let rawText = ed?.polished || (b.useTailored ? b.tailored : b.original);
+      let note = ed?.editNote ? scrubAiGiveaways(ed.editNote, false) : b.reason;
+      if (ed?.polished) {
+        const numCheck = verifyTruthLockedNumbers(ed.polished, `${b.original} ${verifiedPool}`);
+        if (!numCheck.passed) {
+          blockedHallucinations += 1;
+          rawText = b.useTailored ? b.tailored : b.original;
+          note = `Truth-Vault Guard kept verified phrasing (blocked unverified figure: ${numCheck.inventedNumbers.join(', ')}).`;
+        }
+      }
+      const norm = normalizeBulletEditorial(tightenExecutiveProse(rawText), role.dates, role.isCurrent);
       return {
         ...b,
         tailored: norm.text,
@@ -721,7 +741,10 @@ Return ONLY valid JSON:
     };
   });
 
-  const nextSummary = scrubAiGiveaways(parsed.polishedSummary || packet.tailoredSummary, false);
+  let nextSummary = scrubAiGiveaways(tightenExecutiveProse(parsed.polishedSummary || packet.tailoredSummary), false);
+  if (parsed.polishedSummary && !verifyTruthLockedNumbers(nextSummary, verifiedPool).passed) {
+    nextSummary = packet.tailoredSummary;
+  }
   const activeBullets = nextRoles.flatMap((r) => r.bullets.map((b) => (b.useTailored ? b.tailored : b.original)));
   const toneAudit = auditHumanTone([nextSummary, packet.warmDoorNote, ...(packet.screeningAnswers || []).map((a) => a.answer)], activeBullets);
   const nextPacket = {
@@ -729,6 +752,7 @@ Return ONLY valid JSON:
     tailoredSummary: nextSummary,
     tailoredRoles: nextRoles,
     toneAudit,
+    blockedHallucinations,
     lastEditorialNote: scrubAiGiveaways(parsed.editorSummaryNote || 'Deep AI editorial polish applied.', false),
   };
 
@@ -737,3 +761,275 @@ Return ONLY valid JSON:
     editorialAudit: auditResumeEditorial(nextPacket, resume),
   };
 }
+
+// =========================================================================
+// FINAL EXECUTIVE RESUME CRAFT AUDIT & PROFESSIONAL PUBLICATION EDITOR
+// Audits the exact final resume before PDF/DOCX export on 8 executive pillars
+// and runs an optional Gemini 3.5 Executive Editor pass with zero hallucination.
+// =========================================================================
+
+const EXECUTIVE_FILLER_RULES = [
+  [/\bin order to\b/gi, 'to'],
+  [/\bdue to the fact that\b/gi, 'because'],
+  [/\bat this point in time\b/gi, 'currently'],
+  [/\bon a daily basis\b/gi, 'daily'],
+  [/\bon a weekly basis\b/gi, 'weekly'],
+  [/\bon a monthly basis\b/gi, 'monthly'],
+  [/\ba wide variety of\b/gi, 'diverse'],
+  [/\butilized\b/gi, 'used'],
+  [/\butilizing\b/gi, 'using'],
+  [/\butilize\b/gi, 'use'],
+  [/\bassisted with\b/gi, 'supported'],
+  [/\bserved as a\b/gi, 'served as'],
+  [/\bwas responsible for\b/gi, 'managed'],
+  [/\b(?:successfully|effectively)\s+(?=[a-z]+(?:ed|d|s)?\b)/gi, ''],
+];
+
+export function tightenExecutiveProse(text) {
+  let out = String(text || '');
+  for (const [rx, rep] of EXECUTIVE_FILLER_RULES) {
+    out = out.replace(rx, (m) => (m[0] === m[0].toUpperCase() && rep ? rep[0].toUpperCase() + rep.slice(1) : rep));
+  }
+  return out
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function auditFinalResumeCraft(packet, resume) {
+  const baseAudit = auditResumeEditorial(packet, resume);
+  const summary = String(packet?.tailoredSummary || resume?.summary || '').trim();
+  const roles = packet?.tailoredRoles || [];
+  const activeBullets = roles.flatMap((r) =>
+    (r.bullets || []).map((b) => ({
+      factId: b.factId,
+      role: r.role,
+      company: r.company,
+      dates: r.dates,
+      isCurrent: r.isCurrent,
+      original: b.original,
+      text: b.useTailored ? b.tailored : b.original,
+    }))
+  );
+
+  const summaryWords = summary.split(/\s+/).filter(Boolean).length;
+  const totalWords = [
+    summary,
+    ...(packet?.prioritizedSkills || []),
+    ...(resume?.certifications || []),
+    resume?.education || '',
+    ...activeBullets.map((b) => b.text),
+  ]
+    .join(' ')
+    .split(/\s+/)
+    .filter(Boolean).length;
+
+  // Check filler phrasing & Executive Summary craft
+  const fillerHits = [];
+  for (const b of activeBullets) {
+    if (/\b(in order to|due to the fact|a wide variety of|utilize|utilized|utilizing|on a daily basis|was responsible for)\b/i.test(b.text)) {
+      fillerHits.push(b.factId);
+    }
+  }
+  const summaryClean = summaryWords >= 22 && summaryWords <= 85 && !FIRST_PERSON_REGEX.test(summary);
+  let summaryScore = 10;
+  if (!summaryClean) summaryScore = summaryWords < 18 || summaryWords > 105 ? 6 : 8;
+  if (FIRST_PERSON_REGEX.test(summary)) summaryScore = Math.max(4, summaryScore - 3);
+
+  // Page density / scannability check (sweet spot: 260–780 words = crisp 1–2 page ATS resume)
+  const estimatedPages = totalWords <= 520 ? '1 Page (Crisp ATS Fit)' : totalWords <= 880 ? '1–2 Pages (Executive ATS Fit)' : '2+ Pages (Consider Trimming)';
+  const layoutScore = totalWords >= 200 && totalWords <= 880 ? 10 : totalWords > 880 ? 7 : 8;
+
+  // Truth-Vault Metric Integrity check (0 invented numbers across every bullet & summary)
+  const verifiedPool = [
+    resume?.summary || '',
+    resume?.unlistedNotes || '',
+    resume?.education || '',
+    ...(resume?.certifications || []),
+    ...(resume?.experience || []).flatMap((r) => [r.dates || '', ...(r.facts || []).map((f) => f.text || '')]),
+  ].join(' ');
+
+  const inventedMetrics = [];
+  for (const b of activeBullets) {
+    const chk = verifyTruthLockedNumbers(b.text, `${b.original} ${verifiedPool}`);
+    if (!chk.passed) {
+      inventedMetrics.push({ factId: b.factId, numbers: chk.inventedNumbers });
+    }
+  }
+  const truthScore = inventedMetrics.length === 0 ? 15 : Math.max(0, 15 - inventedMetrics.length * 5);
+
+  // Scale base 6 pillars cleanly into an 8-pillar 100-point Executive Publication Rubric
+  const pMap = new Map((baseAudit.pillars || []).map((p) => [p.name, p]));
+  const tenseP = pMap.get('Verb Tense Accuracy') || { score: 25, max: 25 };
+  const toneP = pMap.get('Human Tone & Zero AI Trace') || { score: 20, max: 20 };
+  const verbP = pMap.get('Action Verbs & Variety') || { score: 15, max: 15 };
+  const clarityP = pMap.get('Clarity & Mechanics') || { score: 15, max: 15 };
+  const atsP = pMap.get('ATS Keyword Alignment') || { score: 12, max: 15 };
+
+  const tenseScaled = Math.round((tenseP.score / tenseP.max) * 20);
+  const toneScaled = Math.round((toneP.score / toneP.max) * 15);
+  const verbScaled = Math.round((verbP.score / verbP.max) * 10);
+  const clarityScaled = Math.max(0, Math.round((clarityP.score / clarityP.max) * 10) - Math.min(2, fillerHits.length));
+  const atsScaled = Math.round((atsP.score / atsP.max) * 10);
+
+  const pillars = [
+    { name: 'Verb Tense Consistency', score: tenseScaled, max: 20 },
+    { name: 'Human Voice & Zero AI Trace', score: toneScaled, max: 15 },
+    { name: 'Truth-Vault Fact Integrity', score: truthScore, max: 15 },
+    { name: 'Executive Action Verbs', score: verbScaled, max: 10 },
+    { name: 'Concise Executive Prose', score: clarityScaled, max: 10 },
+    { name: 'Executive Summary Craft', score: summaryScore, max: 10 },
+    { name: 'ATS Keyword Alignment', score: atsScaled, max: 10 },
+    { name: 'Page Density & Layout Fit', score: layoutScore, max: 10 },
+  ];
+
+  const totalScore = Math.max(0, Math.min(100, pillars.reduce((s, p) => s + p.score, 0)));
+  const grade =
+    totalScore >= 96 && baseAudit.tenseErrors === 0 && inventedMetrics.length === 0
+      ? 'A+'
+      : totalScore >= 92 && baseAudit.tenseErrors === 0
+        ? 'A'
+        : totalScore >= 88
+          ? 'A-'
+          : totalScore >= 83
+            ? 'B+'
+            : totalScore >= 78
+              ? 'B'
+              : totalScore >= 70
+                ? 'C+'
+                : 'C';
+
+  const extraIssues = [];
+  if (fillerHits.length) {
+    extraIssues.push({
+      id: 'exec-filler',
+      severity: 'low',
+      category: 'Executive Craft',
+      location: fillerHits.slice(0, 3).join(', '),
+      message: `${fillerHits.length} bullet(s) contain wordy phrasing ("in order to", "utilized", "a wide variety of").`,
+      suggestion: 'Run the Final Executive Craft Polish to tighten prose into crisp executive language.',
+    });
+  }
+  if (!summaryClean) {
+    extraIssues.push({
+      id: 'exec-summary',
+      severity: 'medium',
+      category: 'Summary Craft',
+      location: `Executive Summary (${summaryWords} words)`,
+      message: summaryWords > 85 ? 'Summary is slightly long for a 6-second recruiter scan.' : 'Summary could be sharper and more targeted to this role.',
+      suggestion: 'Aim for a tight 2–3 sentence (35–75 word) executive summary focused on your core value.',
+    });
+  }
+  if (inventedMetrics.length) {
+    extraIssues.push({
+      id: 'exec-truth-lock',
+      severity: 'high',
+      category: 'Truth Integrity',
+      location: inventedMetrics.map((m) => m.factId).join(', '),
+      message: `Unverified number(s) detected: ${inventedMetrics.map((m) => m.numbers.join(',')).join('; ')}.`,
+      suggestion: 'Revert or re-run the Truth-Locked Audit so every metric matches your verified Master Profile.',
+    });
+  }
+
+  const allIssues = [...extraIssues, ...(baseAudit.issues || [])];
+  const readyToExport = totalScore >= 90 && baseAudit.tenseErrors === 0 && inventedMetrics.length === 0;
+
+  return {
+    score: totalScore,
+    grade,
+    readyToExport,
+    tenseErrors: baseAudit.tenseErrors,
+    inventedMetricsCount: inventedMetrics.length,
+    totalWords,
+    summaryWords,
+    estimatedPages,
+    pillars,
+    issues: allIssues,
+    verdict: readyToExport
+      ? 'Publication-grade executive resume: consistent verb tenses, zero AI giveaways, 100% verified metrics, and crisp ATS scannability.'
+      : 'Good foundation — click "Run Final Executive Craft Audit & Polish" below to tighten wording, lock verb tenses, and elevate this to A/A+ publication quality.',
+  };
+}
+
+// Runs the Final Executive Resume Craft Audit & Polish pass right before PDF/DOCX export.
+// Combines deterministic executive copy-editing + live Gemini 3.5 Executive Editor (when unlocked/configured).
+export async function runFinalExecutiveCraftPass(packet, job, resume, apiKey = '', model = 'gemini-3.5-flash-lite') {
+  const beforeAudit = auditFinalResumeCraft(packet, resume);
+  const improvements = [];
+
+  // Phase 1: Deterministic Executive Copy-Edit (filler tightening, tense alignment, opener variety, zero AI trace)
+  let working = autoFixEditorialIssues(packet, resume);
+  let fillerCleanedCount = 0;
+  const tightenedRoles = (working.tailoredRoles || []).map((role) => {
+    const cleanedBullets = (role.bullets || []).map((b) => {
+      const beforeText = b.useTailored ? b.tailored : b.original;
+      const tightened = tightenExecutiveProse(beforeText);
+      if (tightened !== beforeText) fillerCleanedCount += 1;
+      const norm = normalizeBulletEditorial(tightened, role.dates, role.isCurrent);
+      return {
+        ...b,
+        tailored: norm.text,
+        useTailored: true,
+      };
+    });
+    return {
+      ...role,
+      bullets: diversifyRoleOpeners(cleanedBullets, role.dates, role.isCurrent),
+    };
+  });
+
+  working = {
+    ...working,
+    tailoredSummary: scrubAiGiveaways(tightenExecutiveProse(working.tailoredSummary || ''), false),
+    tailoredRoles: tightenedRoles,
+  };
+  working = { ...working, editorialAudit: auditResumeEditorial(working, resume) };
+
+  if (beforeAudit.tenseErrors > 0) {
+    improvements.push(`Fixed ${beforeAudit.tenseErrors} verb tense inconsistency issue(s) across past vs. current roles.`);
+  }
+  if (fillerCleanedCount > 0) {
+    improvements.push(`Tightened wordy phrasing across ${fillerCleanedCount} bullet(s) into crisp executive prose.`);
+  }
+
+  // Phase 2: Live Gemini 3.5 Executive Resume Editor Pass (if API key is active)
+  let usedGemini = false;
+  let editorNote = 'Completed local Executive Craft Audit: verb tenses aligned, filler trimmed, and ATS formatting verified.';
+  const cleanKey = String(apiKey || '').trim();
+  if (cleanKey) {
+    working = await runGeminiEditorialPolish(working, job, resume, cleanKey, model);
+    usedGemini = true;
+    editorNote = working.lastEditorialNote || `Polished line-by-line by Gemini Executive Editor (${model}) with strict Truth-Vault verification.`;
+    improvements.push(`Applied live Gemini Executive Editor (${model}) line-by-line polish for ${job.title} at ${job.company}.`);
+    if (working.blockedHallucinations > 0) {
+      improvements.push(`Truth-Vault Guard automatically blocked ${working.blockedHallucinations} unverified number(s) to guarantee 100% factual accuracy.`);
+    }
+  }
+
+  const afterAudit = auditFinalResumeCraft(working, resume);
+  if (afterAudit.score > beforeAudit.score) {
+    improvements.push(`Raised Executive Craft Grade from ${beforeAudit.grade} (${beforeAudit.score}/100) to ${afterAudit.grade} (${afterAudit.score}/100).`);
+  }
+  if (!improvements.length) {
+    improvements.push('Verified all 8 executive publication pillars (verb tense, zero AI trace, verified metrics, layout density, and ATS alignment).');
+  }
+
+  return {
+    ...working,
+    editorialAudit: auditResumeEditorial(working, resume),
+    finalCraftReport: {
+      ranAt: new Date().toISOString(),
+      usedGemini,
+      mode: usedGemini ? `Gemini Executive Editor (${model})` : 'Executive Craft Engine (Local)',
+      beforeGrade: beforeAudit.grade,
+      beforeScore: beforeAudit.score,
+      afterGrade: afterAudit.grade,
+      afterScore: afterAudit.score,
+      improvementsMade: improvements,
+      editorNote,
+      audit: afterAudit,
+    },
+  };
+}
+

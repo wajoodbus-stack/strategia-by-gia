@@ -154,16 +154,23 @@ function extractPageLinesWithColumnDetection(content, pageW) {
     const leftItems = nonSpanning.filter((it) => it.x + it.w / 2 < bestGap.x);
     const rightItems = nonSpanning.filter((it) => it.x + it.w / 2 >= bestGap.x);
 
-    if (leftItems.length >= 6 && rightItems.length >= 10) {
+    if (leftItems.length >= 4 && rightItems.length >= 8) {
       const spanLines = spanning.length ? rowsToStructuredLines(groupItemsIntoRows(spanning)) : [];
       const leftLines = rowsToStructuredLines(groupItemsIntoRows(leftItems));
       const rightLines = rowsToStructuredLines(groupItemsIntoRows(rightItems));
-      return [...spanLines, '', ...leftLines, '', ...rightLines];
+      return { isTwoCol: true, gutterX: bestGap.x, spanLines, leftLines, rightLines, singleLines: [] };
     }
   }
 
   // Single-column page
-  return rowsToStructuredLines(groupItemsIntoRows(items));
+  return {
+    isTwoCol: false,
+    gutterX: -1,
+    spanLines: [],
+    leftLines: [],
+    rightLines: [],
+    singleLines: rowsToStructuredLines(groupItemsIntoRows(items)),
+  };
 }
 
 // Extract clean line-preserving plain text from a .docx Blob/ArrayBuffer
@@ -211,19 +218,44 @@ export async function extractDocxText(arrayBuffer) {
     .join('\n');
 }
 
-// Extract clean reading-order text from a PDF ArrayBuffer using column-aware pdfjs-dist
+// Extract clean reading-order text from a PDF ArrayBuffer using multi-page column-aware pdfjs-dist
 export async function extractPdfText(arrayBuffer) {
   const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer), isEvalSupported: false });
   const pdf = await loadingTask.promise;
-  const allLines = [];
+  const pages = [];
 
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
     const vp = page.getViewport({ scale: 1 });
     const content = await page.getTextContent();
-    const lines = extractPageLinesWithColumnDetection(content, vp.width);
-    allLines.push(...lines, '');
+    pages.push(extractPageLinesWithColumnDetection(content, vp.width));
   }
+
+  const hasTwoCol = pages.some((pg) => pg.isTwoCol);
+  const allLines = [];
+
+  if (hasTwoCol) {
+    // Stitch multi-page 2-column layouts cleanly: banners -> all left sidebar sections -> all right main-column sections
+    // This guarantees Page 2's sidebar (e.g. Languages/Awards) never interrupts Page 1's Work Experience flowing onto Page 2!
+    const allSpan = [];
+    const allLeft = [];
+    const allRight = [];
+    for (const pg of pages) {
+      if (pg.isTwoCol) {
+        if (pg.spanLines.length) allSpan.push(...pg.spanLines, '');
+        if (pg.leftLines.length) allLeft.push(...pg.leftLines, '');
+        if (pg.rightLines.length) allRight.push(...pg.rightLines, '');
+      } else if (pg.singleLines.length) {
+        allRight.push(...pg.singleLines, '');
+      }
+    }
+    allLines.push(...allSpan, '', ...allLeft, '', ...allRight);
+  } else {
+    for (const pg of pages) {
+      allLines.push(...pg.singleLines, '');
+    }
+  }
+
   const combined = allLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
   if (combined.length < 40) {
     throw new Error('This PDF looks like a scanned image with no selectable text. Please upload a text-based PDF/Word (.docx) file or paste your resume text.');
@@ -258,20 +290,21 @@ export async function extractTextFromFile(file) {
 
 const SECTION_PATTERNS = {
   summary: /^(professional summary|summary|executive summary|profile|about me|about|career summary|career overview|objective)\b[:\s]*$/i,
-  experience: /^(work experience|professional experience|experience|employment history|career history|relevant experience)\b[:\s]*$/i,
-  skills: /^(technical skills|technical proficiencies|skills|core competencies|competencies|expertise|areas of expertise|core skills|key skills|skills\s*&\s*tools|tools\s*&\s*technologies|technologies|proficiencies)\b[:\s]*$/i,
-  certifications: /^(certifications|licenses\s*&\s*certifications|credentials|certificates|licenses)\b[:\s]*$/i,
+  experience: /^(work experience|professional experience|experience|employment history|career history|relevant experience|clinical experience|leadership experience)\b[:\s]*$/i,
+  skills: /^(technical skills|technical proficiencies|skills|core competencies|competencies|expertise|areas of expertise|core skills|key skills|skills\s*&\s*tools|tools\s*&\s*technologies|technologies|proficiencies|clinical\s*&\s*regulatory\s*systems)\b[:\s]*$/i,
+  certifications: /^(certifications|licenses\s*&\s*certifications|licenses|credentials|certificates|certifications\s*&\s*licenses)\b[:\s]*$/i,
   clearance: /^(clearance|security clearance|clearances)\b[:\s]*$/i,
   contact: /^(contact|contact information|contact info|details)\b[:\s]*$/i,
   education: /^(education|academic background|degrees)\b[:\s]*$/i,
-  projects: /^(projects|selected projects|key projects)\b[:\s]*$/i,
+  projects: /^(projects|selected projects|key projects|publications|publications\s*&\s*presentations)\b[:\s]*$/i,
+  extras: /^(languages|awards|honors|honors\s*&\s*awards|volunteer|volunteering|affiliations|professional affiliations|references)\b[:\s]*$/i,
 };
 
 const DATE_RANGE_RX =
   /\b((?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}|\d{1,2}\/\d{4}|(?:19|20)\d{2})\s*(?:[-–—]|to)\s*((?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+\d{4}|\d{1,2}\/\d{4}|(?:19|20)\d{2}|Present|Current|Now)\b/i;
 
 const JOB_TITLE_HINT_RX =
-  /\b(manager|specialist|coordinator|administrator|engineer|developer|analyst|director|consultant|designer|architect|lead|associate|intern|assistant|officer|writer|editor|recruiter|nurse|attorney|paralegal|strategist|planner|buyer|representative|executive|supervisor|technician|scientist|researcher|owner|scrum master)\b/i;
+  /\b(manager|specialist|coordinator|administrator|engineer|developer|analyst|director|consultant|designer|architect|lead|associate|intern|assistant|officer|writer|editor|recruiter|nurse|attorney|paralegal|strategist|planner|buyer|representative|executive|supervisor|technician|scientist|researcher|owner|scrum master|monitor|auditor|counsel)\b/i;
 
 const LOCATION_SUFFIX_RX = /,\s*(?:AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b/;
 
@@ -303,7 +336,17 @@ function splitBlocks(lines) {
         cur = [];
       }
     } else {
-      cur.push(l.trim());
+      const clean = l.trim();
+      if (
+        cur.length &&
+        (/(?:\((?:19|20)\d{2}\)|\b(?:19|20)\d{2}\b|\b(?:Certified|Certification|License|Licensed)\b)[.]?$/i.test(cur[cur.length - 1]) ||
+          /^[\u2022•\-\*▪◦‣]/.test(clean))
+      ) {
+        blocks.push(cur.join(' ').replace(/\s+/g, ' ').trim());
+        cur = [clean];
+      } else {
+        cur.push(clean);
+      }
     }
   }
   if (cur.length) blocks.push(cur.join(' ').replace(/\s+/g, ' ').trim());
@@ -413,6 +456,7 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
     certifications: [],
     education: [],
     projects: [],
+    extras: [],
   };
   let activeSec = 'header';
   for (const line of rawLines) {

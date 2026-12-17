@@ -137,7 +137,13 @@ export const SKILL_VOCAB = [
   'Privacy', 'Paralegal', 'Litigation Support',
   // Healthcare & Clinical
   'HIPAA', 'Healthcare', 'Epic', 'EHR', 'Clinical Operations', 'Patient Care', 'Medical Coding',
-  'Clinical Trials', 'Public Health', 'Care Coordination', 'Health Informatics', 'Regulatory Affairs', 'FDA Compliance',
+  'Clinical Trials', 'Clinical Research', 'Public Health', 'Care Coordination', 'Health Informatics',
+  'Regulatory Affairs', 'FDA Compliance', 'FDA 21 CFR Part 11', 'GCP', 'ICH E6(R2)', 'IRB Submissions',
+  'Veeva Vault eTMF', 'eTMF', 'Medidata Rave EDC', 'EDC', 'CTMS', 'Site Monitoring', 'CRO Management',
+  'Protocol Management', 'Study Startup', 'Pharmacovigilance', 'CCRP', 'Biotech', 'Pharmaceutical',
+  // Cybersecurity & GRC
+  'SOC 2', 'ISO 27001', 'NIST', 'FedRAMP', 'GRC', 'CISSP', 'CISM', 'IAM', 'Zero Trust', 'SIEM',
+  'Cloud Security', 'Vulnerability Management', 'Incident Response', 'Security Audits', 'Threat Modeling',
   // HR, Recruiting & L&D
   'Recruiting', 'Talent Acquisition', 'HRIS', 'People Operations', 'Employee Relations',
   'Compensation & Benefits', 'Performance Management', 'Learning & Development', 'Instructional Design',
@@ -162,7 +168,8 @@ function escapeRx(s) {
 const SHORT_OR_BOUNDARY_SKILLS = new Set([
   'java', 'go', 'ai', 'qa', 'uat', 'sql', 'crm', 'seo', 'ehr', 'etl', 'gcp', 'aws', 'sap',
   'cpq', 'pmp', 'csm', 'git', 'css', 'llm', 'rfp', 'rfi', 'rfq', 'apmp', 'dei', 'erp',
-  'c++', 'c#', 'dbt', 'html', 'cspo', 'hris', 'gaap', 'fp&a',
+  'c++', 'c#', 'dbt', 'html', 'cspo', 'hris', 'gaap', 'fp&a', 'etmf', 'edc', 'ctms', 'ccrp',
+  'grc', 'nist', 'iam', 'siem', 'cism', 'cissp', 'irb',
 ]);
 
 export function hasSkillInText(textLower, skill) {
@@ -211,6 +218,11 @@ export function extractResumeSkillSet(resume) {
   }
   if (/\bfederal\b/i.test(bag) && /\bprocurement\b/i.test(bag)) matched.add('Federal Procurement');
   if (/\bgovernment contract/i.test(bag)) matched.add('GovCon');
+  if (/\b(fda 21 cfr|21 cfr part 11|fda inspection|fda audit|ind\/nda)\b/i.test(bag)) matched.add('FDA Compliance');
+  if (/\b(ich e6|good clinical practice)\b/i.test(bag)) matched.add('GCP');
+  if (/\b(veeva vault|etmf)\b/i.test(bag)) matched.add('eTMF');
+  if (/\b(medidata rave|rave edc)\b/i.test(bag)) matched.add('EDC');
+  if (/\b(clinical trial|phase i|phase ii|phase iii|clinical study)\b/i.test(bag)) matched.add('Clinical Trials');
   return matched;
 }
 
@@ -312,15 +324,22 @@ const DOMAIN_SIGNALS = {
     searchTerms: ['Financial Analyst', 'Finance Manager', 'Accounting'],
   },
   healthcare: {
-    label: 'Healthcare, Clinical & Public Health',
-    titleRx: /\b(nurse|rn\b|np\b|clinical|healthcare|medical|pharmacist|therapist|public health|epidemiolog|care coordinator|health informatics|patient)\b/i,
-    bodyRx: /\b(hipaa|epic|ehr|emr|patient care|clinical operations|clinical trials|medical coding|icd-10|public health|care coordination|fda compliance|hospital|triage|health plan)\b/gi,
+    label: 'Healthcare, Clinical Trials & Regulatory Operations',
+    titleRx: /\b(nurse|rn\b|np\b|clinical|healthcare|medical|pharmacist|therapist|public health|epidemiolog|care coordinator|health informatics|patient|cra\b|ctm\b|trial manager|pharmacovigilance|regulatory affairs)\b/i,
+    bodyRx: /\b(hipaa|epic|ehr|emr|patient care|clinical operations|clinical trials|clinical research|medical coding|icd-10|public health|care coordination|fda compliance|fda 21 cfr|ich e6|gcp|irb|veeva vault|etmf|medidata rave|edc|ctms|site monitoring|cro management|protocol|ccrp|pharmacovigilance|hospital|triage|health plan|biotech|pharmaceutical)\b/gi,
     museCategory: 'Healthcare',
-    searchTerms: ['Healthcare', 'Clinical Operations', 'Public Health'],
+    searchTerms: ['Clinical Operations', 'Clinical Research', 'Healthcare'],
+  },
+  cybersecurity: {
+    label: 'Cybersecurity, Cloud Security & GRC',
+    titleRx: /\b(cybersecurity|information security|infosec|security engineer|security architect|grc|soc analyst|cloud security|appsec|threat|incident response|ciso|security compliance)\b/i,
+    bodyRx: /\b(cybersecurity|soc 2|iso 27001|nist|fedramp|grc|cissp|cism|iam|zero trust|siem|splunk|cloud security|vulnerability management|incident response|penetration testing|threat modeling|security audit|devsecops)\b/gi,
+    museCategory: 'IT',
+    searchTerms: ['Cybersecurity', 'Security GRC', 'Cloud Security'],
   },
   legal: {
     label: 'Legal, Contracts & Regulatory Compliance',
-    titleRx: /\b(attorney|counsel|lawyer|paralegal|legal|contracts manager|contracts specialist|subcontracts|compliance officer|regulatory|privacy officer|policy analyst)\b/i,
+    titleRx: /\b(attorney|counsel|lawyer|paralegal|legal|contracts manager|contracts specialist|subcontracts|compliance officer|privacy officer|policy analyst)\b/i,
     bodyRx: /\b(contract negotiation|legal research|litigation|paralegal|regulatory compliance|far\/dfars|policy analysis|corporate governance|gdpr|privacy|subcontract|ndas|redlining|juris doctor)\b/gi,
     museCategory: 'Legal',
     searchTerms: ['Contracts Manager', 'Compliance', 'Legal'],
@@ -370,6 +389,7 @@ const DOMAIN_SIGNALS = {
 };
 
 export function detectPrimaryDomain(resume) {
+  const meta = getProfileMeta(resume);
   const titleText = [
     resume?.contact?.headline || '',
     ...(resume?.experience || []).map((r) => r.role || ''),
@@ -411,16 +431,40 @@ export function detectPrimaryDomain(resume) {
     /\b(federal|government contract|govcon|dod|department of defense|intelligence community|national security|far\/dfars|state procurement|federal procurement|usajobs)\b/i.test(
       bodyText
     );
+  const isClinicalTrials =
+    topKey === 'healthcare' &&
+    /\b(clinical trial|clinical research|etmf|veeva vault|medidata|rave edc|irb|ich e6|gcp|fda 21 cfr|cro|study startup|ccrp|phase i|phase ii|phase iii|biotech|pharmaceutical|ctms|site monitoring)\b/i.test(
+      bodyText
+    );
+
+  // Calibrate seniority from actual latest role title + verified years of experience
+  const latestTitle = `${resume?.experience?.[0]?.role || ''} ${resume?.contact?.headline || ''}`;
+  let seniority = 'Mid-Level';
+  if (/\b(vp|vice president|director|head of|chief|principal)\b/i.test(latestTitle) || meta.yearsCount >= 11) {
+    seniority = 'Director / Principal';
+  } else if (/\b(senior|sr\.?|lead|manager|staff)\b/i.test(latestTitle) || meta.yearsCount >= 6) {
+    seniority = 'Senior / Manager';
+  } else if (meta.yearsCount <= 2 || /\b(intern|junior|jr\.?|entry)\b/i.test(latestTitle)) {
+    seniority = 'Early Career';
+  }
+
+  const label = isClinicalTrials
+    ? 'Clinical Trials, Biotech & Regulatory Operations'
+    : DOMAIN_SIGNALS[topKey]?.label || 'Cross-Functional Professional';
 
   return {
     primary: topKey,
     secondary: secondaryKey,
-    label: DOMAIN_SIGNALS[topKey]?.label || 'Cross-Functional Professional',
+    label,
+    seniority,
     scores,
     hasClearance,
     isGovCon,
+    isClinicalTrials,
     museCategory: DOMAIN_SIGNALS[topKey]?.museCategory || '',
-    searchTerms: DOMAIN_SIGNALS[topKey]?.searchTerms || [],
+    searchTerms: isClinicalTrials
+      ? ['Clinical Trials', 'Clinical Operations', 'Regulatory Affairs']
+      : DOMAIN_SIGNALS[topKey]?.searchTerms || [],
   };
 }
 
@@ -472,30 +516,57 @@ export function buildDynamicStrengths(resume) {
       },
     ];
   } else if (domain.primary === 'healthcare') {
-    superpowers = [
-      {
-        title: 'Patient-Centered Clinical & Care Execution',
-        detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you deliver dependable care coordination and operational follow-through in fast-moving healthcare settings.`,
-        evidenceIds: pickEvidence(/patient|clinical|care|triage|protocol|treatment|health|provider/i, 0),
-      },
-      {
-        title: 'Regulatory Compliance, HIPAA & Documentation Accuracy',
-        detail: `You maintain strict documentation quality, safety standards, and electronic records fluency${meta.topSkills.length ? ` (${meta.topSkills.slice(0, 4).join(', ')})` : ''}.`,
-        evidenceIds: pickEvidence(/hipaa|ehr|epic|compliance|audit|chart|document|fda|regulatory|quality/i, 1),
-      },
-      {
-        title: 'Multidisciplinary Team & Stakeholder Communication',
-        detail: 'You bridge clinicians, administrators, and families clearly so care plans and operational workflows stay aligned.',
-        evidenceIds: pickEvidence(/collaborat|team|physician|nurse|stakeholder|educat|family|coordinat/i, 2),
-      },
-      {
-        title: meta.certs.length ? `Verified Healthcare Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Operational Reliability & Workflow Improvement',
-        detail: meta.certs.length
-          ? `Backed by ${meta.certShort}, you combine verified clinical training with disciplined day-to-day execution.`
-          : 'You streamline intake, scheduling, and follow-up processes to reduce bottlenecks and improve patient outcomes.',
-        evidenceIds: pickEvidence(/improv|reduc|streamlin|schedul|workflow|process|metric|\d+%/i, 3),
-      },
-    ];
+    if (domain.isClinicalTrials) {
+      superpowers = [
+        {
+          title: 'Phase I–III Clinical Trial & Study Startup Execution',
+          detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you keep multi-center clinical studies, enrollment milestones, and database lock timelines moving cleanly.`,
+          evidenceIds: pickEvidence(/trial|phase|study|startup|enrollment|protocol|site|oncology|clinical/i, 0),
+        },
+        {
+          title: 'FDA 21 CFR Part 11, ICH-GCP & Inspection Readiness',
+          detail: `You maintain audit-ready eTMF/EDC operations and strict regulatory standards${meta.topSkills.length ? ` across ${meta.topSkills.slice(0, 4).join(', ')}` : ''}.`,
+          evidenceIds: pickEvidence(/fda|gcp|ich|etmf|veeva|medidata|edc|irb|audit|compliance|hipaa|21 cfr/i, 1),
+        },
+        {
+          title: 'CRO Oversight, Investigator Sites & Cross-Functional Alignment',
+          detail: 'You align CRO vendors, investigator sites, biostatistics, and regulatory stakeholders cleanly while protecting study budgets and monitoring quality.',
+          evidenceIds: pickEvidence(/cro|site|vendor|budget|investigator|monitor|stakeholder|team|coordinat|coach/i, 2),
+        },
+        {
+          title: meta.certs.length ? `Verified Clinical Research Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Clinical Quality Assurance & Cycle-Time Improvement',
+          detail: meta.certs.length
+            ? `Backed by ${meta.certShort}, you pair recognized clinical research credentials with disciplined regulatory follow-through.`
+            : 'You streamline IRB submissions, monitoring workflows, and trial documentation to prevent audit findings and shorten startup timelines.',
+          evidenceIds: pickEvidence(/ccrp|gcp|fda|reduc|cut|improv|timeliness|\d+%/i, 3),
+        },
+      ];
+    } else {
+      superpowers = [
+        {
+          title: 'Patient-Centered Clinical & Care Execution',
+          detail: `Across ${meta.yearsLabel} (including ${meta.primaryRole} at ${meta.primaryEmployer}), you deliver dependable care coordination and operational follow-through in fast-moving healthcare settings.`,
+          evidenceIds: pickEvidence(/patient|clinical|care|triage|protocol|treatment|health|provider/i, 0),
+        },
+        {
+          title: 'Regulatory Compliance, HIPAA & Documentation Accuracy',
+          detail: `You maintain strict documentation quality, safety standards, and electronic records fluency${meta.topSkills.length ? ` (${meta.topSkills.slice(0, 4).join(', ')})` : ''}.`,
+          evidenceIds: pickEvidence(/hipaa|ehr|epic|compliance|audit|chart|document|fda|regulatory|quality/i, 1),
+        },
+        {
+          title: 'Multidisciplinary Team & Stakeholder Communication',
+          detail: 'You bridge clinicians, administrators, and families clearly so care plans and operational workflows stay aligned.',
+          evidenceIds: pickEvidence(/collaborat|team|physician|nurse|stakeholder|educat|family|coordinat/i, 2),
+        },
+        {
+          title: meta.certs.length ? `Verified Healthcare Credentials (${meta.certs.slice(0, 2).join(' · ')})` : 'Operational Reliability & Workflow Improvement',
+          detail: meta.certs.length
+            ? `Backed by ${meta.certShort}, you combine verified clinical training with disciplined day-to-day execution.`
+            : 'You streamline intake, scheduling, and follow-up processes to reduce bottlenecks and improve patient outcomes.',
+          evidenceIds: pickEvidence(/improv|reduc|streamlin|schedul|workflow|process|metric|\d+%/i, 3),
+        },
+      ];
+    }
   } else if (domain.primary === 'legal') {
     superpowers = [
       {
@@ -700,7 +771,14 @@ export function buildDynamicStrengths(resume) {
     for (const item of items) {
       if (arr.length >= 4) break;
       const tLow = item.title.toLowerCase();
-      if (!arr.some((x) => x.title.toLowerCase() === tLow || x.title.toLowerCase().includes(tLow.split('/')[0].trim()))) {
+      const tCore = tLow.split('/')[0].replace(/\([^)]*\)/g, '').trim();
+      if (
+        !arr.some((x) => {
+          const xLow = x.title.toLowerCase();
+          const xCore = xLow.split('/')[0].replace(/\([^)]*\)/g, '').trim();
+          return xLow === tLow || xCore === tCore || xLow.includes(tCore) || tCore.includes(xCore);
+        })
+      ) {
         arr.push(item);
       }
     }
@@ -830,16 +908,45 @@ export function buildDynamicStrengths(resume) {
       { title: 'Financial Systems / ERP Implementation Analyst', salaryBand: '$120k - $158k', why: 'Bridges accounting workflows with NetSuite, SAP, Workday, or reporting automation.' },
     ]);
   } else if (domain.primary === 'healthcare') {
+    if (domain.isClinicalTrials) {
+      const prefix = domain.seniority === 'Director / Principal' ? 'Associate Director / Director, ' : domain.seniority === 'Senior / Manager' ? 'Senior ' : '';
+      pushUnique(bestFitTitles, [
+        { title: `${prefix}Clinical Trial Manager (CTM) / Clinical Operations Manager`, salaryBand: '$130k - $175k', why: 'Directly matches your Phase I-III study execution, CRO oversight, site monitoring, and regulatory compliance.' },
+        { title: `${prefix}Clinical Operations & Regulatory Affairs Lead`, salaryBand: '$125k - $168k', why: 'Aligns with your IRB submissions, ICH-GCP / FDA 21 CFR Part 11 readiness, and Veeva Vault eTMF mastery.' },
+        { title: 'Clinical Study Startup & Site Operations Manager', salaryBand: '$118k - $155k', why: 'Matches your protocol launch execution, Medidata Rave EDC workflows, and investigator site coordination.' },
+        { title: 'Clinical Research Quality & Inspection Readiness Lead', salaryBand: '$120k - $160k', why: 'Connects your eTMF audit readiness, CAPA follow-through, and GCP compliance standards.' },
+      ]);
+      pushUnique(hiddenHighMatchRoles, [
+        { title: 'Biotech Clinical Systems & eTMF / EDC Operations Lead', salaryBand: '$135k - $175k', why: 'Sponsors and CROs pay a premium for clinical leaders who already own Veeva Vault eTMF, CTMS, and Medidata Rave workflows.' },
+        { title: 'Regulatory Affairs & FDA Submission Operations Manager', salaryBand: '$130k - $172k', why: 'Your IRB/IND documentation rigor and 21 CFR Part 11 audit experience transfer directly into Regulatory Operations.' },
+        { title: 'Clinical Vendor / CRO Alliance & Outsourcing Manager', salaryBand: '$128k - $168k', why: 'Managing CRO deliverables, study timelines, and site budgets translates directly into high-visibility alliance management.' },
+        { title: 'Pharmacovigilance & Clinical Quality Assurance (GCP QA) Lead', salaryBand: '$125k - $165k', why: 'Deep protocol compliance and inspection-readiness experience make you an ideal internal GCP QA partner.' },
+      ]);
+    } else {
+      pushUnique(bestFitTitles, [
+        { title: 'Clinical Operations Coordinator / Manager', salaryBand: '$85k - $125k', why: 'Direct match to your clinical workflows, care coordination, and compliance discipline.' },
+        { title: 'Healthcare Program / Quality Coordinator', salaryBand: '$82k - $118k', why: 'Matches your HIPAA documentation standards, patient safety focus, and team alignment.' },
+        { title: 'Care Management / Patient Services Lead', salaryBand: '$80k - $115k', why: 'Aligns with your cross-disciplinary communication and structured follow-through.' },
+      ]);
+      pushUnique(hiddenHighMatchRoles, [
+        { title: 'Health Informatics / EHR Implementation Specialist', salaryBand: '$95k - $135k', why: 'Hospitals and health-tech vendors actively hire clinical-fluent staff to train teams and configure Epic/EHR workflows.' },
+        { title: 'Clinical Research Coordinator / Regulatory Specialist', salaryBand: '$88k - $125k', why: 'Your documentation precision, protocol compliance, and patient coordination map directly to clinical trials.' },
+        { title: 'Healthcare Compliance & Quality Assurance Analyst', salaryBand: '$90k - $128k', why: 'Payers and hospital networks need detail-oriented healthcare pros for accreditation and audit readiness.' },
+        { title: 'Digital Health Customer Success / Clinical Enablement', salaryBand: '$95k - $135k', why: 'Remote health-tech companies pay well for domain insiders who speak clinicians’ language.' },
+      ]);
+    }
+  } else if (domain.primary === 'cybersecurity') {
     pushUnique(bestFitTitles, [
-      { title: 'Clinical Operations Coordinator / Manager', salaryBand: '$85k - $125k', why: 'Direct match to your clinical workflows, care coordination, and compliance discipline.' },
-      { title: 'Healthcare Program / Quality Coordinator', salaryBand: '$82k - $118k', why: 'Matches your HIPAA documentation standards, patient safety focus, and team alignment.' },
-      { title: 'Care Management / Patient Services Lead', salaryBand: '$80k - $115k', why: 'Aligns with your cross-disciplinary communication and structured follow-through.' },
+      { title: 'Senior Cybersecurity GRC / Compliance Manager', salaryBand: '$135k - $178k', why: 'Direct match to your SOC 2, ISO 27001, NIST, FedRAMP, and security audit leadership.' },
+      { title: 'Cloud Security / Information Security Engineer', salaryBand: '$140k - $185k', why: 'Aligns with your IAM, Zero Trust architecture, SIEM monitoring, and vulnerability management.' },
+      { title: 'Security Risk & Assurance Lead', salaryBand: '$130k - $172k', why: 'Connects technical security controls with executive risk reporting and regulatory readiness.' },
+      { title: 'Enterprise InfoSec Program Manager', salaryBand: '$135k - $175k', why: 'Matches your cross-team remediation tracking, audit coordination, and security governance.' },
     ]);
     pushUnique(hiddenHighMatchRoles, [
-      { title: 'Health Informatics / EHR Implementation Specialist', salaryBand: '$95k - $135k', why: 'Hospitals and health-tech vendors actively hire clinical-fluent staff to train teams and configure Epic/EHR workflows.' },
-      { title: 'Clinical Research Coordinator / Regulatory Specialist', salaryBand: '$88k - $125k', why: 'Your documentation precision, protocol compliance, and patient coordination map directly to clinical trials.' },
-      { title: 'Healthcare Compliance & Quality Assurance Analyst', salaryBand: '$90k - $128k', why: 'Payers and hospital networks need detail-oriented healthcare pros for accreditation and audit readiness.' },
-      { title: 'Digital Health Customer Success / Clinical Enablement', salaryBand: '$95k - $135k', why: 'Remote health-tech companies pay well for domain insiders who speak clinicians’ language.' },
+      { title: 'Trust & Security Assurance Lead (Customer-Facing)', salaryBand: '$140k - $180k', why: 'Enterprise software vendors pay top comp for security pros who guide Fortune 500 buyers through audits.' },
+      { title: 'AI Governance & Security Risk Manager', salaryBand: '$145k - $190k', why: 'Applies NIST and GRC frameworks directly to fast-growing enterprise AI safety and compliance.' },
+      { title: 'Third-Party & Vendor Security Risk Lead', salaryBand: '$130k - $170k', why: 'Direct match for running security questionnaires, vendor assessments, and continuous control monitoring.' },
+      { title: 'DevSecOps & Cloud Compliance Architect', salaryBand: '$145k - $190k', why: 'Bridges engineering pipelines with automated compliance checks and Zero Trust controls.' },
     ]);
   } else if (domain.primary === 'legal') {
     pushUnique(bestFitTitles, [
@@ -1086,6 +1193,33 @@ export function buildDynamicStarterJobs(resume) {
   }
 
   if (domain.primary === 'healthcare') {
+    if (domain.isClinicalTrials) {
+      return [
+        {
+          id: `bench-1-${Date.now()}`,
+          source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
+          company: 'Solstice Therapeutics (Sample Benchmark)',
+          title: secondTitle,
+          location: loc,
+          salary: strengths.bestFitTitles[1]?.salaryBand || '$130,000 - $172,000',
+          applyUrl: launchers[0].url,
+          hiringContact: 'VP of Clinical Operations',
+          description: `We are seeking a ${secondTitle} to lead multi-center Phase I-III clinical trials, CRO oversight, and FDA inspection readiness.\n\nKey Responsibilities:\n- Own study startup, IRB submissions, site monitoring oversight, and protocol compliance in alignment with ICH E6(R2) GCP and FDA 21 CFR Part 11.\n- Manage clinical trial documentation and audit readiness across Veeva Vault eTMF, Medidata Rave EDC, and CTMS platforms.\n- Partner with Biostatistics, Regulatory Affairs, Pharmacovigilance, and investigator sites to hit enrollment and database lock milestones.${s1.length ? `\n- Apply hands-on experience in ${s1.join(', ')}.` : ''}\n\nQualifications:\n- ${Math.max(4, meta.yearsCount - 1)}+ years in clinical trial operations or biotech/pharma clinical research.\n- CCRP or GCP/ICH certification strongly preferred.`,
+        },
+        {
+          id: `bench-2-${Date.now()}`,
+          source: 'Hidden High-Match Benchmark',
+          company: 'Verve BioSciences (Sample Benchmark)',
+          title: hiddenTitle,
+          location: loc,
+          salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$132,000 - $170,000',
+          applyUrl: launchers[1].url,
+          hiringContact: 'Director of Clinical Systems & Regulatory Operations',
+          description: `Seeking a ${hiddenTitle} to standardize eTMF quality, EDC data workflows, and inspection-ready clinical operations across active oncology and rare-disease trials.\n\nWhat You Will Do:\n- Oversee Veeva Vault eTMF governance, Medidata Rave EDC setup, and CRO deliverable tracking.\n- Maintain HIPAA, GCP, and FDA 21 CFR Part 11 compliance across study teams using ${s2.join(', ') || 'clinical trial systems'}.`,
+        },
+        lowMatchJob,
+      ];
+    }
     return [
       {
         id: `bench-1-${Date.now()}`,
@@ -1106,6 +1240,34 @@ export function buildDynamicStarterJobs(resume) {
         salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$95,000 - $132,000',
         applyUrl: launchers[1].url,
         description: `Seeking a ${hiddenTitle} to translate real clinical workflows into smooth EHR adoption, provider training, and healthcare compliance excellence.\n\nQualifications:\n- ${Math.max(2, meta.yearsCount - 1)}+ years in healthcare or clinical operations with ${s2.join(', ') || 'HIPAA and care coordination'}.`,
+      },
+      lowMatchJob,
+    ];
+  }
+
+  if (domain.primary === 'cybersecurity') {
+    return [
+      {
+        id: `bench-1-${Date.now()}`,
+        source: 'Field Match Benchmark (Paste Real Jobs Anytime)',
+        company: 'Aegis Cloud Trust (Sample Benchmark)',
+        title: secondTitle,
+        location: loc,
+        salary: strengths.bestFitTitles[1]?.salaryBand || '$135,000 - $178,000',
+        applyUrl: launchers[0].url,
+        hiringContact: 'Head of Security & Compliance',
+        description: `Seeking a ${secondTitle} to lead SOC 2, ISO 27001, NIST, and FedRAMP readiness across cloud infrastructure and enterprise risk programs.\n\nKey Responsibilities:\n- Manage continuous control monitoring, IAM governance, vulnerability remediation tracking, and external security audits.\n- Partner with engineering and legal leaders using ${s1.join(', ') || 'SIEM, GRC, and Cloud Security tools'}.`,
+      },
+      {
+        id: `bench-2-${Date.now()}`,
+        source: 'Hidden High-Match Benchmark',
+        company: 'Sentinel Enterprise Systems (Sample Benchmark)',
+        title: hiddenTitle,
+        location: 'Remote (US)',
+        salary: strengths.hiddenHighMatchRoles[0]?.salaryBand || '$140,000 - $180,000',
+        applyUrl: launchers[2]?.url || launchers[0].url,
+        hiringContact: 'VP of Trust & Risk',
+        description: `Hiring a ${hiddenTitle} to guide enterprise security assurance, Zero Trust controls, vendor risk assessments, and executive compliance reporting across ${s2.join(', ') || 'NIST, SOC 2, and Cloud Security'}.`,
       },
       lowMatchJob,
     ];
@@ -1663,7 +1825,22 @@ export function buildInterviewCheatSheet(job, packet, resume) {
   };
 }
 
-// Optional Live Gemini AI Refinement (strictly fact-locked + tense-validated + header auth)
+// Zero-Hallucination Metric Verifier: ensures every number/percentage/dollar metric in an AI rewrite
+// already exists in the candidate's verified Master Profile text.
+export function verifyTruthLockedNumbers(candidateText, verifiedSourceText) {
+  const extractNums = (txt) =>
+    (String(txt || '').match(/\b\d+(?:[.,]\d+)?%?\b/g) || []).map((n) => n.replace(/,/g, '').toLowerCase());
+  const sourceSet = new Set(extractNums(verifiedSourceText));
+  const candidateNums = extractNums(candidateText);
+  // Ignore trivial single-digit prose numbers (1, 2) only if they aren't percentages or attached to units; check all metrics cleanly
+  const invented = candidateNums.filter((n) => !sourceSet.has(n));
+  return {
+    passed: invented.length === 0,
+    inventedNumbers: [...new Set(invented)],
+  };
+}
+
+// Optional Live Gemini AI Refinement (strictly fact-locked + number-verified + tense-validated + header auth)
 export async function refinePacketWithGemini(packet, job, resume, apiKey, model = 'gemini-3.5-flash-lite') {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('No Gemini API key configured.');
@@ -1678,24 +1855,32 @@ export async function refinePacketWithGemini(packet, job, resume, apiKey, model 
       text: f.text,
     }))
   );
+  const verifiedMasterPool = [
+    resume?.summary || '',
+    resume?.unlistedNotes || '',
+    resume?.education || '',
+    ...(resume?.certifications || []),
+    ...allFacts.map((f) => `${f.dates} ${f.text}`),
+    meta.yearsLabel,
+  ].join(' ');
 
-  const prompt = `You are a detail-oriented career writer tailoring ${meta.fullName}'s resume for ${job.title} at ${job.company}.
+  const prompt = `You are a detail-oriented executive career writer tailoring ${meta.fullName}'s resume for ${job.title} at ${job.company}.
 STRICT RULES:
-1. ZERO INVENTION: Use ONLY verified facts from this JSON list. Never invent numbers, tools, companies, or degrees:
+1. ZERO INVENTION: Use ONLY verified facts from this JSON list. Never invent numbers, percentages, dollar figures, tools, companies, or degrees:
 ${JSON.stringify(allFacts)}
 Extra verified context: ${resume.unlistedNotes || 'None'}
 Certifications: ${(resume.certifications || []).join(', ')}
 Technical tools: ${(resume.technicalProficiencies || []).join(', ')}
 2. ZERO AI BUZZWORDS: NEVER use em-dashes (—), NEVER use semicolons in bullets, and NEVER use any of these words: ${BANNED_AI_WORDS.join(', ')}.
 3. STRICT VERB TENSE BY ROLE DATES: Every bullet with requiredTense="past" MUST start with a strong PAST-TENSE verb (Led, Managed, Designed, Developed, Built, Delivered, Coordinated). Only roles with requiredTense="present" may use present tense. Vary opening verbs naturally.
-4. RESUME VOICE: Never use first-person pronouns ("I", "my", "me") inside tailoredSummary or resume bullets. Keep calm, direct, natural human English.
+4. RESUME VOICE: Never use first-person pronouns ("I", "my", "me") inside tailoredSummary or resume bullets. Keep calm, crisp, executive human English.
 
 Job Description:
 ${job.description}
 
 Return ONLY valid JSON:
 {
-  "tailoredSummary": "2-3 sentence human summary with zero first-person pronouns",
+  "tailoredSummary": "2-3 sentence executive summary with zero first-person pronouns",
   "warmDoorNote": "Natural 4-sentence LinkedIn/email note from ${meta.fullName}",
   "whyHereAnswer": "Natural 3-sentence answer to Why do you want to work here?",
   "bulletUpdates": [
@@ -1722,15 +1907,27 @@ Return ONLY valid JSON:
   const parsed = JSON.parse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
 
   const updateMap = new Map((parsed.bulletUpdates || []).map((u) => [u.factId, u]));
+  let blockedHallucinations = 0;
   const nextRoles = packet.tailoredRoles.map((r) => {
     const updatedBullets = r.bullets.map((b) => {
       const upd = updateMap.get(b.factId);
-      const rawTailored = upd?.tailored ? upd.tailored : b.tailored;
+      let rawTailored = upd?.tailored ? upd.tailored : b.tailored;
+      let reason = upd?.reason ? scrubAiGiveaways(upd.reason, false) : b.reason;
+      // Reject any AI bullet that introduces an unverified number not present in the Master Profile
+      if (upd?.tailored) {
+        const numCheck = verifyTruthLockedNumbers(upd.tailored, `${b.original} ${verifiedMasterPool}`);
+        if (!numCheck.passed) {
+          blockedHallucinations += 1;
+          rawTailored = b.tailored;
+          reason = `Truth-Vault Guard kept verified text (blocked unverified figure: ${numCheck.inventedNumbers.join(', ')}).`;
+        }
+      }
       const norm = normalizeBulletEditorial(rawTailored, r.dates, r.isCurrent);
       return {
         ...b,
         tailored: norm.text,
-        reason: upd?.reason ? scrubAiGiveaways(upd.reason, false) : b.reason,
+        useTailored: true,
+        reason,
       };
     });
     return {
@@ -1739,7 +1936,10 @@ Return ONLY valid JSON:
     };
   });
 
-  const nextSummary = parsed.tailoredSummary ? scrubAiGiveaways(parsed.tailoredSummary, false) : packet.tailoredSummary;
+  let nextSummary = parsed.tailoredSummary ? scrubAiGiveaways(parsed.tailoredSummary, false) : packet.tailoredSummary;
+  if (parsed.tailoredSummary && !verifyTruthLockedNumbers(nextSummary, verifiedMasterPool).passed) {
+    nextSummary = packet.tailoredSummary;
+  }
   const nextNote = parsed.warmDoorNote ? scrubAiGiveaways(parsed.warmDoorNote, false) : packet.warmDoorNote;
   const nextAnswers = packet.screeningAnswers.map((q) =>
     q.id === 'q-why' && parsed.whyHereAnswer ? { ...q, answer: scrubAiGiveaways(parsed.whyHereAnswer, false) } : q
@@ -1753,6 +1953,8 @@ Return ONLY valid JSON:
     warmDoorNote: nextNote,
     screeningAnswers: nextAnswers,
     toneAudit,
+    aiTailoredWith: model,
+    blockedHallucinations,
   };
 
   return {

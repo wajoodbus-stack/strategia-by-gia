@@ -14,9 +14,12 @@ import {
   Sparkles,
   FileUp,
   ClipboardPaste,
+  Award,
+  Lock,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { sanitizeUrl } from './urlUtils.js';
+import { unlockBuiltInGeminiKey } from './aiVault.js';
 import { extractTextFromFile, parseResumeTextToProfile } from './resumeParser.js';
 import {
   buildDynamicStrengths,
@@ -43,6 +46,8 @@ import {
   auditResumeEditorial,
   autoFixEditorialIssues,
   runGeminiEditorialPolish,
+  auditFinalResumeCraft,
+  runFinalExecutiveCraftPass,
   isCurrentRole,
   normalizeResumeRolesTense,
 } from './editorialEngine.js';
@@ -246,6 +251,10 @@ export default function App() {
   const [liveStatus, setLiveStatus] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
   const [editorialBusy, setEditorialBusy] = useState(false);
+  const [finalAuditBusy, setFinalAuditBusy] = useState(false);
+  const [vaultCode, setVaultCode] = useState('');
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultMsg, setVaultMsg] = useState('');
   const [trackerFilter, setTrackerFilter] = useState('All');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [testMsg, setTestMsg] = useState('');
@@ -611,11 +620,53 @@ export default function App() {
     }
   };
 
+  const handleUnlockBuiltInAi = async (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    setVaultBusy(true);
+    setVaultMsg('');
+    try {
+      const unlocked = await unlockBuiltInGeminiKey(vaultCode);
+      setGeminiApiKey(unlocked.apiKey);
+      setGeminiModel(unlocked.defaultModel || 'gemini-3.5-flash-lite');
+      setVaultCode('');
+      setVaultMsg(`✓ Built-in Gemini AI (${unlocked.defaultModel}) unlocked for this browser session!`);
+      notify(`Gemini AI (${unlocked.defaultModel}) unlocked for this session.`);
+    } catch (err) {
+      setVaultMsg(err.message);
+    } finally {
+      setVaultBusy(false);
+    }
+  };
+
+  const handleRunFinalExecutiveAudit = async () => {
+    if (!activeJob || !activePacket) return;
+    setFinalAuditBusy(true);
+    try {
+      const crafted = recomputeAudit(
+        await runFinalExecutiveCraftPass(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel),
+        state.resume
+      );
+      setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: crafted } }));
+      const rep = crafted.finalCraftReport;
+      notify(
+        `Final Executive Craft Audit complete (${rep.mode}): ${rep.beforeGrade} (${rep.beforeScore}) → ${rep.afterGrade} (${rep.afterScore}/100)!`
+      );
+    } catch (err) {
+      notify(`Final audit error: ${err.message}`);
+    } finally {
+      setFinalAuditBusy(false);
+    }
+  };
+
   const drawerJob = applyDrawerJobId ? state.jobs.find((j) => j.id === applyDrawerJobId) : null;
   const drawerPacket = drawerJob ? getOrBuildPacket(drawerJob.id) : null;
   const csJob = cheatSheetJobId ? state.jobs.find((j) => j.id === cheatSheetJobId) : null;
   const csData = csJob ? buildInterviewCheatSheet(csJob, getOrBuildPacket(csJob.id), state.resume) : null;
   const modalPacket = resumeModalJobId ? getOrBuildPacket(resumeModalJobId) : null;
+  const finalCraftAudit = useMemo(
+    () => (activePacket ? auditFinalResumeCraft(activePacket, state.resume) : null),
+    [activePacket, state.resume]
+  );
 
   return (
     <div>
@@ -652,9 +703,14 @@ export default function App() {
             >
               <Upload size={14} /> Upload Your Resume
             </button>
-            <span className="badge badge-green" title="Resumes are parsed and stored 100% locally in your browser">
-              <ShieldCheck size={12} /> 100% Private · Local
-            </span>
+            <button
+              type="button"
+              className={`btn btn-sm ${effectiveGeminiKey ? 'btn-green' : 'btn-soft'}`}
+              title={effectiveGeminiKey ? `Gemini AI active (${geminiModel})` : 'Unlock built-in Gemini 3.5 AI or paste your key'}
+              onClick={() => setSettingsOpen(true)}
+            >
+              <Sparkles size={13} /> {effectiveGeminiKey ? 'Gemini AI Active' : 'Unlock Gemini AI'}
+            </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
             </button>
@@ -1216,8 +1272,15 @@ export default function App() {
             <div className="explain-box">
               <div className="explain-kicker">Step 2 · What This Step Does &amp; Why</div>
               <p className="explain-text">
-                Pull live matching jobs from public APIs (Remotive, Arbeitnow, The Muse), open pre-built boolean searches for LinkedIn/Indeed/Greenhouse/Lever tailored to your uploaded resume, or paste multiple job descriptions separated by <code>---</code>. Every role is scored 0–100% strictly against your real experience, highlighting <strong>80%+</strong> matches as <strong>Top Qualified — Ready to Auto-Prep</strong>.
+                Pull live matching jobs from public APIs (filtered strictly to your field), open pre-built boolean searches tailored to your exact role and location, or paste multiple job descriptions separated by <code>---</code>. Every role is scored 0–100% strictly against your real experience, highlighting <strong>80%+</strong> matches as <strong>Top Qualified — Ready to Auto-Prep</strong>.
               </p>
+              {strengths.domain && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+                  <span className="badge badge-rose">Detected Field: {strengths.domain.label}</span>
+                  <span className="badge badge-green">Experience Level: {strengths.domain.seniority} ({meta.yearsLabel})</span>
+                  {strengths.domain.hasClearance && <span className="badge badge-green">✓ Security Clearance Detected</span>}
+                </div>
+              )}
             </div>
 
             <div className="grid-2">
@@ -1816,6 +1879,146 @@ export default function App() {
                   </div>
                 </section>
 
+                {/* FINAL RESUME EXECUTIVE CRAFT AUDIT & PUBLICATION STUDIO */}
+                {finalCraftAudit && (
+                  <section
+                    className="card stack"
+                    aria-label="Final Resume Executive Craft Audit"
+                    style={{
+                      borderColor: finalCraftAudit.readyToExport ? 'var(--green-border)' : 'var(--border-strong)',
+                      background: 'linear-gradient(180deg, #fffafd 0%, #ffffff 100%)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
+                      <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <div
+                          className={`grade-orb ${
+                            finalCraftAudit.readyToExport
+                              ? 'grade-a'
+                              : finalCraftAudit.score >= 78
+                                ? 'grade-b'
+                                : 'grade-c'
+                          }`}
+                          aria-label={`Final Executive Craft Grade ${finalCraftAudit.grade}, ${finalCraftAudit.score} out of 100`}
+                        >
+                          <div className="grade-letter">{finalCraftAudit.grade}</div>
+                          <div className="grade-score">{finalCraftAudit.score} / 100</div>
+                        </div>
+                        <div style={{ maxWidth: 500 }}>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
+                            <span className={`badge ${finalCraftAudit.readyToExport ? 'badge-green' : 'badge-amber'}`}>
+                              <Award size={12} />{' '}
+                              {finalCraftAudit.readyToExport
+                                ? '✓ Professionally Crafted & Audited — Ready to Export'
+                                : 'Pre-Export Craft Review Recommended'}
+                            </span>
+                            <span className="badge badge-gray">{finalCraftAudit.estimatedPages}</span>
+                            <span className={`badge ${finalCraftAudit.inventedMetricsCount === 0 ? 'badge-green' : 'badge-red'}`}>
+                              {finalCraftAudit.inventedMetricsCount === 0
+                                ? '✓ 0 Invented Metrics'
+                                : `${finalCraftAudit.inventedMetricsCount} Unverified Metric(s)`}
+                            </span>
+                          </div>
+                          <h3 style={{ fontSize: '1.08rem', marginBottom: 3 }}>
+                            Final Resume Executive Craft Audit (8 Publication Pillars)
+                          </h3>
+                          <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                            {finalCraftAudit.verdict}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={finalAuditBusy}
+                          onClick={handleRunFinalExecutiveAudit}
+                        >
+                          <Sparkles size={14} />{' '}
+                          {finalAuditBusy
+                            ? effectiveGeminiKey
+                              ? 'Gemini Executive Editor Polishing...'
+                              : 'Running Executive Craft Audit...'
+                            : effectiveGeminiKey
+                              ? 'Run Final Gemini Executive Audit & Polish'
+                              : 'Run Final Executive Craft Audit & Polish'}
+                        </button>
+                        {!effectiveGeminiKey && (
+                          <button
+                            type="button"
+                            className="btn btn-soft btn-sm"
+                            onClick={() => setSettingsOpen(true)}
+                          >
+                            <Lock size={13} /> Unlock Gemini 3.5 AI
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid-4" style={{ gap: 8 }}>
+                      {finalCraftAudit.pillars.map((pl) => {
+                        const pct = Math.round((pl.score / pl.max) * 100);
+                        return (
+                          <div
+                            key={pl.name}
+                            style={{
+                              padding: '8px 10px',
+                              borderRadius: 10,
+                              background: '#fff',
+                              border: '1px solid var(--border)',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', fontWeight: 700, gap: 4 }}>
+                              <span>{pl.name}</span>
+                              <span style={{ color: pct >= 90 ? 'var(--green-text)' : pct >= 75 ? 'var(--amber-text)' : 'var(--red-text)' }}>
+                                {pl.score}/{pl.max}
+                              </span>
+                            </div>
+                            <div style={{ height: 5, borderRadius: 99, background: '#f3e7ec', marginTop: 6, overflow: 'hidden' }}>
+                              <div
+                                style={{
+                                  width: `${pct}%`,
+                                  height: '100%',
+                                  background: pct >= 90 ? '#18794e' : pct >= 75 ? '#c27803' : '#b42318',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {activePacket.finalCraftReport && (
+                      <div
+                        style={{
+                          padding: '12px 14px',
+                          borderRadius: 12,
+                          background: 'var(--green-bg)',
+                          border: '1px solid var(--green-border)',
+                          fontSize: '0.82rem',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+                          <strong style={{ color: 'var(--green-text)' }}>
+                            ✓ Final Craft Report · {activePacket.finalCraftReport.mode}
+                          </strong>
+                          <span className="badge badge-green">
+                            {activePacket.finalCraftReport.beforeGrade} ({activePacket.finalCraftReport.beforeScore}) →{' '}
+                            {activePacket.finalCraftReport.afterGrade} ({activePacket.finalCraftReport.afterScore}/100)
+                          </span>
+                        </div>
+                        <p style={{ color: 'var(--ink)', marginBottom: 6 }}>{activePacket.finalCraftReport.editorNote}</p>
+                        <ul style={{ margin: '0 0 0 18px', color: 'var(--ink-2)', lineHeight: 1.5 }}>
+                          {(activePacket.finalCraftReport.improvementsMade || []).map((imp, i) => (
+                            <li key={i}>{imp}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </section>
+                )}
+
                 <section className="card stack">
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                     <h3 style={{ fontSize: '1.08rem' }}>
@@ -2392,9 +2595,55 @@ export default function App() {
               <div>• Optional Gemini API key stays in session memory only (clears when tab closes) &amp; uses header auth</div>
             </div>
 
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                background: 'var(--surface-tint)',
+                border: '1px solid var(--border-strong)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                <strong style={{ fontSize: '0.88rem', color: 'var(--accent)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <Sparkles size={15} /> Built-In Gemini 3.5 AI Studio (Encrypted Vault)
+                </strong>
+                {effectiveGeminiKey && <span className="badge badge-green">✓ Active ({geminiModel})</span>}
+              </div>
+              <p style={{ fontSize: '0.79rem', color: 'var(--ink-2)', lineHeight: 1.5, marginBottom: 10 }}>
+                StrateGia includes a pre-loaded Gemini 3.5 Flash Lite API key protected with AES-256-GCM encryption so it can never be scraped from public code. Enter your AI Access Code once to unlock live Gemini AI resume tailoring and Final Executive Editorial Polish for this session.
+              </p>
+              <form onSubmit={handleUnlockBuiltInAi} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  id="builtin-ai-code-input"
+                  type="password"
+                  className="input"
+                  style={{ flex: '1 1 200px' }}
+                  placeholder="Enter AI Access Code"
+                  value={vaultCode}
+                  onChange={(e) => setVaultCode(e.target.value)}
+                />
+                <button type="submit" className="btn btn-primary btn-sm" disabled={vaultBusy || !vaultCode.trim()}>
+                  <Lock size={13} /> {vaultBusy ? 'Unlocking...' : 'Unlock Built-In Gemini AI'}
+                </button>
+              </form>
+              {vaultMsg && (
+                <p
+                  role="status"
+                  style={{
+                    fontSize: '0.79rem',
+                    marginTop: 8,
+                    fontWeight: 600,
+                    color: vaultMsg.startsWith('✓') ? 'var(--green-text)' : 'var(--red-text)',
+                  }}
+                >
+                  {vaultMsg}
+                </p>
+              )}
+            </div>
+
             <div>
               <label className="label" htmlFor="gemini-key-input">
-                Optional Gemini API Key (Session-Only — Never Saved to Disk)
+                Or Paste Your Own Gemini API Key (Session-Only — Never Saved to Disk)
               </label>
               <input
                 id="gemini-key-input"
