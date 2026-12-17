@@ -261,6 +261,8 @@ export default function App() {
   // Workspace UI state
   const [step, setStep] = useState(1);
   const [minScore, setMinScore] = useState(0);
+  const [freshnessDays, setFreshnessDays] = useState(14);
+  const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [bulkInput, setBulkInput] = useState('');
   const [fetchingLive, setFetchingLive] = useState(false);
   const [liveStatus, setLiveStatus] = useState('');
@@ -393,6 +395,8 @@ export default function App() {
       autoAiAttemptedRef.current.clear();
       const nextState = buildStateForResume(parsedProfile);
       setState(nextState);
+      setVerifiedOnly(false);
+      setLiveStatus('');
       setUploadModalOpen(false);
       setStep(1);
       const factCount = parsedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
@@ -416,6 +420,8 @@ export default function App() {
       autoAiAttemptedRef.current.clear();
       const nextState = buildStateForResume(parsedProfile);
       setState(nextState);
+      setVerifiedOnly(false);
+      setLiveStatus('');
       setPastedResumeText('');
       setUploadModalOpen(false);
       setStep(1);
@@ -428,6 +434,8 @@ export default function App() {
 
   const handleLoadSampleProfile = () => {
     setState(buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS));
+    setVerifiedOnly(false);
+    setLiveStatus('');
     setUploadModalOpen(false);
     setSettingsOpen(false);
     setStep(1);
@@ -493,7 +501,10 @@ export default function App() {
   // Dynamic derived profile intelligence
   const meta = useMemo(() => getProfileMeta(state.resume), [state.resume]);
   const strengths = useMemo(() => buildDynamicStrengths(state.resume), [state.resume]);
-  const launchers = useMemo(() => buildDynamicLaunchers(state.resume), [state.resume]);
+  const launchers = useMemo(
+    () => buildDynamicLaunchers(state.resume, freshnessDays),
+    [state.resume, freshnessDays]
+  );
 
   const activeJob = useMemo(
     () => state.jobs.find((j) => j.id === state.activeJobId) || state.jobs[0],
@@ -511,9 +522,19 @@ export default function App() {
   );
 
   const topQualifiedJobs = useMemo(() => state.jobs.filter((j) => j.score >= 80), [state.jobs]);
+  const verifiedLiveJobs = useMemo(() => state.jobs.filter((j) => j.verifiedDirect), [state.jobs]);
   const visibleJobs = useMemo(
-    () => state.jobs.filter((j) => j.score >= minScore).sort((a, b) => b.score - a.score),
-    [state.jobs, minScore]
+    () =>
+      state.jobs
+        .filter((j) => j.score >= minScore && (!verifiedOnly || j.verifiedDirect))
+        .sort((a, b) => {
+          if (verifiedOnly) {
+            if (Math.abs(b.score - a.score) >= 6) return b.score - a.score;
+            return (a.daysAgo ?? 99) - (b.daysAgo ?? 99);
+          }
+          return b.score - a.score;
+        }),
+    [state.jobs, minScore, verifiedOnly]
   );
 
   const getOrBuildPacket = (jobId) => {
@@ -562,22 +583,39 @@ export default function App() {
     });
   };
 
-  const handleFetchLive = async () => {
+  const handleFetchLive = async (overrideDays = null) => {
+    const windowDays = Number(overrideDays) || freshnessDays;
     setFetchingLive(true);
-    setLiveStatus('Scanning public job feeds and filtering strictly to your field...');
-    const { jobs: fetched, filteredOutCount, fieldLabel } = await fetchLivePublicJobs(state.resume);
-    setState((prev) => {
-      const existing = new Set(prev.jobs.map((j) => j.id));
-      const fresh = fetched.filter((j) => !existing.has(j.id));
-      const merged = [...prev.jobs, ...fresh].sort((a, b) => b.score - a.score);
-      setLiveStatus(
-        fresh.length
-          ? `Fetched ${fresh.length} field-matched live postings for ${fieldLabel || 'your profile'}${filteredOutCount ? ` (filtered out ${filteredOutCount} unrelated roles)` : ''}.`
-          : `No open roles matching ${fieldLabel || 'your field'} appeared in free remote-tech feeds right now${filteredOutCount ? ` (${filteredOutCount} off-field postings were filtered out)` : ''} — use the tailored job board launchers below or paste any job posting on the right for instant scoring.`
+    setLiveStatus(
+      `Scanning official employer ATS boards (Greenhouse, Ashby & Lever) for openings posted in the past ${windowDays} days — blocking ZipRecruiter & aggregators...`
+    );
+    try {
+      const { jobs: fetched, boardsScanned, totalFreshFound, fieldLabel, viaServer } = await fetchLivePublicJobs(
+        state.resume,
+        { maxAgeDays: windowDays, useServerJobs: serverProxyActive }
       );
-      return { ...prev, jobs: merged };
-    });
-    setFetchingLive(false);
+      setState((prev) => {
+        // Replace old auto-fetched live listings cleanly (keep blueprints, pasted jobs, and any already-queued live jobs)
+        const queuedSet = new Set(prev.queuedJobIds || []);
+        const keptExisting = prev.jobs.filter((j) => !j.verifiedDirect || queuedSet.has(j.id));
+        const keptIds = new Set(keptExisting.map((j) => j.id));
+        const freshNew = fetched.filter((j) => !keptIds.has(j.id));
+        const merged = [...freshNew, ...keptExisting].sort((a, b) => b.score - a.score);
+        setLiveStatus(
+          fetched.length
+            ? `✓ Found ${fetched.length} verified direct-employer opening${fetched.length === 1 ? '' : 's'} for ${fieldLabel} from ${boardsScanned} official ATS boards (Past ${windowDays} Days${viaServer ? ' · Vercel Server Scan' : ''}) — 0 ZipRecruiter/aggregator links.`
+            : `Scanned ${boardsScanned} official employer ATS boards (${totalFreshFound} fresh openings in the past ${windowDays} days) for ${fieldLabel}. Try switching to Past 30 Days, or use the Fresh Direct Search Launchers below (all pre-filtered to Past ${windowDays}d with ZipRecruiter blocked).`
+        );
+        return { ...prev, jobs: merged };
+      });
+      if (fetched.length) {
+        setVerifiedOnly(true);
+      }
+    } catch (err) {
+      setLiveStatus(`Could not reach direct ATS boards right now (${err?.message || 'network error'}). Use the Fresh Search Launchers below.`);
+    } finally {
+      setFetchingLive(false);
+    }
   };
 
   const handleBulkParse = () => {
@@ -1510,12 +1548,13 @@ export default function App() {
             <div className="explain-box">
               <div className="explain-kicker">Step 2 · What This Step Does &amp; Why</div>
               <p className="explain-text">
-                Start with <strong>6 tailored Role Match Blueprints</strong> spanning your exact role and closely related transferable paths (zero unrelated filler roles). For real currently-open local or remote roles, click any <strong>1-Click Live Job Board Launcher</strong> (LinkedIn, Indeed, ClearanceJobs/ATS) pre-filtered to your exact titles and city, scan public remote APIs, or paste real job descriptions on the right separated by <code>---</code> to score and tailor immediately.
+                Click <strong>Fetch Verified Direct Jobs</strong> to scan official employer ATS portals (<strong>Greenhouse, Ashby &amp; Lever</strong>) filtered strictly by original posting date — <strong>zero ZipRecruiter or third-party aggregator redirects</strong>. Every 1-Click Search Launcher below is also locked to <strong>recent postings sorted newest first</strong> with aggregator spam excluded. Or paste any job posting on the right separated by <code>---</code> to score and tailor immediately.
               </p>
               {strengths.domain && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
                   <span className="badge badge-rose">Detected Field: {strengths.domain.label}</span>
                   <span className="badge badge-green">Experience Level: {strengths.domain.seniority} ({meta.yearsLabel})</span>
+                  <span className="badge badge-green">✓ Anti-Aggregator Filter On (No ZipRecruiter)</span>
                   {strengths.domain.hasClearance && <span className="badge badge-green">✓ Security Clearance Detected</span>}
                 </div>
               )}
@@ -1523,16 +1562,40 @@ export default function App() {
 
             <div className="grid-2">
               <section className="card stack">
-                <h2 style={{ fontSize: '1.12rem' }}>1. Live Job Fetcher &amp; Boolean Search Launchers</h2>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <h2 style={{ fontSize: '1.12rem' }}>1. Verified Direct-ATS Fetcher &amp; Fresh Launchers</h2>
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap' }} role="group" aria-label="Posting freshness window">
+                    {[
+                      [7, 'Past 7d'],
+                      [14, 'Past 14d'],
+                      [30, 'Past 30d'],
+                    ].map(([days, label]) => (
+                      <button
+                        key={days}
+                        type="button"
+                        className={`btn btn-sm ${freshnessDays === days ? 'btn-primary' : 'btn-outline'}`}
+                        style={{ padding: '4px 9px', fontSize: '0.74rem' }}
+                        onClick={() => {
+                          setFreshnessDays(days);
+                          if (verifiedLiveJobs.length > 0 || liveStatus) {
+                            handleFetchLive(days);
+                          }
+                        }}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-primary" disabled={fetchingLive} onClick={handleFetchLive}>
-                    <RefreshCw size={14} /> {fetchingLive ? 'Scanning Feeds...' : 'Fetch Live Matching Jobs Now'}
+                  <button type="button" className="btn btn-primary" disabled={fetchingLive} onClick={() => handleFetchLive()}>
+                    <RefreshCw size={14} /> {fetchingLive ? 'Scanning Direct ATS...' : `Fetch Verified Direct Jobs (Past ${freshnessDays}d)`}
                   </button>
                   <button type="button" className="btn btn-green" onClick={handleSelectAllTop}>
                     Select All Top Qualified (80%+) · {topQualifiedJobs.length} Roles
                   </button>
                 </div>
-                {liveStatus && <p style={{ fontSize: '0.81rem', color: 'var(--accent)', fontWeight: 600 }}>{liveStatus}</p>}
+                {liveStatus && <p style={{ fontSize: '0.81rem', color: 'var(--accent)', fontWeight: 600, lineHeight: 1.45 }}>{liveStatus}</p>}
                 <div className="grid-2" style={{ gap: 8 }}>
                   {launchers.map((b) => (
                     <a
@@ -1577,8 +1640,19 @@ export default function App() {
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-              <h2 style={{ fontSize: '1.22rem' }}>Ranked Qualification Matches ({visibleJobs.length})</h2>
+              <h2 style={{ fontSize: '1.22rem' }}>
+                {verifiedOnly ? `Verified Direct-Employer Openings (${visibleJobs.length})` : `Ranked Qualification Matches (${visibleJobs.length})`}
+              </h2>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {verifiedLiveJobs.length > 0 && (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${verifiedOnly ? 'btn-green' : 'btn-outline'}`}
+                    onClick={() => setVerifiedOnly((v) => !v)}
+                  >
+                    ✓ Verified Direct ATS ({verifiedLiveJobs.length})
+                  </button>
+                )}
                 {[
                   [0, `All (${state.jobs.length})`],
                   [80, `Top Qualified 80%+ (${topQualifiedJobs.length})`],
@@ -1587,8 +1661,11 @@ export default function App() {
                   <button
                     key={val}
                     type="button"
-                    className={`btn btn-sm ${minScore === val ? 'btn-primary' : 'btn-outline'}`}
-                    onClick={() => setMinScore(val)}
+                    className={`btn btn-sm ${!verifiedOnly && minScore === val ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => {
+                      setVerifiedOnly(false);
+                      setMinScore(val);
+                    }}
                   >
                     {lbl}
                   </button>
@@ -1600,14 +1677,33 @@ export default function App() {
               {visibleJobs.map((job) => {
                 const inQueue = state.queuedJobIds.includes(job.id);
                 return (
-                  <article key={job.id} className="card" style={{ borderColor: job.score >= 80 ? 'var(--green-border)' : 'var(--border)' }}>
+                  <article
+                    key={job.id}
+                    className="card"
+                    style={{
+                      borderColor: job.verifiedDirect
+                        ? 'var(--green-border)'
+                        : job.score >= 80
+                          ? 'var(--green-border)'
+                          : 'var(--border)',
+                    }}
+                  >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
                       <div>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                        <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginBottom: 6 }}>
                           <span className={`badge ${job.score >= 80 ? 'badge-green' : job.score >= 60 ? 'badge-amber' : 'badge-gray'}`}>
-                            {job.score}% · {job.score >= 80 ? 'Top Qualified — Ready to Auto-Prep' : job.score >= 60 ? 'Good Match' : 'Low Match'}
+                            {job.score}% · {job.score >= 80 ? 'Top Qualified — Ready to Auto-Prep' : job.score >= 60 ? 'Good Match' : 'Stretch Match'}
                           </span>
-                          <span className="badge badge-gray">{job.source}</span>
+                          {job.verifiedDirect ? (
+                            <>
+                              <span className="badge badge-green">✓ Verified Direct Employer ATS ({job.ats || 'Official'})</span>
+                              {job.freshnessLabel && <span className="badge badge-rose">{job.freshnessLabel}</span>}
+                            </>
+                          ) : job.aggregatorWarning ? (
+                            <span className="badge badge-amber">⚠ Aggregator Link — Apply on Company Site</span>
+                          ) : (
+                            <span className="badge badge-gray">{job.source}</span>
+                          )}
                         </div>
                         <h3 style={{ fontSize: '1.15rem' }}>{job.title}</h3>
                         <div style={{ fontSize: '0.85rem', color: 'var(--ink-2)', marginTop: 3 }}>
@@ -1615,6 +1711,17 @@ export default function App() {
                         </div>
                       </div>
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {job.verifiedDirect && job.applyUrl && (
+                          <a
+                            href={sanitizeUrl(job.applyUrl)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-sm btn-outline"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            Direct Posting <ExternalLink size={12} />
+                          </a>
+                        )}
                         <button
                           type="button"
                           className={`btn btn-sm ${inQueue ? 'btn-soft' : 'btn-outline'}`}

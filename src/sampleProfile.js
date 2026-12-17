@@ -87,7 +87,7 @@ export const SAMPLE_JOBS = [
     title: 'Lead Product Operations Manager, Platform & Launch Readiness',
     location: 'Seattle, WA (Hybrid / Remote)',
     salary: '$142,000 - $168,000',
-    applyUrl: 'https://www.linkedin.com/jobs/',
+    applyUrl: 'https://www.linkedin.com/jobs/search/?f_TPR=r604800&sortBy=DD',
     description:
       'Veridian Software is seeking a Lead Product Operations Manager to scale quarterly planning, launch readiness, and executive analytics across our Product, Engineering, and Go-To-Market teams.\n\nResponsibilities:\n- Own release readiness checklists, cross-functional launch playbooks, and enablement workshops.\n- Build SQL and Tableau or Looker KPI dashboards tracking feature adoption and customer retention.\n- Connect customer feedback from Salesforce and Customer Success into Productboard roadmaps.\n- Standardize Agile rituals and Jira workflows across 5-8 product squads.\n\nQualifications:\n- 6+ years in Product Operations, Technical Program Management, or Business Operations.\n- Hands-on experience with Jira, Confluence, SQL, Tableau, Salesforce, and Agile/Scrum (CSPO or PMP a plus).',
   },
@@ -98,7 +98,7 @@ export const SAMPLE_JOBS = [
     title: 'Senior Technical Program Manager, Enterprise Product Delivery',
     location: 'Remote (US)',
     salary: '$145,000 - $172,000',
-    applyUrl: 'https://www.linkedin.com/jobs/',
+    applyUrl: 'https://www.linkedin.com/jobs/search/?f_TPR=r604800&sortBy=DD',
     description:
       'HarborPay is hiring a Senior Technical Program Manager to coordinate multi-squad product launches, UAT sign-off, and executive status reporting.\n\nWhat You Will Do:\n- Lead Agile delivery schedules, risk logs, and RACI accountability across Product, Engineering, QA, and Operations.\n- Automate program status visibility using Jira, Confluence, Looker, and SQL.\n- Partner with Go-To-Market and Customer Success leaders on rollout enablement and adoption metrics.\n\nPreferred:\n- 5+ years of cross-functional program management in SaaS or FinTech.\n- PMP or CSPO certification and strong stakeholder alignment track record.',
   },
@@ -109,7 +109,7 @@ export const SAMPLE_JOBS = [
     title: 'Business Operations & GTM Strategy Manager',
     location: 'Seattle, WA / Remote',
     salary: '$135,000 - $158,000',
-    applyUrl: 'https://www.linkedin.com/jobs/',
+    applyUrl: 'https://www.linkedin.com/jobs/search/?f_TPR=r604800&sortBy=DD',
     description:
       'Lumina Cloud needs a Business Operations & GTM Strategy Manager to build executive KPI dashboards, optimize Salesforce workflows, and partner with Product and Customer Success on customer retention.\n\nRequirements:\n- Strong SQL, Tableau, Excel, and Salesforce analytics skills.\n- Experience leading cross-functional planning, change management, and user enablement.\n- Nice to have: HubSpot or Snowflake exposure.',
   },
@@ -120,7 +120,7 @@ export const SAMPLE_JOBS = [
     title: 'Staff Embedded C++ Firmware Architect',
     location: 'San Jose, CA (On-site)',
     salary: '$195,000 - $230,000',
-    applyUrl: 'https://www.linkedin.com/jobs/',
+    applyUrl: 'https://www.linkedin.com/jobs/search/?f_TPR=r604800&sortBy=DD',
     description:
       'Seeking a hands-on Staff Embedded Systems Engineer designing real-time RTOS firmware in C++, Rust, Kubernetes edge clusters, and custom PCB bring-up.',
   },

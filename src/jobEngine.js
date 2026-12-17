@@ -8,6 +8,7 @@ import {
   diversifyRoleOpeners,
   auditResumeEditorial,
 } from './editorialEngine.js';
+import { fetchDirectAtsJobs, isAggregatorUrl, formatFreshnessLabel } from './atsDirectory.js';
 
 export const BANNED_AI_WORDS = [
   'delve',
@@ -1079,7 +1080,8 @@ export function buildDynamicStrengths(resume) {
 }
 
 // Dynamic Boolean Search Launchers tailored to ANY uploaded resume's actual field, titles, skills & location
-export function buildDynamicLaunchers(resume) {
+// Strictly pre-filtered to RECENT postings (Past 7/14/30 Days, sorted newest first) with ZipRecruiter/aggregator spam excluded!
+export function buildDynamicLaunchers(resume, maxAgeDays = 7) {
   const meta = getProfileMeta(resume);
   const strengths = buildDynamicStrengths(resume);
   const domain = strengths.domain;
@@ -1093,49 +1095,55 @@ export function buildDynamicLaunchers(resume) {
   const loc = meta.location || 'United States';
   const cityToken = loc.split(',')[0].trim() || 'Remote';
 
+  const days = maxAgeDays <= 7 ? 7 : maxAgeDays <= 14 ? 14 : 30;
+  const liTpr = days === 7 ? 'r604800' : days === 14 ? 'r1209600' : 'r2592000';
+  const googleTbs = days <= 7 ? 'qdr:w' : 'qdr:m';
+  const dayLabel = `Past ${days}d`;
+  const noAgg = '-site:ziprecruiter.com -site:jooble.org -site:lensa.com';
+
   const launchers = [
     {
-      platform: 'LinkedIn Jobs',
-      description: `${loc} & Remote roles matching ${titles.slice(0, 2).join(' & ')}`,
-      url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(titleBool + (domain.primary === 'proposal' ? '' : skillBool))}&location=${encodeURIComponent(loc)}`,
+      platform: `LinkedIn Jobs (${dayLabel} · Newest)`,
+      description: `Fresh ${loc} & Remote postings for ${titles.slice(0, 2).join(' & ')} sorted newest first`,
+      url: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(titleBool + (domain.primary === 'proposal' ? '' : skillBool))}&location=${encodeURIComponent(loc)}&f_TPR=${liTpr}&sortBy=DD`,
     },
     {
-      platform: 'Indeed',
-      description: `Direct openings near ${loc} aligned with ${titles[0] || meta.primaryRole}`,
-      url: `https://www.indeed.com/jobs?q=${encodeURIComponent(titleBool + (skills[0] ? ` "${skills[0]}"` : ''))}&l=${encodeURIComponent(loc)}`,
+      platform: `Indeed (${dayLabel} · By Date)`,
+      description: `Verified recent openings near ${loc} aligned with ${titles[0] || meta.primaryRole}`,
+      url: `https://www.indeed.com/jobs?q=${encodeURIComponent(titleBool + (skills[0] ? ` "${skills[0]}"` : ''))}&l=${encodeURIComponent(loc)}&fromage=${days}&sort=date`,
     },
   ];
 
   if (domain.hasClearance || domain.isGovCon || domain.primary === 'proposal') {
     if (domain.hasClearance) {
       launchers.push({
-        platform: 'ClearanceJobs',
-        description: `Cleared ${titles[0] || meta.primaryRole} openings near ${loc} matching your security clearance`,
-        url: `https://www.clearancejobs.com/jobs?keywords=${encodeURIComponent(titles[0] || meta.primaryRole)}&location=${encodeURIComponent(loc)}`,
+        platform: 'ClearanceJobs (Newest First)',
+        description: `Fresh cleared ${titles[0] || meta.primaryRole} openings near ${loc} matching your clearance`,
+        url: `https://www.clearancejobs.com/jobs?keywords=${encodeURIComponent(titles[0] || meta.primaryRole)}&location=${encodeURIComponent(loc)}&sort=date`,
       });
     } else {
       launchers.push({
-        platform: 'USAJOBS / Public Sector',
-        description: `Federal & public-sector openings matching ${titles[0] || meta.primaryRole}`,
-        url: `https://www.usajobs.gov/Search/Results?k=${encodeURIComponent(titles[0] || meta.primaryRole)}&l=${encodeURIComponent(loc)}`,
+        platform: 'USAJOBS (Newest First)',
+        description: `Fresh federal & public-sector openings matching ${titles[0] || meta.primaryRole}`,
+        url: `https://www.usajobs.gov/Search/Results?k=${encodeURIComponent(titles[0] || meta.primaryRole)}&l=${encodeURIComponent(loc)}&s=startdate&sd=desc`,
       });
     }
     launchers.push({
-      platform: 'Direct GovCon & Enterprise ATS',
-      description: `Direct company ATS boards (Workday / iCIMS / Greenhouse) for ${titles[0] || meta.primaryRole}`,
-      url: `https://www.google.com/search?q=${encodeURIComponent(`(site:myworkdayjobs.com OR site:icims.com OR site:boards.greenhouse.io) ${titleBool} ("${cityToken}" OR "Remote")`)}`,
+      platform: `Direct Employer ATS (${dayLabel})`,
+      description: 'Direct Workday, Greenhouse, Lever & Ashby portals — zero ZipRecruiter redirects',
+      url: `https://www.google.com/search?tbs=${googleTbs}&q=${encodeURIComponent(`(site:myworkdayjobs.com OR site:boards.greenhouse.io OR site:job-boards.greenhouse.io OR site:jobs.lever.co OR site:jobs.ashbyhq.com) ${titleBool} ("${cityToken}" OR "Remote") ${noAgg}`)}`,
     });
   } else {
     launchers.push(
       {
-        platform: 'Greenhouse Boards',
-        description: 'Direct company ATS postings via Google boolean search',
-        url: `https://www.google.com/search?q=${encodeURIComponent(`site:boards.greenhouse.io ${titleBool} ${skills.map((s) => `"${s}"`).join(' ')} ("Remote" OR "${cityToken}")`)}`,
+        platform: `Greenhouse & Ashby Direct (${dayLabel})`,
+        description: 'Official direct-company ATS boards posted recently — no aggregator spam',
+        url: `https://www.google.com/search?tbs=${googleTbs}&q=${encodeURIComponent(`(site:boards.greenhouse.io OR site:job-boards.greenhouse.io OR site:jobs.ashbyhq.com) ${titleBool} ("Remote" OR "${cityToken}") ${noAgg}`)}`,
       },
       {
-        platform: 'Lever Boards',
-        description: 'Direct Lever ATS postings tailored to your extracted skills',
-        url: `https://www.google.com/search?q=${encodeURIComponent(`site:jobs.lever.co ${titleBool} ${skills.map((s) => `"${s}"`).join(' ')}`)}`,
+        platform: `Lever & Workday Direct (${dayLabel})`,
+        description: 'Direct employer Lever & Workday portals matching your verified skills',
+        url: `https://www.google.com/search?tbs=${googleTbs}&q=${encodeURIComponent(`(site:jobs.lever.co OR site:myworkdayjobs.com) ${titleBool} ${skills.slice(0, 1).map((s) => `"${s}"`).join(' ')} ${noAgg}`)}`,
       }
     );
   }
@@ -1208,7 +1216,7 @@ export function buildDynamicStarterJobs(resume) {
         title: hidden1,
         location: loc,
         salary: hidden[0]?.salaryBand || '$85,000 - $120,000',
-        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden1.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden1.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}&f_TPR=r604800&sortBy=DD`,
         hiringContact: 'Program & Operations Hiring Lead',
         description: `Seeking a detail-oriented ${hidden1} who excels at turning complex multi-team requirements into structured schedules, clean documentation, and reliable on-time delivery.\n\nWhat You Will Do:\n- Build and maintain project schedules, administrative trackers, and milestone checklists across cross-functional teams.\n- Serve as central liaison coordinating meetings, gathering inputs from subject matter experts, and tracking action items to completion.\n- Maintain organized SharePoint collaboration workspaces, file management standards, and stakeholder status communications using ${s2.join(', ') || 'Microsoft Office and SharePoint'}.`,
       },
@@ -1219,7 +1227,7 @@ export function buildDynamicStarterJobs(resume) {
         title: hidden2,
         location: 'Remote / Hybrid (US)',
         salary: hidden[1]?.salaryBand || '$92,000 - $128,000',
-        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden2.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden2.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}&f_TPR=r604800&sortBy=DD`,
         hiringContact: 'Knowledge Management Hiring Lead',
         description: `Hiring a ${hidden2} to manage SharePoint libraries, document control standards, and reusable institutional content.\n\nKey Responsibilities:\n- Administer SharePoint sites, folder taxonomies, access permissions, and sensitive/proprietary document repositories.\n- Curate, update, and standardize boilerplate libraries, staff bios/resumes, past performance records, and templates.\n- Partner with internal teams to ensure fast retrieval, version accuracy, and clean file management across ${s2.join(', ') || 'SharePoint and Microsoft Office'}.`,
       },
@@ -1230,7 +1238,7 @@ export function buildDynamicStarterJobs(resume) {
         title: hidden3,
         location: loc,
         salary: hidden[2]?.salaryBand || '$85,000 - $122,000',
-        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden3.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+        applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${hidden3.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}&f_TPR=r604800&sortBy=DD`,
         hiringContact: 'Editorial & Production Manager',
         description: `Seeking a ${hidden3} to bridge technical subject matter experts, graphics, and document production teams on high-stakes client deliverables.\n\nWhat You Will Do:\n- Edit, proofread, and format multi-author documents for voice consistency, visual polish, and compliance with client specifications.\n- Manage desktop publishing, document layout, review cycles, comment adjudication, and final soft-copy or print production.\n- Apply hands-on fluency in Microsoft Office, SharePoint, editing, and file management.`,
       },
@@ -1319,7 +1327,7 @@ export function buildDynamicStarterJobs(resume) {
     title,
     location: idx % 2 === 1 ? 'Remote / Hybrid (US)' : loc,
     salary: salaryBand && salaryBand !== 'Direct Seniority Match' ? salaryBand : 'Market Competitive',
-    applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${title.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}`,
+    applyUrl: `https://www.linkedin.com/jobs/search/?keywords=${encodeURIComponent(`"${title.split('/')[0].trim()}"`)}&location=${encodeURIComponent(meta.location || 'United States')}&f_TPR=r604800&sortBy=DD`,
     hiringContact: `${domainShort} Hiring Manager`,
     description: `We are seeking a ${title} to contribute across ${domainLabel}.\n\nWhy This Fits Your Experience:\n- ${whyNote}\n\nKey Responsibilities:\n- Own end-to-end execution, quality standards, schedules, and cross-functional stakeholder alignment.\n- Apply hands-on fluency in ${skillsList.join(', ') || 'your core tools and domain workflows'}.\n- Maintain clear documentation, dependable handoffs, and measurable progress toward team goals.\n\nQualifications:\n- ${Math.max(2, meta.yearsCount - 1)}+ years of relevant experience in ${domainShort} or adjacent operations.${meta.certs.length ? `\n- ${meta.certs[0]} or related credentials preferred.` : ''}`,
   });
@@ -1460,145 +1468,116 @@ export function scoreJobAgainstResume(job, resume) {
   };
 }
 
-// Live Public Job Fetcher dynamically parameterized AND strictly filtered to the candidate's ACTUAL field!
-export async function fetchLivePublicJobs(resume) {
+// Verified Direct-Employer ATS Live Job Fetcher (Greenhouse, Ashby, Lever)
+// Zero ZipRecruiter, zero aggregator middlemen, strict posting-date freshness filter!
+// Automatically uses /api/jobs server-side when hosted on Vercel and falls back seamlessly
+// to direct CORS-enabled official ATS APIs when hosted on GitHub Pages.
+export async function fetchLivePublicJobs(resume, { maxAgeDays = 14, useServerJobs = false } = {}) {
   const meta = getProfileMeta(resume);
-  const domain = detectPrimaryDomain(resume);
-  const cleanPrimary = (meta.primaryRole || '')
-    .replace(/\b(senior|sr\.?|junior|jr\.?|lead|principal|staff|ii|iii|iv|associate)\b/gi, '')
-    .split(/[|,/]/)[0]
-    .trim()
-    .slice(0, 40);
+  const strengths = buildDynamicStrengths(resume);
+  const domain = strengths.domain;
 
-  const searchTerms = [...new Set([cleanPrimary, ...(domain.searchTerms || [])].filter(Boolean))].slice(0, 3);
-  const primarySearch = searchTerms[0] || 'operations';
-  const secondarySearch = searchTerms[1] || primarySearch;
+  const titleKeywords = [
+    meta.primaryRole || '',
+    resume?.contact?.headline || '',
+    ...(strengths.bestFitTitles || []).slice(0, 3).map((t) => t.title),
+    ...(strengths.hiddenHighMatchRoles || []).slice(0, 2).map((t) => t.title),
+  ]
+    .join(' ')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length >= 3 && !GENERIC_TITLE_WORDS.has(w));
 
-  const fetchedRaw = [];
-  const errors = [];
+  const uniqueTitleKeywords = [...new Set(titleKeywords)].slice(0, 12);
+  const locStr = String(meta.location || '').toLowerCase();
+  const candidateIsUs =
+    !locStr ||
+    /\b(us|usa|united states|dc|va|md|ca|ny|tx|fl|il|ma|ga|co|wa|nc|pa|oh|nj|az|mn|mi|or|ut|tn|arlington|seattle|boston|chicago|austin|new york|san francisco|washington)\b/i.test(
+      locStr
+    );
 
-  const queries = [
-    {
-      name: 'Remotive',
-      fn: async () => {
-        const res = await fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(primarySearch)}&limit=15`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const payload = {
+    domainKey: domain.primary,
+    secondaryDomainKey: domain.secondary,
+    hasCapture: Boolean(domain.hasCapture),
+    titleKeywords: uniqueTitleKeywords,
+    locationTokens: meta.locTokens || [],
+    candidateIsUs,
+    maxAgeDays: Math.min(30, Math.max(1, Number(maxAgeDays) || 14)),
+    limit: 16,
+  };
+
+  let atsResult = null;
+  let viaServer = false;
+
+  // 1. Use Vercel /api/jobs backend route when running on Vercel (zero 404 console noise on static GitHub Pages)
+  if (useServerJobs && typeof window !== 'undefined' && typeof fetch === 'function') {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 9000);
+      const res = await fetch('/api/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: ctrl.signal,
+      });
+      clearTimeout(timer);
+      if (res.ok && (res.headers.get('content-type') || '').includes('application/json')) {
         const data = await res.json();
-        return (data.jobs || []).slice(0, 12).map((j) => ({
-          id: `remotive-${j.id}`,
-          source: 'Live · Remotive API',
-          company: j.company_name || 'Company',
-          title: j.title || 'Role',
-          location: j.candidate_required_location || 'Remote',
-          salary: j.salary || 'Listed on posting',
-          applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
-          hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
-          description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
-        }));
-      },
-    },
-    ...(secondarySearch !== primarySearch
-      ? [
-          {
-            name: 'Remotive (Domain)',
-            fn: async () => {
-              const res = await fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(secondarySearch)}&limit=12`);
-              if (!res.ok) throw new Error(`HTTP ${res.status}`);
-              const data = await res.json();
-              return (data.jobs || []).slice(0, 10).map((j) => ({
-                id: `remotive-${j.id}`,
-                source: 'Live · Remotive API',
-                company: j.company_name || 'Company',
-                title: j.title || 'Role',
-                location: j.candidate_required_location || 'Remote',
-                salary: j.salary || 'Listed on posting',
-                applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
-                hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
-                description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
-              }));
-            },
-          },
-        ]
-      : []),
-    {
-      name: 'Jobicy',
-      fn: async () => {
-        const tagWord = primarySearch.split(/\s+/)[0].toLowerCase() || 'operations';
-        const res = await fetch(`https://jobicy.com/api/v2/remote-jobs?count=30&geo=usa&tag=${encodeURIComponent(tagWord)}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        return (data.jobs || []).slice(0, 15).map((j) => ({
-          id: `jobicy-${j.id}`,
-          source: 'Live · Jobicy US Feed',
-          company: j.companyName || 'Company',
-          title: j.jobTitle || 'Role',
-          location: j.jobGeo || 'Remote (US)',
-          salary: j.annualSalaryMin && j.annualSalaryMax ? `$${Number(j.annualSalaryMin).toLocaleString()} - $${Number(j.annualSalaryMax).toLocaleString()}` : 'Check posting',
-          applyUrl: sanitizeUrl(j.url, 'https://jobicy.com'),
-          hiringContact: `Recruiting Team at ${j.companyName || 'Company'}`,
-          description: String(j.jobDescription || j.jobExcerpt || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
-        }));
-      },
-    },
-    {
-      name: 'Arbeitnow',
-      fn: async () => {
-        const res = await fetch('https://www.arbeitnow.com/api/job-board-api');
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        const domainTokens = searchTerms
-          .join(' ')
-          .toLowerCase()
-          .split(/[^a-z]+/)
-          .filter((w) => w.length >= 3 && !GENERIC_TITLE_WORDS.has(w));
-        return (data.data || [])
-          .filter((j) => {
-            const hay = `${j.title} ${j.description}`.toLowerCase();
-            return domainTokens.length ? domainTokens.some((w) => new RegExp(`\\b${escapeRx(w)}`, 'i').test(hay)) : false;
-          })
-          .slice(0, 8)
-          .map((j, idx) => ({
-            id: `arbeitnow-${j.slug || idx}`,
-            source: 'Live · Arbeitnow API',
-            company: j.company_name || 'Company',
-            title: j.title || 'Role',
-            location: j.location || (j.remote ? 'Remote' : 'Check posting'),
-            salary: 'Check posting',
-            applyUrl: sanitizeUrl(j.url, 'https://www.arbeitnow.com'),
-            hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
-            description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2400),
-          }));
-      },
-    },
-  ];
-
-  const settled = await Promise.allSettled(queries.map((q) => q.fn()));
-  const seenIds = new Set();
-  settled.forEach((res, i) => {
-    if (res.status === 'fulfilled') {
-      for (const item of res.value) {
-        if (!seenIds.has(item.id)) {
-          seenIds.add(item.id);
-          fetchedRaw.push(item);
+        if (Array.isArray(data?.jobs)) {
+          atsResult = data;
+          viaServer = true;
         }
       }
-    } else {
-      errors.push(`${queries[i].name}: ${res.reason?.message || 'unavailable'}`);
+    } catch {
+      // Fall through cleanly to direct CORS fetch
     }
-  });
+  }
 
-  // Score every fetched posting and filter OUT unrelated roles so random fields never appear!
-  const scoredAll = fetchedRaw.map((j) => scoreJobAgainstResume(j, resume));
+  // 2. Direct browser CORS fetch from official Greenhouse / Ashby / Lever employer ATS APIs
+  if (!atsResult) {
+    atsResult = await fetchDirectAtsJobs({
+      ...payload,
+      hydrateGreenhouseDescriptions: true,
+    });
+  }
+
+  // Hard anti-aggregator gate: block ZipRecruiter or any spam aggregator URL
+  const verifiedClean = (atsResult.jobs || []).filter(
+    (j) => j.applyUrl && !isAggregatorUrl(j.applyUrl)
+  );
+
+  // Score every verified direct-employer posting strictly against the user's real resume
+  const scoredAll = verifiedClean.map((j) =>
+    scoreJobAgainstResume(
+      {
+        ...j,
+        applyUrl: sanitizeUrl(j.applyUrl),
+        verifiedDirect: true,
+        freshnessLabel: j.freshnessLabel || formatFreshnessLabel(j.daysAgo),
+      },
+      resume
+    )
+  );
+
+  // Keep relevant verified matches sorted by qualification fit + freshness
   const relevantJobs = scoredAll
-    .filter((j) => j.domainRelevant && j.score >= 55)
-    .sort((a, b) => b.score - a.score)
+    .filter((j) => j.score >= 35)
+    .sort((a, b) => {
+      if (Math.abs(b.score - a.score) >= 6) return b.score - a.score;
+      return (a.daysAgo ?? 99) - (b.daysAgo ?? 99);
+    })
     .slice(0, 12);
 
   return {
     jobs: relevantJobs,
-    filteredOutCount: Math.max(0, scoredAll.length - relevantJobs.length),
+    filteredOutCount: Math.max(0, (atsResult.totalFreshFound || 0) - relevantJobs.length),
+    boardsScanned: atsResult.boardsScanned || 0,
+    totalFreshFound: atsResult.totalFreshFound || 0,
+    maxAgeDays: payload.maxAgeDays,
+    viaServer,
     fieldLabel: domain.label,
-    errors,
+    errors: atsResult.errors || [],
   };
 }
 
@@ -1627,15 +1606,19 @@ export function parseBulkJobs(rawText, resume) {
       company = lines[1];
     }
 
+    const rawUrl = urlMatch ? urlMatch[0] : 'https://www.linkedin.com/jobs/?f_TPR=r604800&sortBy=DD';
+    const aggregatorWarning = isAggregatorUrl(rawUrl);
+
     return scoreJobAgainstResume(
       {
         id: `pasted-${Date.now()}-${idx}`,
-        source: 'Pasted Job Description',
+        source: aggregatorWarning ? 'Pasted Job (Aggregator Link — Apply Direct)' : 'Pasted Job Description',
+        aggregatorWarning,
         company,
         title,
         location: /remote/i.test(chunk) ? 'Remote' : /hybrid/i.test(chunk) ? 'Hybrid' : 'See posting',
         salary: (chunk.match(/\$[\d,]+k?\s*(?:-|to)\s*\$[\d,]+k?/i) || ['Not listed'])[0],
-        applyUrl: sanitizeUrl(urlMatch ? urlMatch[0] : 'https://www.linkedin.com/jobs/'),
+        applyUrl: sanitizeUrl(rawUrl),
         hiringContact: `Hiring Manager at ${company}`,
         description: chunk,
       },
