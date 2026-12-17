@@ -22,10 +22,12 @@ import {
   Share2,
   Building2,
   Star,
+  Link2,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
 import { sanitizeUrl } from './urlUtils.js';
+import { extractFirstUrl } from './jobUrlFetcher.js';
 import { unlockBuiltInGeminiKey } from './aiVault.js';
 import { extractTextFromFile, parseResumeTextToProfile } from './resumeParser.js';
 import {
@@ -63,6 +65,7 @@ import {
 import { StrateGiaLogo } from './components/StrateGiaLogo.jsx';
 import GiaCartoonAvatar from './components/GiaCartoonAvatar.jsx';
 import AiCooldownModal from './components/AiCooldownModal.jsx';
+import ShareJobModal from './components/ShareJobModal.jsx';
 import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
 import AdminCommandCenter from './components/AdminCommandCenter.jsx';
@@ -385,6 +388,8 @@ export default function App() {
   const [state, setState] = useState(() => loadIsolatedWorkspace(getOrCreateActiveUser().uid));
   const [quotaState, setQuotaState] = useState(() => getDailyQuotaState(getOrCreateActiveUser().uid));
   const [quotaModalOpen, setQuotaModalOpen] = useState(false);
+  const [shareJobModalOpen, setShareJobModalOpen] = useState(false);
+  const [sharedInitialLink, setSharedInitialLink] = useState('');
   const [customAvatarAssets, setCustomAvatarAssets] = useState(() => loadCustomAvatarAssets());
 
   // Optional unlocked vault key (on GitHub Pages, if founder/friend unlocks via Settings)
@@ -503,11 +508,30 @@ export default function App() {
     } catch {}
   }, [geminiApiKey, geminiModel, rememberDevice]);
 
+  // Detect incoming job link from mobile Web Share Target (Share -> StrateGia) or ?jobUrl= deep link
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const incoming = [params.get('jobUrl'), params.get('url'), params.get('text'), params.get('title')]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      if (incoming && extractFirstUrl(incoming)) {
+        setSharedInitialLink(incoming);
+        setShareJobModalOpen(true);
+        const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanUrl);
+      }
+    } catch {}
+  }, []);
+
   // Close any open modal or drawer on Escape key
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (quotaModalOpen) setQuotaModalOpen(false);
+      if (shareJobModalOpen) setShareJobModalOpen(false);
+      else if (quotaModalOpen) setQuotaModalOpen(false);
       else if (uploadModalOpen) setUploadModalOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
       else if (applyDrawerJobId) setApplyDrawerJobId(null);
@@ -516,7 +540,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
+  }, [shareJobModalOpen, quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
 
   const notify = (msg) => {
     const id = Date.now() + Math.random();
@@ -981,6 +1005,58 @@ export default function App() {
     notify(`Batch-scored ${parsed.length} job posting(s).`);
   };
 
+  const handleImportSharedJobAndTailor = (rawJob) => {
+    if (!rawJob) return;
+    const scored = scoreJobAgainstResume(
+      {
+        id: `shared-${Date.now()}`,
+        source: rawJob.source || 'Shared Job Link',
+        verifiedDirect: Boolean(rawJob.verifiedDirect),
+        company: rawJob.company || 'Target Company',
+        title: rawJob.title || 'Target Role',
+        location: rawJob.location || 'United States',
+        salary: rawJob.salary || 'See posting',
+        applyUrl: sanitizeUrl(rawJob.applyUrl || 'https://www.linkedin.com/jobs/'),
+        hiringContact: `Hiring Manager at ${rawJob.company || 'Employer'}`,
+        description: rawJob.description || '',
+        workMode: /remote/i.test(`${rawJob.location} ${rawJob.description}`)
+          ? 'Remote'
+          : /hybrid/i.test(`${rawJob.location} ${rawJob.description}`)
+            ? 'Hybrid'
+            : 'On-Site',
+        roleType: 'Direct Fit',
+        daysAgo: 0,
+        freshnessLabel: 'Shared just now',
+        salaryNum: 0,
+      },
+      state.resume
+    );
+
+    const packet = buildTailoredPacket(scored, state.resume);
+
+    setState((prev) => {
+      const nextJobs = [scored, ...prev.jobs.filter((j) => j.id !== scored.id)];
+      const nextQueue = [scored.id, ...(prev.queuedJobIds || []).filter((id) => id !== scored.id)];
+      const nextPackets = { ...(prev.packets || {}), [scored.id]: packet };
+      const nextTracker = upsertTrackerItem(prev, scored);
+      return {
+        ...prev,
+        jobs: nextJobs,
+        queuedJobIds: nextQueue,
+        activeJobId: scored.id,
+        packets: nextPackets,
+        tracker: nextTracker,
+      };
+    });
+
+    setShareJobModalOpen(false);
+    setSharedInitialLink('');
+    setStep(4);
+    notify(
+      `✓ Imported "${scored.title}" at ${scored.company} (${scored.score}% match) & built your tailored resume, outreach note & interview prep!`
+    );
+  };
+
   const handleSelectAllTop = () => {
     setState((prev) => {
       const top = prev.jobs.filter((j) => j.score >= 80);
@@ -1296,6 +1372,17 @@ export default function App() {
               }}
             >
               <Upload size={14} /> Upload Your Resume
+            </button>
+            <button
+              type="button"
+              className="btn btn-soft btn-sm"
+              title="Paste or share a LinkedIn, Indeed, Greenhouse, Lever, or company job link to tailor everything"
+              onClick={() => {
+                setSharedInitialLink('');
+                setShareJobModalOpen(true);
+              }}
+            >
+              <Link2 size={14} /> Tailor Job Link
             </button>
             <button
               type="button"
@@ -2119,7 +2206,19 @@ export default function App() {
               </section>
 
               <section className="card stack">
-                <h2 style={{ fontSize: '1.12rem' }}>2. Instant Bulk Job Paste / URL Analyzer</h2>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <h2 style={{ fontSize: '1.12rem' }}>2. Share a LinkedIn / Job Link or Bulk Paste</h2>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setSharedInitialLink('');
+                      setShareJobModalOpen(true);
+                    }}
+                  >
+                    <Link2 size={13} /> Paste Job Link &amp; Tailor
+                  </button>
+                </div>
                 <textarea
                   className="textarea"
                   rows={6}
@@ -3717,6 +3816,19 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* SHARE / PASTE ANY LINKEDIN OR JOB LINK -> AUTO-TAILOR EVERYTHING MODAL */}
+      <ShareJobModal
+        open={shareJobModalOpen}
+        onClose={() => {
+          setShareJobModalOpen(false);
+          setSharedInitialLink('');
+        }}
+        initialLink={sharedInitialLink}
+        serverProxyActive={serverProxyActive}
+        customAvatarAssets={customAvatarAssets}
+        onImportAndTailor={handleImportSharedJobAndTailor}
+      />
 
       {/* CLAUDE / CHATGPT-STYLE AI SESSION COOLDOWN MODAL */}
       <AiCooldownModal
