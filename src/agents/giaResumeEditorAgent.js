@@ -14,6 +14,7 @@ import { isCurrentRole, normalizeBulletEditorial } from '../editorialEngine.js';
 import { sanitizePromptInput } from './securityPrivacyAgent.js';
 
 export function estimateResumePageCount(resume, packet = null) {
+  const hidden = packet?.hiddenSections || {};
   const roles = (packet?.tailoredRoles || []).length
     ? packet.tailoredRoles.map((r) => ({
         role: r.role,
@@ -26,23 +27,28 @@ export function estimateResumePageCount(resume, packet = null) {
         bullets: (r.facts || []).map((f) => f.text),
       }));
 
-  const summary = packet?.tailoredSummary || resume?.summary || '';
+  const summary = hidden.summary ? '' : (packet?.tailoredSummary ?? resume?.summary ?? '');
+  const certs = hidden.certifications ? [] : (resume?.certifications || []);
+  const coreComp = hidden.coreCompetencies ? [] : (packet?.trimmedCoreCompetencies || resume?.coreCompetencies || []);
+  const techProf = hidden.technicalProficiencies ? [] : (resume?.technicalProficiencies || []);
+  const education = hidden.education ? '' : String(resume?.education || '');
+
   const allBullets = roles.flatMap((r) => r.bullets || []);
   const totalWords =
     summary.split(/\s+/).filter(Boolean).length +
     allBullets.join(' ').split(/\s+/).filter(Boolean).length +
-    (resume?.coreCompetencies || []).join(' ').split(/\s+/).filter(Boolean).length +
-    (resume?.technicalProficiencies || []).join(' ').split(/\s+/).filter(Boolean).length +
-    (resume?.certifications || []).join(' ').split(/\s+/).filter(Boolean).length +
-    String(resume?.education || '').split(/\s+/).filter(Boolean).length;
+    coreComp.join(' ').split(/\s+/).filter(Boolean).length +
+    techProf.join(' ').split(/\s+/).filter(Boolean).length +
+    certs.join(' ').split(/\s+/).filter(Boolean).length +
+    education.split(/\s+/).filter(Boolean).length;
 
   // Estimate visual lines on US Letter (approx 46–48 body lines per standard page)
   let lines = 6; // Header + rule
   if (summary.trim()) lines += 2 + Math.ceil(summary.length / 94);
-  if ((resume?.certifications || []).length) lines += 3;
-  if ((resume?.coreCompetencies || []).length) lines += 2 + Math.ceil((resume.coreCompetencies.join(' | ').length || 1) / 92);
-  if ((resume?.technicalProficiencies || []).length) lines += 2 + Math.ceil((resume.technicalProficiencies.join(' | ').length || 1) / 92);
-  if (String(resume?.education || '').trim()) lines += 3;
+  if (certs.length) lines += 3;
+  if (coreComp.length) lines += 2 + Math.ceil((coreComp.join(' | ').length || 1) / 92);
+  if (techProf.length) lines += 2 + Math.ceil((techProf.join(' | ').length || 1) / 92);
+  if (education.trim()) lines += 3;
   lines += 2; // Work experience heading
   for (const r of roles) {
     lines += 3; // Role + Company + gap
@@ -571,7 +577,180 @@ Return ONLY valid JSON:
       'You can talk to me just like a personal resume writer! Try telling me:\n' +
       '• "Add my new job as Senior Operations Manager at Stripe in Austin, TX starting March 2025. I led quarterly launch readiness across 6 teams and cut onboarding time by 32%."\n' +
       '• "Remove my oldest job" (or "Remove my Education section") — I will give you my honest take before deleting.\n' +
-      '• "Cut my resume down to 1 page" — I will map out the smartest cuts without losing your best wins.\n' +
       '• "Add SQL, Tableau, and Salesforce to my skills."',
   };
 }
+
+// =========================================================================
+// NON-DESTRUCTIVE FINAL RESUME PACKET TRIMMER (Step 5 · Final Resumes)
+// Trims ONLY the active job's tailored packet so the Master Profile stays
+// 100% intact for future job matches and other applications!
+// =========================================================================
+
+export function buildPacketTrimPlan(targetPages, resume, packet) {
+  if (!resume || !packet) return null;
+  const est = estimateResumePageCount(resume, packet);
+  const cutSuggestions = [];
+
+  const nextPacket = {
+    ...packet,
+    hiddenSections: { ...(packet.hiddenSections || {}) },
+    tailoredRoles: (packet.tailoredRoles || []).map((r) => ({
+      ...r,
+      bullets: (r.bullets || []).map((b) => ({ ...b })),
+    })),
+  };
+
+  // 1. Tighten summary if verbose
+  const sumText = nextPacket.hiddenSections.summary ? '' : (nextPacket.tailoredSummary || resume.summary || '');
+  const sumWords = sumText.split(/\s+/).filter(Boolean).length;
+  if (sumWords > 40) {
+    const sentences = sumText.split(/(?<=[.!?])\s+/).filter(Boolean);
+    const trimmedSum = sentences.slice(0, 2).join(' ');
+    if (trimmedSum.length < sumText.length - 20) {
+      nextPacket.tailoredSummary = trimmedSum;
+      cutSuggestions.push({
+        id: 'pkt-trim-summary',
+        area: 'Executive Summary',
+        action: `Tighten summary from ${sumWords} words to ${trimmedSum.split(/\s+/).length} crisp words (2 punchy lines).`,
+        saves: '~2–3 lines',
+      });
+    }
+  }
+
+  // 2. Cap bullets per role on this tailored version (keeping metric-rich & keyword-strong bullets first!)
+  const maxBulletsRecent = targetPages === 1 ? 4 : 6;
+  const maxBulletsOlder = targetPages === 1 ? 2 : 4;
+  nextPacket.tailoredRoles = nextPacket.tailoredRoles.map((r, idx) => {
+    const cap = idx === 0 ? maxBulletsRecent : idx === 1 ? Math.max(3, maxBulletsOlder) : maxBulletsOlder;
+    if ((r.bullets || []).length > cap) {
+      const scored = r.bullets.map((b, bi) => {
+        const txt = b.useTailored ? b.tailored : b.original;
+        return {
+          b,
+          bi,
+          weight: (/\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(txt) ? 10 : 0) + (txt.length >= 45 && txt.length <= 135 ? 3 : 0),
+        };
+      });
+      scored.sort((a, b) => b.weight - a.weight || a.bi - b.bi);
+      const keptIds = new Set(scored.slice(0, cap).map((x) => x.b.factId));
+      const droppedCount = r.bullets.length - cap;
+      cutSuggestions.push({
+        id: `pkt-trim-role-${idx}`,
+        area: `${r.role} at ${r.company}`,
+        action: `Keep your ${cap} highest-impact (metric-rich) bullets for this application and trim ${droppedCount} lower-impact bullet${droppedCount > 1 ? 's' : ''}.`,
+        saves: `~${droppedCount * 2} lines`,
+      });
+      return { ...r, bullets: r.bullets.filter((b) => keptIds.has(b.factId)) };
+    }
+    return r;
+  });
+
+  // 3. Tighten wordy bullets (> 128 chars) on this version only
+  let tightenedCount = 0;
+  nextPacket.tailoredRoles = nextPacket.tailoredRoles.map((r) => ({
+    ...r,
+    bullets: r.bullets.map((b) => {
+      const activeText = b.useTailored ? b.tailored : b.original;
+      if (activeText.length > 128) {
+        const shorter = tightenBulletToOneLine(activeText);
+        if (shorter.length < activeText.length - 8) {
+          tightenedCount += 1;
+          return { ...b, tailored: shorter, useTailored: true };
+        }
+      }
+      return b;
+    }),
+  }));
+  if (tightenedCount > 0) {
+    cutSuggestions.push({
+      id: 'pkt-trim-wordy',
+      area: 'Multi-Line Bullets',
+      action: `Condense ${tightenedCount} wordy bullet${tightenedCount > 1 ? 's' : ''} into crisp 1-line statements while preserving every real number.`,
+      saves: `~${tightenedCount} lines`,
+    });
+  }
+
+  // 4. Trim excess competencies on this version only if targeting 1 page
+  const activeComp = nextPacket.trimmedCoreCompetencies || resume.coreCompetencies || [];
+  if (targetPages === 1 && !nextPacket.hiddenSections.coreCompetencies && activeComp.length > 9) {
+    const removed = activeComp.length - 8;
+    nextPacket.trimmedCoreCompetencies = activeComp.slice(0, 8);
+    cutSuggestions.push({
+      id: 'pkt-trim-skills',
+      area: 'Core Competencies',
+      action: `Trim ${removed} extra skills on this version so Core Competencies sits cleanly on 1–2 lines.`,
+      saves: '~2 lines',
+    });
+  }
+
+  const afterEst = estimateResumePageCount(resume, nextPacket);
+  const suggestCompactTemplate = targetPages === 1 && afterEst.estimatedPages > 1.0;
+
+  let reply = '';
+  if (est.estimatedPages <= targetPages + 0.05) {
+    reply =
+      `Good news! This tailored version is already right around ${est.displayPages} (${est.totalWords} words), which fits cleanly inside your ${targetPages}-page target.` +
+      (cutSuggestions.length
+        ? ` I still found ${cutSuggestions.length} optional tightening tweaks below if you want extra breathing room — and your Master Profile stays 100% untouched.`
+        : ' No cuts needed right now.');
+  } else {
+    reply =
+      `Right now this tailored version is roughly ${est.displayPages} (${est.totalWords} words, ${est.totalBullets} bullets). ` +
+      `To land cleanly on ${targetPages} page${targetPages > 1 ? 's' : ''} WITHOUT touching your Master Profile, here is my smart trim plan (brings it down to ~${afterEst.displayPages}):` +
+      (suggestCompactTemplate
+        ? '\n\nPro tip: Applying this plan will also switch this version to our "One-Page Power Dense" template so zero stray lines spill onto page 2!'
+        : '');
+  }
+
+  return {
+    intent: 'trim_pages',
+    targetPages,
+    currentEstimate: est,
+    afterEstimate: afterEst,
+    cutSuggestions,
+    proposedPacket: nextPacket,
+    suggestCompactTemplate,
+    reply,
+  };
+}
+
+export function buildPacketRemovalAdvice(message, resume, packet) {
+  // Build a virtual view of the packet as a resume so we reuse the exact senior resume-writer rubric!
+  const virtualResume = {
+    ...resume,
+    summary: packet?.hiddenSections?.summary ? '' : (packet?.tailoredSummary ?? resume.summary ?? ''),
+    education: packet?.hiddenSections?.education ? '' : (resume.education || ''),
+    certifications: packet?.hiddenSections?.certifications ? [] : (resume.certifications || []),
+    coreCompetencies: packet?.hiddenSections?.coreCompetencies ? [] : (packet?.trimmedCoreCompetencies || resume.coreCompetencies || []),
+    technicalProficiencies: packet?.hiddenSections?.technicalProficiencies ? [] : (resume.technicalProficiencies || []),
+    experience: (packet?.tailoredRoles || []).map((r, i) => ({
+      id: r.roleId || `tr-${i}`,
+      role: r.role,
+      company: r.company,
+      dates: r.dates,
+      facts: (r.bullets || []).map((b) => ({ id: b.factId, text: b.useTailored ? b.tailored : b.original })),
+    })),
+  };
+  return buildSmartRemovalAdvice(message, virtualResume);
+}
+
+export function executePacketSectionHide(packet, target) {
+  if (!packet || !target) return packet;
+  const hidden = { ...(packet.hiddenSections || {}) };
+  if (target.type === 'summary') return { ...packet, hiddenSections: { ...hidden, summary: true } };
+  if (target.type === 'education') return { ...packet, hiddenSections: { ...hidden, education: true } };
+  if (target.type === 'certifications') return { ...packet, hiddenSections: { ...hidden, certifications: true } };
+  if (target.type === 'technicalProficiencies') return { ...packet, hiddenSections: { ...hidden, technicalProficiencies: true } };
+  if (target.type === 'coreCompetencies') return { ...packet, hiddenSections: { ...hidden, coreCompetencies: true } };
+  if (target.type === 'role') {
+    return {
+      ...packet,
+      tailoredRoles: (packet.tailoredRoles || []).filter((r, idx) =>
+        target.roleId ? (r.roleId || `tr-${idx}`) !== target.roleId : idx !== target.roleIdx
+      ),
+    };
+  }
+  return packet;
+}
+

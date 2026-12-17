@@ -67,6 +67,8 @@ import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
 import AdminCommandCenter from './components/AdminCommandCenter.jsx';
 import GiaResumeEditor from './components/GiaResumeEditor.jsx';
+import FinalResumeTrimmer from './components/FinalResumeTrimmer.jsx';
+import UnifiedGiaScoreCard from './components/UnifiedGiaScoreCard.jsx';
 import TemplatePickerGallery from './components/TemplatePickerGallery.jsx';
 import {
   TAILORING_MODES,
@@ -422,6 +424,7 @@ export default function App() {
   const [aiBusy, setAiBusy] = useState(false);
   const [editorialBusy, setEditorialBusy] = useState(false);
   const [finalAuditBusy, setFinalAuditBusy] = useState(false);
+  const [preTrimPackets, setPreTrimPackets] = useState({});
   const [vaultCode, setVaultCode] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultMsg, setVaultMsg] = useState('');
@@ -1104,6 +1107,74 @@ export default function App() {
     }
   };
 
+  // ONE Unified Gia Polish & Upgrade handler shared by Step 4 and Step 5
+  const handleUnifiedGiaPolish = async () => {
+    if (!activeJob || !activePacket) return;
+    const beforeCritique = buildGiaHonestResumeCritique(activePacket, state.resume, activeJob);
+    const beforeScore = beforeCritique?.score ?? 88;
+    const beforeGrade = beforeCritique?.grade ?? 'B+';
+
+    if (effectiveGeminiKey) {
+      if (!checkAndConsumeCredit(`Gia Resume Polish (${activeJob.company})`)) return;
+    }
+
+    setEditorialBusy(true);
+    try {
+      let nextPacket = activePacket;
+      let modeLabel = 'Smart Deterministic Polish';
+      if (effectiveGeminiKey) {
+        try {
+          nextPacket = await runFinalExecutiveCraftPass(
+            activePacket,
+            activeJob,
+            state.resume,
+            effectiveGeminiKey,
+            geminiModel
+          );
+          modeLabel = `Gemini Executive Polish (${geminiModel})`;
+        } catch (aiErr) {
+          if (aiErr?.code === 'DAILY_QUOTA_EXCEEDED') {
+            setQuotaModalOpen(true);
+            return;
+          }
+          nextPacket = autoFixEditorialIssues(activePacket, state.resume);
+        }
+      } else {
+        nextPacket = autoFixEditorialIssues(activePacket, state.resume);
+      }
+
+      const audited = recomputeAudit(autoFixEditorialIssues(nextPacket, state.resume), state.resume);
+      const afterCritique = buildGiaHonestResumeCritique(audited, state.resume, activeJob);
+      const finalPacket = {
+        ...audited,
+        lastPolishReport: {
+          mode: modeLabel,
+          beforeScore,
+          beforeGrade,
+          afterScore: afterCritique?.score ?? beforeScore,
+          afterGrade: afterCritique?.grade ?? beforeGrade,
+          note:
+            afterCritique && afterCritique.tenseErrors === 0 && afterCritique.bannedCount === 0
+              ? 'Verified past/present verb tense, zero AI clichés, and sharpened executive impact.'
+              : 'Tightened bullets and checked verb tense & ATS keywords.',
+        },
+      };
+
+      setState((prev) => ({
+        ...prev,
+        packets: { ...prev.packets, [activeJob.id]: finalPacket },
+      }));
+      notify(
+        `Gia Polish complete — Unified Score: ${afterCritique?.grade} (${afterCritique?.score}/100)!`
+      );
+    } catch (err) {
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') setQuotaModalOpen(true);
+      else notify(`Gia polish paused: ${err?.message || 'please try again'}`);
+    } finally {
+      setEditorialBusy(false);
+    }
+  };
+
   const drawerJob = applyDrawerJobId ? state.jobs.find((j) => j.id === applyDrawerJobId) : null;
   const drawerPacket = drawerJob ? getOrBuildPacket(drawerJob.id) : null;
   const csJob = cheatSheetJobId ? state.jobs.find((j) => j.id === cheatSheetJobId) : null;
@@ -1539,9 +1610,7 @@ export default function App() {
                   packets: {},
                 }))
               }
-              onSelectTemplate={(tplId) => {
-                if (activeJob) updatePacket(activeJob.id, (p) => ({ ...p, template: tplId }));
-              }}
+              onOpenFinalResumes={() => setStep(5)}
               apiKey={effectiveGeminiKey}
               model={geminiModel}
               uid={activeUser.uid}
@@ -2387,89 +2456,22 @@ export default function App() {
         {step === 4 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 4 · Best-in-Class Truth-Locked Tailoring &amp; Automatic Gia Quality Grading</div>
+              <div className="explain-kicker">Step 4 · Truth-Locked Tailoring &amp; Unified Gia Resume Score</div>
               <p className="explain-text">
-                Switch between <strong>3 Executive Tailoring Modes</strong>, inspect your live <strong>ATS Keyword Gap Radar</strong>, edit or tighten any bullet in 1 click, and review <strong>Gia's Automatic Quality Grade &amp; Honest Coaching Critique</strong> for <strong>{activeJob.title} at {activeJob.company}</strong>. Every line stays 100% locked to your real verified facts.
+                Review your single <strong>Gia Resume Score</strong>, switch between <strong>3 Executive Tailoring Modes</strong>, inspect your live <strong>ATS Keyword Gap Radar</strong>, and fine-tune bullets for <strong>{activeJob.title} at {activeJob.company}</strong>. Every line stays 100% locked to your verified Master Profile.
               </p>
             </div>
 
-            {/* AUTOMATIC GIA EXECUTIVE QUALITY GRADER & WARM-BUT-HONEST CRITIQUE */}
-            {giaAutoCritique && (
-              <section
-                className="card stack"
-                style={{
-                  background: 'linear-gradient(145deg, #FFFFFF 0%, #FAF6F2 62%, #F8EEF2 100%)',
-                  borderColor: 'var(--border-strong)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 320px', minWidth: 0 }}>
-                    <GiaCartoonAvatar
-                      state={editorialBusy || aiBusy ? 'thinking' : giaAutoCritique.score >= 90 ? 'celebrating' : 'idle'}
-                      framing="closeup"
-                      size="md"
-                      customAssets={customAvatarAssets}
-                    />
-                    <div
-                      className={`grade-badge ${
-                        giaAutoCritique.score >= 90 ? '' : giaAutoCritique.score >= 80 ? 'grade-amber' : 'grade-red'
-                      }`}
-                    >
-                      <div className="grade-letter">{giaAutoCritique.grade}</div>
-                      <div className="grade-score">{giaAutoCritique.score} / 100</div>
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <span className="badge badge-rose"><Sparkles size={11} /> Auto-Graded by Gia</span>
-                        <span className="badge badge-gold">Est. {giaAutoCritique.pageEstimate.displayPages}</span>
-                        <span className="badge badge-green">Metrics: {giaAutoCritique.metricRatio}% ({giaAutoCritique.metricCount}/{giaAutoCritique.totalBullets})</span>
-                        <span className="badge badge-gray">ATS Match: {giaAutoCritique.atsCoveragePct}%</span>
-                      </div>
-                      <h2 style={{ fontSize: '1.18rem', marginTop: 6 }}>Gia's Honest Executive Resume Review</h2>
-                      <p style={{ fontSize: '0.84rem', color: 'var(--ink-2)', marginTop: 3, lineHeight: 1.52 }}>
-                        {giaAutoCritique.openingLine}
-                      </p>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={editorialBusy || aiBusy}
-                      onClick={handleGeminiEditorialPolish}
-                    >
-                      <Sparkles size={13} /> {editorialBusy ? 'Gia Is Polishing...' : 'Let Gia Auto-Polish & Re-Grade'}
-                    </button>
-                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setStep(1)}>
-                      Ask Gia to Add / Cut Sections
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid-2">
-                  <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--green-bg)', border: '1px solid var(--green-border)' }}>
-                    <strong style={{ fontSize: '0.8rem', color: 'var(--green-text)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      What Is Already Working
-                    </strong>
-                    <ul style={{ margin: '6px 0 0 16px', padding: 0, fontSize: '0.81rem', color: 'var(--ink)', lineHeight: 1.5 }}>
-                      {giaAutoCritique.wins.map((w, i) => (
-                        <li key={i}>{w}</li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
-                    <strong style={{ fontSize: '0.8rem', color: '#845A1A', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Gia's Supportive "Real Talk" Upgrades
-                    </strong>
-                    <ul style={{ margin: '6px 0 0 16px', padding: 0, fontSize: '0.81rem', color: 'var(--ink)', lineHeight: 1.5 }}>
-                      {giaAutoCritique.realTalk.map((rt, i) => (
-                        <li key={i}>{rt}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              </section>
-            )}
+            {/* ONE UNIFIED GIA RESUME SCORE & SINGLE POLISH BUTTON */}
+            <UnifiedGiaScoreCard
+              critique={giaAutoCritique}
+              packet={activePacket}
+              variant="full"
+              polishing={editorialBusy || aiBusy}
+              onPolish={handleUnifiedGiaPolish}
+              secondaryAction={{ label: 'Trim Pages in Step 5 →', onClick: () => setStep(5) }}
+              customAvatarAssets={customAvatarAssets}
+            />
 
             <section className="card stack">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
@@ -2489,11 +2491,8 @@ export default function App() {
                   </select>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-outline" disabled={aiBusy} onClick={handleGeminiRefine}>
-                    {aiBusy ? 'Refining...' : 'Refine with Gemini AI'}
-                  </button>
                   <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
-                    Next: Final Resumes (20 Templates) →
+                    Next: Final Resumes &amp; Page Trimmer →
                   </button>
                 </div>
               </div>
@@ -2554,156 +2553,6 @@ export default function App() {
                   </div>
                 )}
               </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  background: 'var(--surface-tint)',
-                  border: '1px solid var(--border)',
-                  alignItems: 'center',
-                }}
-              >
-                <strong style={{ fontSize: '0.8rem' }}>Human Tone &amp; ATS Check:</strong>
-                <span className={`badge ${activePacket.toneAudit.bannedFound.length === 0 ? 'badge-green' : 'badge-red'}`}>
-                  {activePacket.toneAudit.bannedFound.length === 0
-                    ? '✓ 0 Banned AI Words'
-                    : `Flagged: ${activePacket.toneAudit.bannedFound.join(', ')}`}
-                </span>
-                <span className={`badge ${activePacket.toneAudit.emDashCount === 0 ? 'badge-green' : 'badge-red'}`}>
-                  ✓ {activePacket.toneAudit.emDashCount} Em-Dashes
-                </span>
-                <span className={`badge ${activePacket.toneAudit.bulletSemicolons === 0 ? 'badge-green' : 'badge-red'}`}>
-                  ✓ {activePacket.toneAudit.bulletSemicolons} Bullet Semicolons
-                </span>
-                <span className="badge badge-green">✓ 100% Fact-Checked</span>
-                <span className="badge badge-rose">ATS Keyword Coverage: {activePacket.atsCoveragePct}%</span>
-              </div>
-
-              {activePacket.editorialAudit && (
-                <div
-                  style={{
-                    padding: 16,
-                    borderRadius: 14,
-                    background: '#fff',
-                    border: '1px solid var(--border-strong)',
-                  }}
-                  className="stack"
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: '1 1 260px', minWidth: 0 }}>
-                      <div
-                        className={`grade-badge ${
-                          activePacket.editorialAudit.score >= 90 && activePacket.editorialAudit.tenseErrors === 0
-                            ? ''
-                            : activePacket.editorialAudit.score >= 78
-                              ? 'grade-amber'
-                              : 'grade-red'
-                        }`}
-                        aria-label={`Resume Editorial Quality Grade ${activePacket.editorialAudit.grade}, ${activePacket.editorialAudit.score} out of 100`}
-                      >
-                        <div className="grade-letter">{activePacket.editorialAudit.grade}</div>
-                        <div className="grade-score">{activePacket.editorialAudit.score} / 100</div>
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <strong style={{ fontSize: '1rem' }}>Deep Editorial Quality Check</strong>
-                          <span className={`badge ${activePacket.editorialAudit.tenseErrors === 0 ? 'badge-green' : 'badge-red'}`}>
-                            {activePacket.editorialAudit.tenseErrors === 0
-                              ? '✓ Verb Tense Verified'
-                              : `${activePacket.editorialAudit.tenseErrors} Verb Tense Issue(s)`}
-                          </span>
-                        </div>
-                        <p style={{ fontSize: '0.83rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.48 }}>
-                          {activePacket.editorialAudit.verdict}
-                        </p>
-                        {activePacket.lastEditorialNote && (
-                          <p style={{ fontSize: '0.78rem', color: 'var(--accent)', fontWeight: 600, marginTop: 4 }}>
-                            Editor note: {activePacket.lastEditorialNote}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-soft btn-sm" onClick={handleAutoFixEditorial}>
-                        Auto-Fix Tense &amp; Style
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={editorialBusy || aiBusy}
-                        onClick={handleGeminiEditorialPolish}
-                      >
-                        {editorialBusy ? 'Running Deep Edit...' : 'Run Deep AI Editorial Polish'}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid-3">
-                    {activePacket.editorialAudit.pillars.map((pl) => {
-                      const pct = Math.round((pl.score / pl.max) * 100);
-                      const cls = pct >= 85 ? '' : pct >= 65 ? 'warn' : 'bad';
-                      return (
-                        <div key={pl.id} className="pillar-card">
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                            <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink)' }}>{pl.label}</span>
-                            <span style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink-2)' }}>
-                              {pl.score}/{pl.max}
-                            </span>
-                          </div>
-                          <div className="pillar-track">
-                            <div className={`pillar-fill ${cls}`} style={{ width: `${pct}%` }} />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  {activePacket.editorialAudit.issues.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '10px 13px',
-                        borderRadius: 10,
-                        background: 'var(--green-bg)',
-                        border: '1px solid var(--green-border)',
-                        color: 'var(--green-text)',
-                        fontSize: '0.82rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      ✓ All 6 editorial pillars passed — consistent past/present verb tense, zero AI buzzwords, strong varied action verbs, and clean punctuation.
-                    </div>
-                  ) : (
-                    <div className="stack" style={{ gap: 8 }}>
-                      <div className="label" style={{ margin: 0 }}>
-                        Editorial Findings ({activePacket.editorialAudit.issues.length}) — Click "Auto-Fix Tense &amp; Style" or "Run Deep AI Editorial Polish" to resolve
-                      </div>
-                      {activePacket.editorialAudit.issues.map((iss) => (
-                        <div key={iss.id} className="editorial-finding">
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 3 }}>
-                            <span
-                              className={`badge ${
-                                iss.severity === 'high' ? 'badge-red' : iss.severity === 'medium' ? 'badge-amber' : 'badge-gray'
-                              }`}
-                            >
-                              {iss.category}
-                            </span>
-                            <strong style={{ fontSize: '0.79rem', color: 'var(--ink)' }}>{iss.location}</strong>
-                          </div>
-                          <div style={{ color: 'var(--ink-2)' }}>{iss.message}</div>
-                          <div style={{ color: 'var(--accent)', fontWeight: 600, fontSize: '0.78rem', marginTop: 2 }}>
-                            Fix: {iss.suggestion}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
 
               <div className="diff-row">
                 <div className="diff-pane">
@@ -2871,15 +2720,27 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: DEDICATED FINAL RESUMES STUDIO (20 ATS TEMPLATES, AUTO GIA GRADE & EXPORTS) */}
+        {/* TAB 5: DEDICATED FINAL RESUMES STUDIO (20 ATS TEMPLATES, UNIFIED GIA SCORE & LIVE PAGE TRIMMER) */}
         {step === 5 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 5 · Final Resumes &amp; 20 Industry-Approved ATS Templates</div>
+              <div className="explain-kicker">Step 5 · Final Resumes, 20 Templates &amp; Live Page-Length Trimmer</div>
               <p className="explain-text">
-                Inspect your finished, automatically graded resume for <strong>{activeJob.title} at {activeJob.company}</strong>, switch seamlessly across <strong>20 recruiter-approved ATS templates</strong>, and download crisp selectable <strong>PDF</strong>, editable <strong>Word (.docx)</strong>, or <strong>ATS Plain Text</strong> before moving on to Step 6 to approve and apply.
+                Inspect your finished resume for <strong>{activeJob.title} at {activeJob.company}</strong>, switch across <strong>20 recruiter-approved ATS templates</strong>, and trim this version cleanly to <strong>1 or 2 pages</strong> right beside the live preview (your Master Profile in Step 1 stays 100% untouched). Download crisp selectable <strong>PDF</strong>, editable <strong>Word (.docx)</strong>, or <strong>ATS Plain Text</strong> anytime.
               </p>
             </div>
+
+            {/* ONE UNIFIED GIA RESUME SCORE & SINGLE POLISH BUTTON (Matches Step 4 Exactly) */}
+            <UnifiedGiaScoreCard
+              critique={giaAutoCritique}
+              packet={activePacket}
+              variant="compact"
+              polishing={editorialBusy || aiBusy}
+              onPolish={handleUnifiedGiaPolish}
+              templateName={buildExportData(state.resume, activePacket).templateSpec.name}
+              secondaryAction={{ label: 'Edit Bullets in Step 4', onClick: () => setStep(4) }}
+              customAvatarAssets={customAvatarAssets}
+            />
 
             <section className="card stack">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
@@ -2926,59 +2787,6 @@ export default function App() {
                 </div>
               </div>
 
-              {/* AUTOMATIC GIA FINAL RESUME GRADE STRIP */}
-              {giaAutoCritique && (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 14,
-                    flexWrap: 'wrap',
-                    padding: '14px 16px',
-                    borderRadius: 14,
-                    background: 'linear-gradient(135deg, #FAF6F2 0%, #FAF4E8 100%)',
-                    border: '1px solid var(--gold-border)',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: '1 1 300px', minWidth: 0 }}>
-                    <GiaCartoonAvatar
-                      state={giaAutoCritique.score >= 90 ? 'celebrating' : 'idle'}
-                      framing="closeup"
-                      size="sm"
-                      customAssets={customAvatarAssets}
-                    />
-                    <div>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <span className={`badge ${giaAutoCritique.score >= 90 ? 'badge-green' : 'badge-gold'}`}>
-                          Gia Final Quality Grade: {giaAutoCritique.grade} ({giaAutoCritique.score}/100)
-                        </span>
-                        <span className="badge badge-gray">Est. {giaAutoCritique.pageEstimate.displayPages}</span>
-                        <span className="badge badge-rose">
-                          Template: {buildExportData(state.resume, activePacket).templateSpec.name}
-                        </span>
-                      </div>
-                      <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.5 }}>
-                        <strong>Gia's Final Take:</strong> {giaAutoCritique.realTalk[0]}
-                      </p>
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn btn-soft btn-sm"
-                      disabled={finalAuditBusy}
-                      onClick={handleRunFinalExecutiveAudit}
-                    >
-                      <Sparkles size={12} /> {finalAuditBusy ? 'Auditing...' : 'Run Deep AI Craft Audit'}
-                    </button>
-                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setStep(4)}>
-                      Edit Bullets in Step 4
-                    </button>
-                  </div>
-                </div>
-              )}
-
               {/* 20 INDUSTRY-APPROVED ATS RESUME TEMPLATES */}
               <TemplatePickerGallery
                 activeTemplateId={activePacket.template || 'executive'}
@@ -2989,142 +2797,41 @@ export default function App() {
                 }}
               />
 
-              {/* LIVE FULL-WIDTH CLEAN ATS RESUME PREVIEW */}
-              <div style={{ background: 'var(--bg-soft)', padding: 20, borderRadius: 16, overflowX: 'auto', border: '1px solid var(--border)' }}>
-                <AtsResumePreview resume={state.resume} packet={activePacket} />
+              {/* SIDE-BY-SIDE: LIVE ATS RESUME PREVIEW + NON-DESTRUCTIVE GIA PAGE TRIMMER */}
+              <div className="final-resume-grid">
+                <div style={{ background: 'var(--bg-soft)', padding: 18, borderRadius: 16, overflowX: 'auto', border: '1px solid var(--border)' }}>
+                  <AtsResumePreview resume={state.resume} packet={activePacket} />
+                </div>
+
+                <FinalResumeTrimmer
+                  resume={state.resume}
+                  packet={activePacket}
+                  job={activeJob}
+                  canRestore={Boolean(preTrimPackets[activeJob.id])}
+                  onApplyPacketChange={(nextPacket) => {
+                    setPreTrimPackets((prev) =>
+                      prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
+                    );
+                    updatePacket(activeJob.id, () => nextPacket);
+                  }}
+                  onRestorePacket={() => {
+                    const snap = preTrimPackets[activeJob.id];
+                    if (snap) {
+                      updatePacket(activeJob.id, () => snap);
+                      setPreTrimPackets((prev) => {
+                        const copy = { ...prev };
+                        delete copy[activeJob.id];
+                        return copy;
+                      });
+                    } else {
+                      updatePacket(activeJob.id, () => buildTailoredPacket(activeJob, state.resume));
+                    }
+                  }}
+                  customAvatarAssets={customAvatarAssets}
+                  notify={notify}
+                />
               </div>
             </section>
-
-            {/* FINAL RESUME EXECUTIVE CRAFT AUDIT (8 PUBLICATION PILLARS) */}
-            {finalCraftAudit && (
-              <section
-                className="card stack"
-                aria-label="Final Resume Executive Craft Audit"
-                style={{
-                  borderColor: finalCraftAudit.readyToExport ? 'var(--green-border)' : 'var(--border-strong)',
-                  background: 'linear-gradient(180deg, #FAF6F2 0%, #FFFFFF 100%)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 14 }}>
-                  <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <div
-                      className={`grade-badge ${
-                        finalCraftAudit.readyToExport
-                          ? ''
-                          : finalCraftAudit.score >= 78
-                            ? 'grade-amber'
-                            : 'grade-red'
-                      }`}
-                      aria-label={`Final Executive Craft Grade ${finalCraftAudit.grade}, ${finalCraftAudit.score} out of 100`}
-                    >
-                      <div className="grade-letter">{finalCraftAudit.grade}</div>
-                      <div className="grade-score">{finalCraftAudit.score} / 100</div>
-                    </div>
-                    <div style={{ maxWidth: 520 }}>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginBottom: 4 }}>
-                        <span className={`badge ${finalCraftAudit.readyToExport ? 'badge-green' : 'badge-amber'}`}>
-                          <Award size={12} />{' '}
-                          {finalCraftAudit.readyToExport
-                            ? '✓ Professionally Crafted & Audited — Ready to Export'
-                            : 'Pre-Export Craft Review Recommended'}
-                        </span>
-                        <span className="badge badge-gray">{finalCraftAudit.estimatedPages}</span>
-                        <span className={`badge ${finalCraftAudit.inventedMetricsCount === 0 ? 'badge-green' : 'badge-red'}`}>
-                          {finalCraftAudit.inventedMetricsCount === 0
-                            ? '✓ 0 Invented Metrics'
-                            : `${finalCraftAudit.inventedMetricsCount} Unverified Metric(s)`}
-                        </span>
-                      </div>
-                      <h3 style={{ fontSize: '1.08rem', marginBottom: 3 }}>
-                        Final Resume Executive Craft Audit (8 Publication Pillars)
-                      </h3>
-                      <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
-                        {finalCraftAudit.verdict}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={finalAuditBusy}
-                      onClick={handleRunFinalExecutiveAudit}
-                    >
-                      <Sparkles size={14} />{' '}
-                      {finalAuditBusy
-                        ? effectiveGeminiKey
-                          ? 'Gemini Executive Editor Polishing...'
-                          : 'Running Executive Craft Audit...'
-                        : effectiveGeminiKey
-                          ? 'Run Final Gemini Executive Audit & Polish'
-                          : 'Run Final Executive Craft Audit & Polish'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid-4" style={{ gap: 8 }}>
-                  {finalCraftAudit.pillars.map((pl) => {
-                    const pct = Math.round((pl.score / pl.max) * 100);
-                    return (
-                      <div
-                        key={pl.name}
-                        style={{
-                          padding: '9px 11px',
-                          borderRadius: 11,
-                          background: '#fff',
-                          border: '1px solid var(--border)',
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.73rem', fontWeight: 700, gap: 4 }}>
-                          <span>{pl.name}</span>
-                          <span style={{ color: pct >= 90 ? 'var(--green-text)' : pct >= 75 ? 'var(--amber-text)' : 'var(--red-text)' }}>
-                            {pl.score}/{pl.max}
-                          </span>
-                        </div>
-                        <div style={{ height: 5, borderRadius: 99, background: '#E8DFD5', marginTop: 6, overflow: 'hidden' }}>
-                          <div
-                            style={{
-                              width: `${pct}%`,
-                              height: '100%',
-                              background: pct >= 90 ? 'var(--green-text)' : pct >= 75 ? 'var(--amber-text)' : 'var(--red-text)',
-                            }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {activePacket.finalCraftReport && (
-                  <div
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: 12,
-                      background: 'var(--green-bg)',
-                      border: '1px solid var(--green-border)',
-                      fontSize: '0.82rem',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
-                      <strong style={{ color: 'var(--green-text)' }}>
-                        ✓ Final Craft Report · {activePacket.finalCraftReport.mode}
-                      </strong>
-                      <span className="badge badge-green">
-                        {activePacket.finalCraftReport.beforeGrade} ({activePacket.finalCraftReport.beforeScore}) →{' '}
-                        {activePacket.finalCraftReport.afterGrade} ({activePacket.finalCraftReport.afterScore}/100)
-                      </span>
-                    </div>
-                    <p style={{ color: 'var(--ink)', marginBottom: 6 }}>{activePacket.finalCraftReport.editorNote}</p>
-                    <ul style={{ margin: '0 0 0 18px', color: 'var(--ink-2)', lineHeight: 1.5 }}>
-                      {(activePacket.finalCraftReport.improvementsMade || []).map((imp, i) => (
-                        <li key={i}>{imp}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </section>
-            )}
           </div>
         )}
 

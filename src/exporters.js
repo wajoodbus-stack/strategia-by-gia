@@ -28,17 +28,19 @@ export function buildExportData(resume, packet, layoutOverride = null) {
         bullets: (r.facts || []).map((f) => f.text),
       }));
 
+  const hidden = packet?.hiddenSections || {};
+
   return {
     fullName,
     headline: packet?.title || c.headline || '',
     contactLine: [c.phone, c.email, c.location, c.linkedin].filter(Boolean).join('  |  '),
-    summary: packet?.tailoredSummary || resume.summary || '',
-    certifications: resume.certifications || [],
-    coreCompetencies: resume.coreCompetencies || [],
-    technicalProficiencies: resume.technicalProficiencies || [],
+    summary: hidden.summary ? '' : (packet?.tailoredSummary ?? resume.summary ?? ''),
+    certifications: hidden.certifications ? [] : (resume.certifications || []),
+    coreCompetencies: hidden.coreCompetencies ? [] : (packet?.trimmedCoreCompetencies || resume.coreCompetencies || []),
+    technicalProficiencies: hidden.technicalProficiencies ? [] : (resume.technicalProficiencies || []),
     keyHighlights: (packet?.keyHighlights || []).map((h) => h.text),
     roles,
-    education: (resume.education || '').trim(),
+    education: hidden.education ? '' : (resume.education || '').trim(),
     layout: spec.id,
     templateSpec: spec,
     documentTitle: `${fullName} - Resume`,

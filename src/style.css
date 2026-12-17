@@ -186,6 +186,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   gap: 18px;
   align-items: start;
 }
+.final-resume-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 370px);
+  gap: 18px;
+  align-items: start;
+}
 
 .card {
   background: var(--surface);
@@ -661,6 +667,9 @@ td { padding: 13px 15px; border-bottom: 1px solid #f0e8df; vertical-align: top; 
 .gia-bar-3 { animation: giaSoundBar 0.6s ease-in-out 0.28s infinite; }
 
 /* Tablet & Mobile Responsive */
+@media (max-width: 1040px) {
+  .final-resume-grid { grid-template-columns: 1fr; }
+}
 @media (max-width: 900px) {
   .grid-2, .grid-3, .diff-row, .step4-layout { grid-template-columns: 1fr; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }

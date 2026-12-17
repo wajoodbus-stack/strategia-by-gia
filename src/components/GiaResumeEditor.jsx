@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { CheckCircle2, RotateCcw, Scissors, Send, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowRight, CheckCircle2, RotateCcw, Send, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
 import GiaCartoonAvatar from './GiaCartoonAvatar.jsx';
 import {
-  estimateResumePageCount,
   executeSectionDeletion,
   processGiaResumeCommand,
 } from '../agents/giaResumeEditorAgent.js';
@@ -10,7 +9,7 @@ import {
 export default function GiaResumeEditor({
   resume,
   onUpdateResume,
-  onSelectTemplate,
+  onOpenFinalResumes,
   apiKey,
   model,
   uid,
@@ -19,7 +18,6 @@ export default function GiaResumeEditor({
   onTriggerQuotaModal,
   notify,
 }) {
-  const pageEst = estimateResumePageCount(resume);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [giaState, setGiaState] = useState('idle');
@@ -28,7 +26,7 @@ export default function GiaResumeEditor({
     {
       id: 'ed-welcome',
       role: 'gia',
-      text: `Updating your resume shouldn't feel like a chore! Just tell me in plain English: describe a new job to add (title, company, dates, what you do), ask me to remove a section (I'll give you my honest resume-writer take first, and respect whatever you choose), or ask me to cut it down to 1 or 2 pages.`,
+      text: `Updating your parsed resume shouldn't feel like a chore! Just tell me in plain English: describe a new job to add (title, company, dates, what you do), add missing skills or certifications, or ask me whether you should remove a section (I'll give you my honest resume-writer take first, and always respect your call).`,
     },
   ]);
 
@@ -121,25 +119,18 @@ export default function GiaResumeEditor({
         setGiaState('talking');
         setTimeout(() => setGiaState('idle'), 3200);
       } else if (res.intent === 'trim_pages') {
+        // Keep Master Profile complete on Tab 1 — guide them cleanly to Step 5 Final Resumes!
         setMessages((prev) => [
           ...prev,
           {
             id: `g-${Date.now()}`,
             role: 'gia',
-            text: res.reply,
-            trimPlan: {
-              targetPages: res.targetPages,
-              currentEstimate: res.currentEstimate,
-              afterEstimate: res.afterEstimate,
-              cutSuggestions: res.cutSuggestions || [],
-              proposedTrimmedResume: res.proposedTrimmedResume,
-              suggestCompactTemplate: res.suggestCompactTemplate,
-              applied: false,
-            },
+            text: `Great instinct—I recommend keeping your Master Profile here complete so StrateGia matches you to every role you qualify for! To cut a tailored resume down to ${res.targetPages} page${res.targetPages > 1 ? 's' : ''} right beside the live visual preview (without ever erasing facts from your Master Profile), use my Page-Length Trimmer in Step 5 · Final Resumes.`,
+            redirectToFinalResumes: true,
           },
         ]);
         setGiaState('talking');
-        setTimeout(() => setGiaState('idle'), 3200);
+        setTimeout(() => setGiaState('idle'), 2600);
       } else {
         setMessages((prev) => [...prev, { id: `g-${Date.now()}`, role: 'gia', text: res.reply }]);
         setGiaState('talking');
@@ -163,7 +154,7 @@ export default function GiaResumeEditor({
       {
         id: `g-del-${Date.now()}`,
         role: 'gia',
-        text: `Totally your call — you know your career story best! I have removed ${target.label} cleanly from your Master Profile. If you ever want it back, just click "Undo Last Edit" above.`,
+        text: `Totally your call — you know your career story best! I have removed ${target.label} cleanly from your Master Profile. If you ever want it back, just click "Undo Last Gia Edit" above.`,
       },
     ]);
     notify?.(`Removed ${target.label} from your Master Profile.`);
@@ -178,24 +169,6 @@ export default function GiaResumeEditor({
         text: `Smart move! Keeping ${target.label} protects your ATS keyword strength and timeline clarity.`,
       },
     ]);
-  };
-
-  const handleApplyTrimPlan = (msgId, trimPlan) => {
-    if (!trimPlan?.proposedTrimmedResume) return;
-    setUndoSnapshot(resume);
-    onUpdateResume(trimPlan.proposedTrimmedResume);
-    if (trimPlan.suggestCompactTemplate && onSelectTemplate) {
-      onSelectTemplate('compact-onepage');
-    }
-    setMessages((prev) => [
-      ...prev.map((m) => (m.id === msgId ? { ...m, trimPlan: { ...m.trimPlan, applied: true } } : m)),
-      {
-        id: `g-trim-${Date.now()}`,
-        role: 'gia',
-        text: `Done! I applied your ${trimPlan.targetPages}-page trim plan cleanly (now ~${trimPlan.afterEstimate.displayPages} · ${trimPlan.afterEstimate.totalWords} words) while keeping every top metric intact.${trimPlan.suggestCompactTemplate ? ' I also pre-selected our "One-Page Power Dense" template in Tab 5 for an effortless 1-page fit.' : ''}`,
-      },
-    ]);
-    notify?.(`Applied Gia's Smart ${trimPlan.targetPages}-Page Trim Plan!`);
   };
 
   const handleUndo = () => {
@@ -228,16 +201,16 @@ export default function GiaResumeEditor({
           />
           <div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span className="badge badge-rose"><Sparkles size={11} /> Conversational Resume Editor</span>
-              <span className={`badge ${pageEst.estimatedPages <= 1.08 ? 'badge-green' : 'badge-gold'}`}>
-                Est. Length: {pageEst.displayPages} ({pageEst.totalWords} words · {pageEst.totalBullets} bullets)
+              <span className="badge badge-rose"><Sparkles size={11} /> Conversational Master Profile Updater</span>
+              <span className="badge badge-green">
+                {(resume?.experience || []).length} Verified Role{(resume?.experience || []).length === 1 ? '' : 's'} Saved
               </span>
             </div>
             <h2 style={{ fontSize: '1.3rem', marginTop: 6 }}>
               Just Tell Gia How to Update Your Resume
             </h2>
             <p style={{ fontSize: '0.83rem', color: 'var(--ink-2)', marginTop: 3 }}>
-              Add a new job in plain English, ask whether to remove a section (with honest resume-writer advice), or trim cleanly to 1 or 2 pages.
+              Easily add a new job in plain English, add missing skills or certifications, or ask whether to remove a section. (Need to trim a finished resume to 1 page? You can do that visually next to the live preview in Step 5.)
             </p>
           </div>
         </div>
@@ -249,7 +222,7 @@ export default function GiaResumeEditor({
         )}
       </div>
 
-      {/* Quick 1-Click Starter Actions */}
+      {/* Quick 1-Click Starter Actions (Master Profile Updates Only) */}
       <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap' }}>
         <button
           type="button"
@@ -265,10 +238,9 @@ export default function GiaResumeEditor({
         <button
           type="button"
           className="btn btn-soft btn-sm"
-          disabled={busy}
-          onClick={() => sendCommand('Cut my resume down to 1 page')}
+          onClick={() => setInput('Add SQL, Tableau, and Salesforce to my skills.')}
         >
-          <Scissors size={12} /> Cut Resume to 1 Page
+          + Add Skills / Tools
         </button>
         <button
           type="button"
@@ -294,7 +266,7 @@ export default function GiaResumeEditor({
           display: 'flex',
           flexDirection: 'column',
           gap: 10,
-          maxHeight: 380,
+          maxHeight: 360,
           overflowY: 'auto',
           paddingRight: 4,
         }}
@@ -334,6 +306,15 @@ export default function GiaResumeEditor({
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+
+            {/* Redirect helper if user types page-trimming in Tab 1 */}
+            {m.redirectToFinalResumes && onOpenFinalResumes && (
+              <div style={{ marginTop: 10 }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={onOpenFinalResumes}>
+                  Open Live Page Trimmer in Step 5 <ArrowRight size={13} />
+                </button>
               </div>
             )}
 
@@ -384,37 +365,6 @@ export default function GiaResumeEditor({
                 )}
               </div>
             )}
-
-            {/* Smart Page-Trimming Plan Card */}
-            {m.trimPlan && (
-              <div style={{ marginTop: 10, padding: '12px 14px', borderRadius: 12, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <strong style={{ fontSize: '0.84rem', color: 'var(--ink)' }}>
-                    Smart {m.trimPlan.targetPages}-Page Cutting Plan ({m.trimPlan.currentEstimate.displayPages} → ~{m.trimPlan.afterEstimate.displayPages})
-                  </strong>
-                  {!m.trimPlan.applied && m.trimPlan.cutSuggestions.length > 0 && (
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      onClick={() => handleApplyTrimPlan(m.id, m.trimPlan)}
-                    >
-                      <Scissors size={12} /> Apply Gia's Smart Trim Plan
-                    </button>
-                  )}
-                  {m.trimPlan.applied && <span className="badge badge-green">✓ Trim Plan Applied</span>}
-                </div>
-                {m.trimPlan.cutSuggestions.length > 0 && (
-                  <ul style={{ margin: '8px 0 0 18px', padding: 0, fontSize: '0.8rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>
-                    {m.trimPlan.cutSuggestions.map((c) => (
-                      <li key={c.id}>
-                        <strong style={{ color: 'var(--ink)' }}>{c.area}:</strong> {c.action}{' '}
-                        <span className="badge badge-gold" style={{ fontSize: '0.67rem', padding: '1px 6px' }}>{c.saves}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
           </div>
         ))}
       </div>
@@ -428,7 +378,7 @@ export default function GiaResumeEditor({
       >
         <input
           className="input"
-          placeholder='Tell Gia: "Add my new job at...", "Remove my Education section", or "Cut my resume down to 1 page"...'
+          placeholder='Tell Gia: "Add my new job at...", "Add SQL and Tableau to my skills", or "Remove my oldest job"...'
           value={input}
           onChange={(e) => setInput(e.target.value)}
           disabled={busy}
@@ -440,3 +390,4 @@ export default function GiaResumeEditor({
     </section>
   );
 }
+

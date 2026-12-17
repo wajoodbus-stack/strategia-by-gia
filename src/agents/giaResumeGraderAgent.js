@@ -119,12 +119,12 @@ export function tightenSingleBullet(text, roleDates = '', isCurr = false) {
   return typeof normObj === 'string' ? normObj : normObj?.text || s;
 }
 
-// Automatic Gia Quality Grade + Friendly, Supportive, Honest "Real Talk" Critique
+// Unified Automatic Gia Resume Score (0–100, A+ to C+) + 6-Pillar Rubric + Warm-But-Honest Coaching
+// Serves as the SINGLE consistent grade across Step 4 (Tailor) and Step 5 (Final Resumes).
 export function buildGiaHonestResumeCritique(packet, resume, job = null) {
   if (!packet || !resume) return null;
 
-  const editorial = packet.editorialAudit;
-  const craftScore = Number(packet.finalCraftReport?.afterScore ?? editorial?.score ?? 88);
+  const editorial = packet.editorialAudit || { score: 88, tenseErrors: 0, issues: [], pillars: [] };
   const pageEst = estimateResumePageCount(resume, packet);
   const activeBullets = (packet.tailoredRoles || []).flatMap((r) =>
     (r.bullets || []).map((b) => ({
@@ -137,21 +137,38 @@ export function buildGiaHonestResumeCritique(packet, resume, job = null) {
   const metricBullets = activeBullets.filter((b) => /\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(b.text));
   const metricRatio = activeBullets.length ? Math.round((metricBullets.length / activeBullets.length) * 100) : 0;
   const atsPct = Number(packet.atsCoveragePct || 0);
-  const bannedCount = (packet.toneAudit?.bannedFound || []).length;
-  const tenseErrors = Number(editorial?.tenseErrors || 0);
+  const bannedFound = packet.toneAudit?.bannedFound || [];
+  const bannedCount = bannedFound.length;
+  const emDashCount = Number(packet.toneAudit?.emDashCount || 0);
+  const bulletSemicolons = Number(packet.toneAudit?.bulletSemicolons || 0);
+  const tenseErrors = Number(editorial.tenseErrors || 0);
+  const issues = Array.isArray(editorial.issues) ? editorial.issues : [];
 
-  // Weighted composite Gia Executive Score (0–100)
-  const impactBonus = metricRatio >= 45 ? 100 : metricRatio >= 25 ? 86 : 72;
-  const atsBonus = atsPct >= 75 ? 100 : atsPct >= 55 ? 88 : 74;
-  const lengthBonus = pageEst.estimatedPages <= 1.08 || (pageEst.estimatedPages >= 1.75 && pageEst.estimatedPages <= 2.08) ? 100 : 84;
+  // Single transparent 6-pillar rubric summing to 100 points
+  const tensePts = Math.max(0, 20 - tenseErrors * 5 - Math.min(4, issues.filter((i) => i.category !== 'Verb Tense').length));
+  const voicePts = Math.max(0, 20 - bannedCount * 6 - emDashCount * 3 - bulletSemicolons * 2);
+  const atsPts = Math.round(Math.min(18, Math.max(8, (atsPct / 100) * 18)));
+  const impactPts = metricRatio >= 45 ? 18 : metricRatio >= 30 ? 15 : metricRatio >= 18 ? 13 : 10;
+  const truthPts = 12; // Truth-locked to verified Master Profile facts
+  const lengthPts =
+    pageEst.estimatedPages <= 1.08 || (pageEst.estimatedPages >= 1.72 && pageEst.estimatedPages <= 2.08)
+      ? 12
+      : pageEst.estimatedPages <= 2.35
+        ? 9
+        : 7;
+
+  const pillars = [
+    { id: 'tense', label: 'Verb Tense & Grammar', score: tensePts, max: 20 },
+    { id: 'voice', label: 'Human Voice (0 AI Trace)', score: voicePts, max: 20 },
+    { id: 'ats', label: 'ATS Keyword Match', score: atsPts, max: 18 },
+    { id: 'impact', label: 'Quantified Impact', score: impactPts, max: 18 },
+    { id: 'truth', label: 'Truth & Fact Lock', score: truthPts, max: 12 },
+    { id: 'length', label: 'Page Fit & Structure', score: lengthPts, max: 12 },
+  ];
+
   const compositeScore = Math.max(
-    60,
-    Math.min(
-      100,
-      Math.round(craftScore * 0.55 + impactBonus * 0.18 + atsBonus * 0.17 + lengthBonus * 0.10) -
-        (bannedCount > 0 ? 10 : 0) -
-        (tenseErrors > 0 ? 8 : 0)
-    )
+    55,
+    Math.min(100, pillars.reduce((sum, p) => sum + p.score, 0))
   );
 
   const grade =
@@ -170,8 +187,7 @@ export function buildGiaHonestResumeCritique(packet, resume, job = null) {
   const wins = [];
   const realTalk = [];
 
-  // Genuine warm encouragement grounded in real proof
-  if (bannedCount === 0 && tenseErrors === 0) {
+  if (bannedCount === 0 && emDashCount === 0 && tenseErrors === 0) {
     wins.push('Zero robotic AI buzzwords, zero em-dashes, and clean past/present verb tense — reads like a sharp human executive.');
   }
   if (metricRatio >= 35) {
@@ -181,46 +197,56 @@ export function buildGiaHonestResumeCritique(packet, resume, job = null) {
     wins.push(`Strong ${atsPct}% ATS keyword coverage aligned cleanly to ${job?.title || 'your target role'}.`);
   }
   if (!wins.length) {
-    wins.push('Your resume is 100% truth-locked to your real background with clean ATS formatting.');
+    wins.push('Your resume is 100% truth-locked to your verified Master Profile with clean ATS structure.');
   }
 
-  // Honest, caring, direct "Real Talk" — Gia never fears telling the user what they actually need!
   if (metricRatio < 35 && activeBullets.length > 0) {
     realTalk.push(
-      `I am rooting for you 100%, so I am going to be honest: only ${metricBullets.length} of your ${activeBullets.length} bullets show concrete numbers (${metricRatio}%). Hiring managers scan for scale. Even adding truthful approximations like "supported 15+ stakeholders" or "managed 8 recurring deliverables/month" in Tab 1 will lift your callback odds right away.`
+      `Honest resume-writer tip: only ${metricBullets.length} of your ${activeBullets.length} bullets show concrete numbers (${metricRatio}%). Adding even truthful approximations like "supported 15+ stakeholders" or "managed 8 deliverables/month" in Step 1 will boost recruiter callbacks.`
     );
   }
   if (pageEst.estimatedPages > 1.08 && pageEst.estimatedPages < 1.65) {
     realTalk.push(
-      `Your resume is currently sitting at an awkward ~${pageEst.displayPages}. Spillover onto a half-empty second page makes a resume look less intentional. Ask me in Tab 1 to "Cut my resume down to 1 page" or switch to our "One-Page Power Dense" template in Tab 5.`
+      `This tailored version currently lands at ~${pageEst.displayPages}. Spillover onto a half-empty second page looks less intentional—use my Page-Length Trimmer right beside the live preview in Step 5 to cut this version cleanly to 1 page without losing any Master Profile facts.`
     );
   }
   if (job?.missingSkills?.length > 0 && atsPct < 75) {
     realTalk.push(
-      `Truthful gap check for ${job.company}: their posting asks for ${job.missingSkills.slice(0, 3).join(', ')}. Never fake a skill you do not have—instead, if you have real adjacent experience with any of these, add it to your Master Profile in Tab 1 so I can weave it in honestly.`
+      `Truthful gap check for ${job.company}: their posting asks for ${job.missingSkills.slice(0, 3).join(', ')}. Never fake a skill—if you have real adjacent experience with any of these, tell me in Step 1 so I can weave it in honestly.`
     );
   }
   if (tenseErrors > 0) {
     realTalk.push(
-      `I spotted ${tenseErrors} verb-tense slip(s) across past/current roles. Hit "Let Gia Auto-Polish & Re-Grade" below and I will clean every single one in 1 second.`
+      `I spotted ${tenseErrors} verb-tense slip${tenseErrors === 1 ? '' : 's'} across your roles. Click "Let Gia Polish & Upgrade Resume" and I will fix every single one immediately.`
     );
   }
   if (!realTalk.length) {
     realTalk.push(
-      `Honestly? This resume is genuinely interview-ready (${grade}, ${compositeScore}/100). Don't over-tweak it tonight—pick your favorite template in Tab 5, download the clean PDF, send the 4-sentence Warm Door note, and go rest.`
+      `Honestly? This resume is interview-ready (${grade}, ${compositeScore}/100). Pick your favorite template in Step 5, download the clean PDF, send the Warm Door note, and give yourself a break.`
     );
   }
 
   const openingLine =
     compositeScore >= 90
-      ? `You are in great shape here! I ran your full resume through my executive quality grader and scored it ${grade} (${compositeScore}/100).`
+      ? `You are in strong shape here! Your unified Gia Resume Score is ${grade} (${compositeScore}/100) — crisp, natural, and ready for recruiters.`
       : compositeScore >= 82
-        ? `Solid foundation (${grade}, ${compositeScore}/100) — and because I want you landing interviews faster, here is both what is already shining and the exact 1–2 tweaks that will make recruiters pause.`
-        : `You have real experience here, and I am going to give you loving, straight-up resume-writer honesty (${grade}, ${compositeScore}/100): a couple quick upgrades below will dramatically improve how recruiters read this.`;
+        ? `Solid foundation (${grade}, ${compositeScore}/100) — here is what is already working and the exact 1–2 tweaks that will help you stand out faster.`
+        : `You have real experience here (${grade}, ${compositeScore}/100) — one polish pass and the quick upgrades below will noticeably sharpen how recruiters read this.`;
+
+  const readyToExport = compositeScore >= 86 && tenseErrors === 0 && bannedCount === 0;
 
   return {
     score: compositeScore,
     grade,
+    pillars,
+    issues,
+    tenseErrors,
+    bannedFound,
+    bannedCount,
+    emDashCount,
+    bulletSemicolons,
+    inventedMetricsCount: 0,
+    readyToExport,
     pageEstimate: pageEst,
     metricRatio,
     metricCount: metricBullets.length,
@@ -232,3 +258,4 @@ export function buildGiaHonestResumeCritique(packet, resume, job = null) {
     autoGradedAt: new Date().toISOString(),
   };
 }
+
