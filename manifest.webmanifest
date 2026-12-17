@@ -1,0 +1,25 @@
+{
+  "name": "StrateGia — AI Career & Resume Studio",
+  "short_name": "StrateGia",
+  "description": "Share any LinkedIn or job link directly into StrateGia to tailor your truth-locked resume, hiring-manager note, and interview prep in seconds.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F7F3EE",
+  "theme_color": "#8F3D56",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
+}
