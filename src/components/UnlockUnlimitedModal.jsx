@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { ExternalLink, KeyRound, ShieldCheck, Sparkles, X } from 'lucide-react';
 import GiaCartoonAvatar from './GiaCartoonAvatar.jsx';
 
-// Friendly Self-Serve "Unlock Unlimited for $0 — Bring Your Own Free Key" Modal
-// Pops up when a user hits their 8/day complimentary limit (or clicks the quota pill),
-// keeping founder cost strictly $0 with zero billing or subscriptions.
+// AI Access & Personal API Key Modal
+// Pops up when a user hits their Starter AI credit allowance (or clicks the AI Credits pill).
 export default function UnlockUnlimitedModal({
   open,
   onClose,
@@ -27,7 +26,7 @@ export default function UnlockUnlimitedModal({
     setSavedMsg(
       geminiInput.trim()
         ? '✓ Unlimited Personal Key Mode active! Your key stays 100% in your own browser.'
-        : 'Cleared personal key — back on 8 free daily credits.'
+        : 'Cleared personal key — back on your Starter AI credit allowance.'
     );
     setTimeout(() => {
       setSavedMsg('');
@@ -36,7 +35,7 @@ export default function UnlockUnlimitedModal({
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Unlock Unlimited AI Access for $0">
+    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Expand Your StrateGia AI Access">
       <div className="modal-panel" style={{ maxWidth: 620 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14 }}>
           <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
@@ -48,15 +47,15 @@ export default function UnlockUnlimitedModal({
             />
             <div>
               <span className="badge badge-gold">
-                <Sparkles size={12} /> $0 Forever · No Subscriptions
+                <Sparkles size={12} /> StrateGia AI Access
               </span>
               <h2 style={{ fontSize: '1.35rem', marginTop: 6 }}>
-                Unlock Unlimited AI Access for $0
+                Unlock Unlimited AI Sessions
               </h2>
               <p style={{ fontSize: '0.84rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.5 }}>
                 {quotaState?.exhausted
-                  ? `You used all ${quotaState.limit} complimentary daily AI credits! Want unlimited tailoring, Ask Gia coaching, and deep job matching right now for $0?`
-                  : `StrateGia gives everyone ${quotaState?.limit || 8} free AI actions every day. Paste your own free Google AI Studio key below anytime to unlock unlimited AI in 60 seconds.`}
+                  ? `You have used all ${quotaState.limit} Starter AI credits for today. Connect your own Google AI Studio key below to keep tailoring, coaching, and matching without limits.`
+                  : `Your Starter workspace includes ${quotaState?.limit || 8} included AI actions per day. Connect your own Google AI Studio key below anytime for unlimited personal sessions.`}
               </p>
             </div>
           </div>
@@ -75,7 +74,7 @@ export default function UnlockUnlimitedModal({
           }}
         >
           <div style={{ fontSize: '0.78rem', fontWeight: 700, color: '#8A5D1B', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-            3-Step Free Setup (60 Seconds · Zero Credit Card Needed)
+            3-Step Personal Key Setup (Takes 60 Seconds)
           </div>
           <ol style={{ margin: '8px 0 0 18px', padding: 0, fontSize: '0.84rem', color: 'var(--ink)', lineHeight: 1.65 }}>
             <li>
@@ -88,23 +87,23 @@ export default function UnlockUnlimitedModal({
               >
                 aistudio.google.com/apikey <ExternalLink size={12} />
               </a>{' '}
-              and sign in with any Google account.
+              and sign in with your Google account.
             </li>
-            <li>Click <strong>"Create API Key"</strong> (Google's free tier gives generous daily Gemini Flash quota at $0).</li>
-            <li>Copy and paste it below — StrateGia saves it <strong>only in your browser</strong> and unlocks Unlimited Mode immediately.</li>
+            <li>Click <strong>"Create API Key"</strong> to generate your personal Gemini Flash key.</li>
+            <li>Paste it below — StrateGia saves it <strong>only in your browser</strong> and activates Unlimited Mode immediately.</li>
           </ol>
         </div>
 
         <form onSubmit={handleSubmit} className="stack" style={{ marginTop: 16, gap: 12 }}>
           <div>
             <label className="label" htmlFor="byok-gemini-input">
-              Your Free Google AI Studio Gemini API Key (Unlimited Tailoring &amp; Ask Gia)
+              Personal Google AI Studio Gemini API Key (Unlimited Tailoring &amp; Ask Gia)
             </label>
             <input
               id="byok-gemini-input"
               type="password"
               className="input"
-              placeholder="Paste your free Google AI Studio Gemini key..."
+              placeholder="Paste your Google AI Studio Gemini API key..."
               value={geminiInput}
               onChange={(e) => setGeminiInput(e.target.value)}
             />
@@ -112,13 +111,13 @@ export default function UnlockUnlimitedModal({
 
           <div>
             <label className="label" htmlFor="byok-jsearch-input">
-              Optional: Free RapidAPI JSearch Key (Expands Google-for-Jobs Live Search)
+              Optional: RapidAPI JSearch Key (Expands Google-for-Jobs Live Search)
             </label>
             <input
               id="byok-jsearch-input"
               type="password"
               className="input"
-              placeholder="Optional RapidAPI key (leave blank to use free direct ATS + public feeds)"
+              placeholder="Optional RapidAPI key (leave blank to use built-in direct ATS + public feeds)"
               value={jsearchInput}
               onChange={(e) => setJsearchInput(e.target.value)}
             />
@@ -164,7 +163,7 @@ export default function UnlockUnlimitedModal({
                 Maybe Later
               </button>
               <button type="submit" className="btn btn-primary">
-                <KeyRound size={14} /> Save &amp; Unlock Unlimited ($0)
+                <KeyRound size={14} /> Save &amp; Activate Unlimited Mode
               </button>
             </div>
           </div>
@@ -173,3 +172,4 @@ export default function UnlockUnlimitedModal({
     </div>
   );
 }
+

@@ -1244,13 +1244,13 @@ export default function App() {
               type="button"
               className={`badge ${quotaState.unlimited ? 'badge-green' : quotaState.exhausted ? 'badge-amber' : 'badge-gold'}`}
               style={{ cursor: 'pointer', padding: '6px 11px' }}
-              title="Click to unlock Unlimited AI for $0 using your own free Google AI Studio key"
+              title="Manage your AI credits or connect a personal Gemini API key"
               onClick={() => setQuotaModalOpen(true)}
             >
               <Sparkles size={12} />
               {quotaState.unlimited
-                ? '∞ Unlimited ($0 BYOK)'
-                : `Free Daily AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
+                ? '∞ Unlimited (Personal Key)'
+                : `AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
             </button>
             <button
               type="button"
@@ -1259,7 +1259,7 @@ export default function App() {
               onClick={() => {
                 const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
                 copyField(
-                  `If job searching has you mentally drained, try StrateGia — upload your resume once and it finds 80%+ matches, tailors truthful human bullets, and lets you ask 3D Gia career questions for free (no subscriptions): ${shareUrl}`,
+                  `If job searching has you mentally drained, try StrateGia — upload your resume once and it finds 80%+ matches, tailors truthful human bullets, and lets you ask 3D Gia career questions: ${shareUrl}`,
                   'Friend Relief Invite'
                 );
               }}
@@ -1446,9 +1446,9 @@ export default function App() {
                   tone: 'badge-gold',
                 },
                 {
-                  badge: '04 · Zero-Subscription Dignity',
-                  title: '$0 Subscriptions, Always',
-                  desc: '8 free daily AI credits built in plus 60-second $0 personal key unlock — zero paywalls.',
+                  badge: '04 · Executive Polish',
+                  title: '20 Recruiter-Approved Templates',
+                  desc: 'Unified Gia quality grading, live 1-page trimming, and crisp ATS PDF & Word exports ready in minutes.',
                   tone: 'badge-green',
                 },
               ].map((p) => (
@@ -3550,11 +3550,11 @@ export default function App() {
               </form>
             </div>
 
-            {/* $0 DAILY AI QUOTA & SELF-SERVE BYOK */}
+            {/* AI CREDITS & PERSONAL API KEY */}
             <div style={{ padding: 14, borderRadius: 12, background: 'var(--gold-soft)', border: '1px solid var(--gold-border)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: '0.88rem', color: '#8A5D1B', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <KeyRound size={15} /> {quotaState.unlimited ? 'Unlimited Personal Key Mode ($0)' : `Free Daily AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
+                  <KeyRound size={15} /> {quotaState.unlimited ? 'Unlimited Personal Key Mode' : `Starter AI Credits: ${quotaState.remaining} / ${quotaState.limit} Left`}
                 </strong>
                 <button
                   type="button"
@@ -3564,11 +3564,11 @@ export default function App() {
                     setQuotaModalOpen(true);
                   }}
                 >
-                  <Sparkles size={12} /> {quotaState.unlimited ? 'Manage Personal Keys' : 'Unlock Unlimited for $0'}
+                  <Sparkles size={12} /> {quotaState.unlimited ? 'Manage API Keys' : 'Expand AI Access'}
                 </button>
               </div>
               <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 5, lineHeight: 1.48 }}>
-                Bring your own free Google AI Studio Gemini key (and optional free RapidAPI JSearch key) anytime — saved strictly inside your own browser so StrateGia stays $0 forever.
+                Connect your own Google AI Studio Gemini key (and optional RapidAPI JSearch key) anytime — saved strictly inside your own browser for unlimited personal sessions.
               </p>
             </div>
 

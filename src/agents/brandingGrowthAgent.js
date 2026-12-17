@@ -14,9 +14,9 @@ export const STRATEGIA_MARKETING_PLAN = {
   emotionalInsight: {
     headline: 'Job seekers are not lazy — they are experiencing executive-function burnout.',
     diagnosis:
-      'After a layoff or months of silence, opening 14 browser tabs, rewriting bullets from scratch at midnight, and staring at rejection emails triggers decision paralysis. Every legacy career tool adds MORE cognitive load (dashboards, red warning scores, $49/month paywalls).',
+      'After a layoff or months of silence, opening 14 browser tabs, rewriting bullets from scratch at midnight, and staring at rejection emails triggers decision paralysis. Every legacy career tool adds MORE cognitive load with cluttered dashboards and robotic AI templates.',
     strategicWedge:
-      'StrateGia is the first Quiet Luxury Career Relief Sanctuary: one calm upload, one warm 3D strategist standing beside you, zero robotic AI slop, and zero paywalls while you are between paychecks.',
+      'StrateGia is the first Quiet Luxury Career Relief Sanctuary: one calm upload, one warm 3D strategist standing beside you, zero robotic AI slop, and executive-caliber resumes ready in minutes.',
   },
   targetAudiences: [
     {
@@ -32,14 +32,14 @@ export const STRATEGIA_MARKETING_PLAN = {
     {
       segment: 'Tertiary · The Caring Friend / Partner ("The Gifter")',
       pain: 'Watching someone they love spiral from layoff exhaustion and wanting to hand them real relief instead of hollow advice.',
-      promise: 'One shareable, zero-subscription link that immediately takes 80% of the job-search weight off their shoulders.',
+      promise: 'One shareable career sanctuary link that immediately takes 80% of the job-search weight off their shoulders.',
     },
   ],
   messagingPillars: [
     {
       pillar: '1. Cognitive Relief First',
       headline: 'Built for the nights you are too tired to format another bullet.',
-      proof: 'One-upload Master Profile powers all 6 tabs automatically — zero repetitive typing, zero overwhelming spreadsheets.',
+      proof: 'One-upload Master Profile powers every step automatically — zero repetitive typing, zero overwhelming spreadsheets.',
     },
     {
       pillar: '2. Radical Truth & Zero AI Trace',
@@ -52,9 +52,9 @@ export const STRATEGIA_MARKETING_PLAN = {
       proof: 'Interactive 3D Gia stands with you in real time, switches to expressive lip-synced close-ups when coaching, and stays strictly focused on your career clarity.',
     },
     {
-      pillar: '4. Zero-Subscription Dignity ($0 Cost)',
-      headline: 'You should never pay $49/month just to apply for jobs.',
-      proof: '8 free daily AI credits built in + 60-second self-serve $0 Google AI Studio key unlock for unlimited use.',
+      pillar: '4. Executive Polish & Honest Grading',
+      headline: 'Every final resume is graded, formatted, and interview-ready.',
+      proof: '20 recruiter-approved ATS templates, unified Gia Resume Score, live 1-page trimming, and clean PDF/Word exports.',
     },
   ],
   uiRedesignDirective: {
@@ -168,16 +168,17 @@ export const LAUNCH_CAMPAIGNS = [
   {
     channel: 'LinkedIn Empathy Launch Post',
     hook: 'The hardest part of losing a job isn\'t writing a resume. It\'s having zero mental energy left to think about it.',
-    body: `When you are laid off or quietly burning out, staring at 40 open job tabs and trying to rewrite every bullet point feels impossible.\n\nThat is why StrateGia exists: a calm, quiet-luxury career sanctuary built to carry the heavy mental lifting for you.\n\n1. Upload your resume once — StrateGia maps your real strengths, 5-year AI resilience, and hidden career pivots in seconds.\n2. Ask 3D Gia any career question (from "what careers are safe from AI?" to a 90-day recovery plan) without judgment or noise.\n3. Scan 30–75+ real live roles, tailor truth-locked human resumes with zero AI clichés, and export crisp ATS-safe PDF/Word packets.\n4. Free daily AI credits + $0 bring-your-own-key unlimited mode — because nobody between paychecks should pay another $49/month subscription.\n\nIf a friend in your life is mentally exhausted from job searching right now, send them StrateGia so they can finally exhale.`,
+    body: `When you are laid off or quietly burning out, staring at 40 open job tabs and trying to rewrite every bullet point feels impossible.\n\nThat is why StrateGia exists: a calm, quiet-luxury career sanctuary built to carry the heavy mental lifting for you.\n\n1. Upload your resume once — StrateGia maps your real strengths, 5-year AI resilience, and hidden career pivots in seconds.\n2. Ask 3D Gia any career question (from "what careers are safe from AI?" to a 90-day recovery plan) without judgment or noise.\n3. Scan 30–75+ real live roles across rated, reputable employers, tailor truth-locked human resumes with zero AI clichés, and export crisp ATS-safe PDF/Word packets.\n4. Pick from 20 recruiter-approved templates with automatic Gia quality grading and live 1-page trimming.\n\nIf a friend in your life is mentally exhausted from job searching right now, send them StrateGia so they can finally exhale.`,
   },
   {
     channel: 'TikTok / Instagram Reels 30-Second Relief Script',
     hook: 'POV: You are too mentally drained to rewrite one more resume tonight — so you let StrateGia carry the search.',
-    body: `[0-5s · Show full-body 3D Gia standing warmly on calm linen screen] "If job searching has completely fried your brain this week, breathe. Meet StrateGia."\n[6-14s · Drag-and-drop PDF -> instant calm blueprint + 3D Gia zooms in to speak] "Drop your resume once. Ask Gia any career or AI-transition question, and she talks you through real options without corporate fluff."\n[15-23s · Tab 3 + Tab 4 side-by-side human bullets] "It finds real 80%+ matches across live job boards and tailors your resume using ONLY your real facts — zero robotic AI buzzwords."\n[24-30s · Clean PDF export + Share Relief button] "Free daily credits, zero subscriptions. Send this to a friend who needs a breather tonight."`,
+    body: `[0-5s · Show full-body 3D Gia standing warmly on calm linen screen] "If job searching has completely fried your brain this week, breathe. Meet StrateGia."\n[6-14s · Drag-and-drop PDF -> instant calm blueprint + 3D Gia zooms in to speak] "Drop your resume once. Ask Gia any career or AI-transition question, and she talks you through real options without corporate fluff."\n[15-23s · Tab 3 + Tab 4 side-by-side human bullets] "It finds real 80%+ matches across rated employers and tailors your resume using ONLY your real facts — zero robotic AI buzzwords."\n[24-30s · Clean PDF export + Share Relief button] "20 recruiter-approved templates, graded in seconds. Send this to a friend who needs a breather tonight."`,
   },
   {
     channel: 'Instagram / LinkedIn 5-Slide Relief Carousel',
     hook: 'Too Mentally Drained to Apply for Jobs Tonight? Do These 3 Calm Moves Instead.',
-    body: `Slide 1: Job-search burnout is executive-function exhaustion — not a lack of talent.\nSlide 2: Stop scrolling 200 noisy listings. Filter straight to 80%+ verified matches.\nSlide 3: Stop rewriting from scratch at midnight. Let truth-locked tailoring keep 100% of your real facts with zero AI giveaway words.\nSlide 4: Wondering what careers survive AI? Ask 3D Gia directly inside StrateGia.\nSlide 5: You breathe. StrateGia carries the search. Free daily access, zero subscriptions.`,
+    body: `Slide 1: Job-search burnout is executive-function exhaustion — not a lack of talent.\nSlide 2: Stop scrolling 200 noisy listings. Filter straight to 80%+ verified matches at rated employers.\nSlide 3: Stop rewriting from scratch at midnight. Let truth-locked tailoring keep 100% of your real facts with zero AI giveaway words.\nSlide 4: Wondering what careers survive AI? Ask 3D Gia directly inside StrateGia.\nSlide 5: You breathe. StrateGia carries the search. Try StrateGia today.`,
   },
 ];
+
