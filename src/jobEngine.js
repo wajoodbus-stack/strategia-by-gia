@@ -1423,17 +1423,47 @@ export function scoreJobAgainstResume(job, resume) {
   else if (domainBodyHits >= 4 && matchedSkills.length >= 3) rolePoints = 20;
   else if (titleHits === 1) rolePoints = 16;
 
-  // Penalize clearly mismatched specialized fields (e.g. Embedded Firmware, Counsel/Attorney, ICU Nurse, Hardware Systems)
+  // Clinical licensure guard: never match non-licensed Healthcare Ops/Compliance leaders to legally licensed clinician roles (NP, RN, MD, Pharmacist, etc.)
+  const candidateCredText = [
+    resume?.contact?.fullName || '',
+    resume?.summary || '',
+    resume?.education || '',
+    ...(resume?.certifications || []),
+    ...(resume?.experience || []).map((r) => r.role || ''),
+  ].join(' ');
+  const candidateHasClinicalLicense = /\b(rn|bsn|msn|np|aprn|md|pharmd|dds|dmd|dpt|lcsw|lmft|registered nurse|nurse practitioner|physician|licensed clinical|board[\s-]certified)\b/i.test(
+    candidateCredText
+  );
+  const jobRequiresClinicalLicense = /\b(nurse\s+practitioner|registered\s+nurse|clinical\s+research\s+nurse|\bnurse\b|\brn\b|physician\s+assistant|psychiatrist|physician|surgeon|dentist|pharmacist|physical\s+therapist|occupational\s+therapist|lcsw|lmft)\b/i.test(
+    titleLower
+  );
+
+  // Penalize clearly mismatched specialized fields (e.g. Embedded Firmware, Counsel/Attorney, Unlicensed Clinical Roles, Hardware Systems, AI Research Engineer for non-engineers)
   const isSpecializedMismatch =
-    (/(embedded|firmware|pcb|rtos|hardware\s+systems|integrated\s+hardware|wordpress\s+theme)/i.test(titleLower) &&
-      domain.primary !== 'engineering') ||
+    (/(embedded|firmware|pcb|rtos|hardware\s+systems|integrated\s+hardware|wordpress\s+theme|ai\s+research\s+engineer|machine\s+learning\s+engineer|staff\s+software\s+engineer|software\s+engineer)/i.test(titleLower) &&
+      !['engineering', 'data'].includes(domain.primary)) ||
     (/(counsel|attorney|paralegal)/i.test(titleLower) && domain.primary !== 'legal') ||
-    (/(patient\s+care\s+advocate|registered nurse|pediatric|surgeon|dentist|pharmacist)/i.test(titleLower) &&
-      domain.primary !== 'healthcare') ||
-    (/(office\s+assistant|inside\s+sales|freelance\s+copywriter|truck driver|warehouse picker|service\s+desk)/i.test(titleLower) &&
+    (jobRequiresClinicalLicense && !candidateHasClinicalLicense) ||
+    (/(patient\s+care\s+advocate|customer\s+service|call\s+center|office\s+assistant|inside\s+sales|freelance\s+copywriter|truck driver|warehouse picker|service\s+desk)/i.test(titleLower) &&
       !['sales', 'comms'].includes(domain.primary));
   if (isSpecializedMismatch) {
     rolePoints = 4;
+  }
+
+  // Boost Learning & Development / Enablement / Curriculum titles for Education & Training pivots
+  if (
+    domain.primary === 'education' &&
+    /\b(learning\s*&\s*development|learning\s+and\s+development|talent\s+development|enablement|instructional|curriculum|training\s+manager|education)\b/i.test(titleLower)
+  ) {
+    rolePoints = Math.min(30, Math.max(rolePoints, 26));
+  }
+
+  // Seniority calibration: penalize entry-level Associate / Intern / Coordinator roles for Director/Principal leaders (8+ yrs)
+  const isDirectorOrSenior = /director|principal|vp/i.test(domain.seniority || '') || meta.yearsNum >= 10;
+  const isEntryLevelTitle = /^(?:associate\b|junior\b|intern\b|entry[\s-]level\b|assistant\b)/i.test(titleLower) ||
+    /\b(?:associate\s+specialist|customer\s+service|patient\s+care\s+advocate)\b/i.test(titleLower);
+  if (isDirectorOrSenior && isEntryLevelTitle) {
+    rolePoints = Math.max(8, rolePoints - 14);
   }
 
   let industryPoints = 8;
@@ -1447,6 +1477,9 @@ export function scoreJobAgainstResume(job, resume) {
   }
   if (isSpecializedMismatch) {
     industryPoints = Math.min(8, industryPoints);
+  }
+  if (isDirectorOrSenior && isEntryLevelTitle) {
+    industryPoints = Math.max(8, industryPoints - 6);
   }
 
   const totalScore = Math.max(15, Math.min(98, skillPoints + rolePoints + industryPoints));

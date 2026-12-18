@@ -23,6 +23,8 @@ import {
   Building2,
   Star,
   Link2,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
@@ -66,6 +68,7 @@ import AiCooldownModal from './components/AiCooldownModal.jsx';
 import ShareJobModal from './components/ShareJobModal.jsx';
 import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
+import ResponseCoachStudio from './components/ResponseCoachStudio.jsx';
 import AdminCommandCenter from './components/AdminCommandCenter.jsx';
 import GiaResumeEditor from './components/GiaResumeEditor.jsx';
 import FinalResumeTrimmer from './components/FinalResumeTrimmer.jsx';
@@ -441,6 +444,21 @@ export default function App() {
   const [cheatSheetJobId, setCheatSheetJobId] = useState(null);
   const [resumeModalJobId, setResumeModalJobId] = useState(null);
   const [toasts, setToasts] = useState([]);
+
+  // Manual Step 1 Master Profile Editing state (add jobs, bullets, skills, competencies, certs directly)
+  const [manualCertInput, setManualCertInput] = useState('');
+  const [manualCompInput, setManualCompInput] = useState('');
+  const [manualSkillInput, setManualSkillInput] = useState('');
+  const [manualBulletInputs, setManualBulletInputs] = useState({}); // { [roleId]: string }
+  const [manualRoleFormOpen, setManualRoleFormOpen] = useState(false);
+  const [newRoleDraft, setNewRoleDraft] = useState({
+    role: '',
+    company: '',
+    location: '',
+    dates: '',
+    isCurrent: false,
+    bulletsText: '',
+  });
 
   // Resume Upload & Paste Modal state
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -844,6 +862,102 @@ export default function App() {
       const base = prev.packets[jobId] || buildTailoredPacket(job, prev.resume);
       const next = recomputeAudit(updater(base), prev.resume);
       return { ...prev, packets: { ...prev.packets, [jobId]: next } };
+    });
+  };
+
+  const getNextFactNum = (resumeObj) => {
+    let maxN = 0;
+    for (const r of resumeObj?.experience || []) {
+      for (const f of r.facts || []) {
+        const m = String(f.id || '').match(/(\d+)/);
+        if (m) maxN = Math.max(maxN, Number(m[1]));
+      }
+    }
+    return maxN + 1;
+  };
+
+  const handleAddManualRole = (e) => {
+    if (e?.preventDefault) e.preventDefault();
+    const roleTitle = newRoleDraft.role.trim();
+    const companyName = newRoleDraft.company.trim();
+    if (!roleTitle || !companyName) {
+      return notify('Enter at least a Job Title and Company Name to add a role.');
+    }
+    const datesVal = newRoleDraft.dates.trim() || (newRoleDraft.isCurrent ? '2025 – Present' : '2024 – 2025');
+    const isCurr = Boolean(newRoleDraft.isCurrent || isCurrentRole(datesVal));
+    const rawLines = newRoleDraft.bulletsText
+      .split(/\n+/)
+      .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+      .filter(Boolean);
+
+    setState((prev) => {
+      const startIdx = getNextFactNum(prev.resume);
+      const facts = (rawLines.length ? rawLines : [`Owned core ${roleTitle} deliverables and cross-functional coordination at ${companyName}.`]).map(
+        (txt, i) => ({
+          id: `FACT-${String(startIdx + i).padStart(2, '0')}`,
+          text: txt,
+        })
+      );
+      const addedRole = {
+        id: `role-${Date.now()}`,
+        role: roleTitle,
+        company: companyName,
+        location: newRoleDraft.location.trim() || 'Remote / United States',
+        dates: datesVal,
+        isCurrent: isCurr,
+        facts,
+      };
+      const nextResume = normalizeResumeRolesTense({
+        ...prev.resume,
+        isSample: false,
+        experience: [addedRole, ...(prev.resume.experience || [])],
+      });
+      return {
+        ...prev,
+        resume: nextResume,
+        packets: {},
+        jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
+      };
+    });
+    setNewRoleDraft({ role: '', company: '', location: '', dates: '', isCurrent: false, bulletsText: '' });
+    setManualRoleFormOpen(false);
+    notify(`Added "${roleTitle}" at ${companyName} to your Master Profile!`);
+  };
+
+  const handleAddManualBullet = (roleIdx, roleId) => {
+    const txt = String(manualBulletInputs[roleId] || '').trim();
+    if (!txt) return notify('Type a bullet point first, then click + Add Bullet.');
+    setState((prev) => {
+      const nextId = `FACT-${String(getNextFactNum(prev.resume)).padStart(2, '0')}`;
+      const nextResume = normalizeResumeRolesTense({
+        ...prev.resume,
+        isSample: false,
+        experience: prev.resume.experience.map((r, idx) =>
+          idx === roleIdx ? { ...r, facts: [...(r.facts || []), { id: nextId, text: txt }] } : r
+        ),
+      });
+      return {
+        ...prev,
+        resume: nextResume,
+        packets: {},
+        jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
+      };
+    });
+    setManualBulletInputs((prev) => ({ ...prev, [roleId]: '' }));
+    notify('Added bullet directly to your Master Profile and refreshed job scores.');
+  };
+
+  const handleUpdatePacketResponse = (jobId, targetId, nextText) => {
+    updatePacket(jobId, (p) => {
+      if (targetId === 'warmDoor') {
+        return { ...p, warmDoorNote: nextText };
+      }
+      return {
+        ...p,
+        screeningAnswers: (p.screeningAnswers || []).map((q, idx) =>
+          (q.id || `q-${idx}`) === targetId ? { ...q, answer: nextText } : q
+        ),
+      };
     });
   };
 
@@ -1691,6 +1805,7 @@ export default function App() {
                   ...prev,
                   resume: nextResume,
                   packets: {},
+                  jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
                 }))
               }
               onOpenFinalResumes={() => setStep(5)}
@@ -1705,10 +1820,24 @@ export default function App() {
 
             <section className="card stack">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                <h2 style={{ fontSize: '1.25rem' }}>Master Profile (Editable Source of Truth)</h2>
-                <button type="button" className="btn btn-soft btn-sm" onClick={() => fileInputRef.current?.click()}>
-                  <Upload size={13} /> Replace Resume File
-                </button>
+                <div>
+                  <h2 style={{ fontSize: '1.25rem' }}>Master Profile (Manual Editor · Source of Truth)</h2>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                    Edit any field directly, add or remove jobs, bullets, skills, competencies, or certifications manually anytime.
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => setManualRoleFormOpen((v) => !v)}
+                  >
+                    <Plus size={14} /> {manualRoleFormOpen ? 'Close New Job Form' : 'Add Job Manually'}
+                  </button>
+                  <button type="button" className="btn btn-soft btn-sm" onClick={() => fileInputRef.current?.click()}>
+                    <Upload size={13} /> Replace Resume File
+                  </button>
+                </div>
               </div>
               <div className="grid-3">
                 {[
@@ -1780,26 +1909,35 @@ export default function App() {
                       <span style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>None listed yet</span>
                     )}
                   </div>
-                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = manualCertInput.trim();
+                      if (!v) return;
+                      setState((p) => ({
+                        ...p,
+                        resume: { ...p.resume, certifications: [...new Set([...p.resume.certifications, v])] },
+                      }));
+                      setManualCertInput('');
+                      notify(`Added certification "${v}".`);
+                    }}
+                    style={{ display: 'flex', gap: 6, marginTop: 8 }}
+                  >
                     <input
+                      aria-label="Add certification"
                       className="input"
                       style={{ padding: '6px 10px', fontSize: '0.8rem' }}
-                      placeholder="Add certification + press Enter..."
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter') return;
-                        e.preventDefault();
-                        const v = e.currentTarget.value.trim();
-                        if (!v) return;
-                        setState((p) => ({
-                          ...p,
-                          resume: { ...p.resume, certifications: [...new Set([...p.resume.certifications, v])] },
-                        }));
-                        e.currentTarget.value = '';
-                      }}
+                      placeholder="e.g. PMP, AWS Solutions Architect..."
+                      value={manualCertInput}
+                      onChange={(e) => setManualCertInput(e.target.value)}
                     />
-                  </div>
-                  <div className="label" style={{ marginTop: 12 }}>
-                    Core Competencies
+                    <button type="submit" className="btn btn-soft btn-sm" style={{ whiteSpace: 'nowrap' }}>
+                      <Plus size={12} /> Add
+                    </button>
+                  </form>
+
+                  <div className="label" style={{ marginTop: 14 }}>
+                    Core Competencies ({state.resume.coreCompetencies.length})
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                     {state.resume.coreCompetencies.map((c) => (
@@ -1821,7 +1959,41 @@ export default function App() {
                       </span>
                     ))}
                   </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = manualCompInput.trim();
+                      if (!v) return;
+                      setState((p) => {
+                        const nextResume = {
+                          ...p.resume,
+                          coreCompetencies: [...new Set([...p.resume.coreCompetencies, v])],
+                        };
+                        return {
+                          ...p,
+                          resume: nextResume,
+                          jobs: p.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
+                        };
+                      });
+                      setManualCompInput('');
+                      notify(`Added core competency "${v}".`);
+                    }}
+                    style={{ display: 'flex', gap: 6, marginTop: 8 }}
+                  >
+                    <input
+                      aria-label="Add core competency"
+                      className="input"
+                      style={{ padding: '6px 10px', fontSize: '0.8rem' }}
+                      placeholder="e.g. Stakeholder Alignment, Program Governance..."
+                      value={manualCompInput}
+                      onChange={(e) => setManualCompInput(e.target.value)}
+                    />
+                    <button type="submit" className="btn btn-soft btn-sm" style={{ whiteSpace: 'nowrap' }}>
+                      <Plus size={12} /> Add
+                    </button>
+                  </form>
                 </div>
+
                 <div style={{ padding: 14, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
                   <div className="label">Technical &amp; Domain Skills ({state.resume.technicalProficiencies.length})</div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
@@ -1844,31 +2016,40 @@ export default function App() {
                       </span>
                     ))}
                   </div>
-                  <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = manualSkillInput.trim();
+                      if (!v) return;
+                      const items = v.split(/,\s*/).map((x) => x.trim()).filter(Boolean);
+                      setState((p) => {
+                        const nextResume = {
+                          ...p.resume,
+                          technicalProficiencies: [...new Set([...p.resume.technicalProficiencies, ...items])],
+                        };
+                        return {
+                          ...p,
+                          resume: nextResume,
+                          jobs: p.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
+                        };
+                      });
+                      setManualSkillInput('');
+                      notify(`Added ${items.length} skill(s) and updated job match scores.`);
+                    }}
+                    style={{ display: 'flex', gap: 6, marginTop: 8 }}
+                  >
                     <input
+                      aria-label="Add technical or domain skill"
                       className="input"
                       style={{ padding: '6px 10px', fontSize: '0.8rem' }}
-                      placeholder="Add skill + press Enter..."
-                      onKeyDown={(e) => {
-                        if (e.key !== 'Enter') return;
-                        e.preventDefault();
-                        const v = e.currentTarget.value.trim();
-                        if (!v) return;
-                        setState((p) => {
-                          const nextResume = {
-                            ...p.resume,
-                            technicalProficiencies: [...new Set([...p.resume.technicalProficiencies, v])],
-                          };
-                          return {
-                            ...p,
-                            resume: nextResume,
-                            jobs: p.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
-                          };
-                        });
-                        e.currentTarget.value = '';
-                      }}
+                      placeholder="Add skill(s) comma-separated (e.g. Python, Figma)..."
+                      value={manualSkillInput}
+                      onChange={(e) => setManualSkillInput(e.target.value)}
                     />
-                  </div>
+                    <button type="submit" className="btn btn-soft btn-sm" style={{ whiteSpace: 'nowrap' }}>
+                      <Plus size={12} /> Add
+                    </button>
+                  </form>
                 </div>
               </div>
 
@@ -1877,7 +2058,7 @@ export default function App() {
                   <div>
                     <strong style={{ fontSize: '0.92rem' }}>Add Unlisted Wins / Extra Context</strong>
                     <p style={{ fontSize: '0.8rem', color: 'var(--ink-muted)' }}>
-                      Type casual notes about projects or numbers not yet on your resume.
+                      Type casual notes about projects or numbers not yet on your resume to add to your top role.
                     </p>
                   </div>
                   <button
@@ -1886,8 +2067,8 @@ export default function App() {
                     onClick={() => {
                       const txt = (state.resume.unlistedNotes || '').trim();
                       if (!txt) return notify('Type an unlisted win or project note first.');
-                      const id = `FACT-${String(totalFacts + 1).padStart(2, '0')}`;
                       setState((prev) => {
+                        const id = `FACT-${String(getNextFactNum(prev.resume)).padStart(2, '0')}`;
                         const nextResume = normalizeResumeRolesTense({
                           ...prev.resume,
                           unlistedNotes: '',
@@ -1898,10 +2079,11 @@ export default function App() {
                         return {
                           ...prev,
                           resume: nextResume,
+                          packets: {},
                           jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
                         };
                       });
-                      notify(`Added verified fact ${id} and rescored jobs.`);
+                      notify('Added unlisted win as a verified fact and rescored jobs.');
                     }}
                   >
                     + Add Note as Verified Fact
@@ -1916,19 +2098,116 @@ export default function App() {
                 />
               </div>
 
+              {/* MANUAL ADD NEW JOB FORM */}
+              {manualRoleFormOpen && (
+                <form
+                  onSubmit={handleAddManualRole}
+                  className="stack"
+                  style={{
+                    padding: '16px 18px',
+                    borderRadius: 14,
+                    border: '1.5px solid var(--accent)',
+                    background: '#FFFFFF',
+                    gap: 10,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong style={{ fontSize: '0.95rem', color: 'var(--accent)' }}>Add a New Job / Role Manually</strong>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => setManualRoleFormOpen(false)}>
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid-2" style={{ gap: 10 }}>
+                    <div>
+                      <label className="label" htmlFor="manual-role-title">Job Title *</label>
+                      <input
+                        id="manual-role-title"
+                        className="input"
+                        placeholder="e.g. Senior Product Manager"
+                        value={newRoleDraft.role}
+                        onChange={(e) => setNewRoleDraft((d) => ({ ...d, role: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="manual-role-company">Company *</label>
+                      <input
+                        id="manual-role-company"
+                        className="input"
+                        placeholder="e.g. Stripe"
+                        value={newRoleDraft.company}
+                        onChange={(e) => setNewRoleDraft((d) => ({ ...d, company: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid-3" style={{ gap: 10, alignItems: 'end' }}>
+                    <div>
+                      <label className="label" htmlFor="manual-role-location">Location</label>
+                      <input
+                        id="manual-role-location"
+                        className="input"
+                        placeholder="e.g. Remote or Austin, TX"
+                        value={newRoleDraft.location}
+                        onChange={(e) => setNewRoleDraft((d) => ({ ...d, location: e.target.value }))}
+                      />
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="manual-role-dates">Dates</label>
+                      <input
+                        id="manual-role-dates"
+                        className="input"
+                        placeholder="e.g. Mar 2024 – Present"
+                        value={newRoleDraft.dates}
+                        onChange={(e) => setNewRoleDraft((d) => ({ ...d, dates: e.target.value }))}
+                      />
+                    </div>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.83rem', fontWeight: 600, paddingBottom: 10, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={newRoleDraft.isCurrent}
+                        onChange={(e) => setNewRoleDraft((d) => ({ ...d, isCurrent: e.target.checked }))}
+                      />
+                      Current Position (Present Tense)
+                    </label>
+                  </div>
+                  <div>
+                    <label className="label" htmlFor="manual-role-bullets">Accomplishments / Bullets (one per line)</label>
+                    <textarea
+                      id="manual-role-bullets"
+                      className="textarea"
+                      rows={4}
+                      placeholder={'Led cross-functional launch readiness across 5 engineering squads\nReduced client onboarding cycle time by 32% through self-serve workflows'}
+                      value={newRoleDraft.bulletsText}
+                      onChange={(e) => setNewRoleDraft((d) => ({ ...d, bulletsText: e.target.value }))}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <button type="submit" className="btn btn-primary btn-sm">
+                      <Plus size={13} /> Save Job to Master Profile
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <div className="stack">
-                <h3 style={{ fontSize: '1.08rem' }}>Verified Work History ({totalFacts} Facts)</h3>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                  <h3 style={{ fontSize: '1.08rem' }}>Verified Work History ({state.resume.experience.length} Roles · {totalFacts} Facts)</h3>
+                  {!manualRoleFormOpen && (
+                    <button type="button" className="btn btn-soft btn-sm" onClick={() => setManualRoleFormOpen(true)}>
+                      <Plus size={13} /> Add Job Manually
+                    </button>
+                  )}
+                </div>
                 {state.resume.experience.map((role, ri) => (
                   <div
                     key={`${meta.fullName}-${role.id}`}
                     style={{ padding: '16px 18px', borderRadius: 14, border: '1px solid var(--border)', background: 'var(--surface-tint)' }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: '1 1 260px', minWidth: 0 }}>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: '1 1 320px', minWidth: 0 }}>
                         <input
                           aria-label="Role title"
                           className="input"
-                          style={{ padding: '5px 9px', fontWeight: 700, fontSize: '0.86rem', flex: '1 1 180px' }}
+                          style={{ padding: '5px 9px', fontWeight: 700, fontSize: '0.86rem', flex: '1 1 170px' }}
                           value={role.role}
                           onChange={(e) => {
                             const v = e.target.value;
@@ -1944,7 +2223,7 @@ export default function App() {
                         <input
                           aria-label="Company name"
                           className="input"
-                          style={{ padding: '5px 9px', fontSize: '0.84rem', flex: '1 1 150px' }}
+                          style={{ padding: '5px 9px', fontSize: '0.84rem', flex: '1 1 135px' }}
                           value={role.company}
                           onChange={(e) => {
                             const v = e.target.value;
@@ -1958,9 +2237,26 @@ export default function App() {
                           }}
                         />
                         <input
+                          aria-label="Role location"
+                          className="input"
+                          style={{ padding: '5px 9px', fontSize: '0.82rem', width: 130 }}
+                          placeholder="Location"
+                          value={role.location || ''}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setState((p) => ({
+                              ...p,
+                              resume: {
+                                ...p.resume,
+                                experience: p.resume.experience.map((r, idx) => (idx === ri ? { ...r, location: v } : r)),
+                              },
+                            }));
+                          }}
+                        />
+                        <input
                           aria-label="Role dates"
                           className="input"
-                          style={{ padding: '5px 9px', fontSize: '0.82rem', width: 128 }}
+                          style={{ padding: '5px 9px', fontSize: '0.82rem', width: 132 }}
                           value={role.dates}
                           onChange={(e) => {
                             const v = e.target.value;
@@ -2005,6 +2301,28 @@ export default function App() {
                         >
                           {isCurrentRole(role.dates, role.isCurrent) ? 'Current Position · Present Tense' : 'Past Role · Past Tense'}
                         </button>
+                        {state.resume.experience.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            aria-label={`Remove role ${role.role} at ${role.company}`}
+                            title="Delete this role from Master Profile"
+                            onClick={() => {
+                              setState((prev) => ({
+                                ...prev,
+                                resume: {
+                                  ...prev.resume,
+                                  experience: prev.resume.experience.filter((_, idx) => idx !== ri),
+                                },
+                                packets: {},
+                              }));
+                              notify(`Removed "${role.role}" at ${role.company}.`);
+                            }}
+                            style={{ padding: '4px 8px', color: 'var(--red-text)' }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -2021,6 +2339,7 @@ export default function App() {
                               padding: '3px 7px',
                               borderRadius: 6,
                               marginTop: 4,
+                              flexShrink: 0,
                             }}
                           >
                             {f.id}
@@ -2043,8 +2362,62 @@ export default function App() {
                               }));
                             }}
                           />
+                          {role.facts.length > 1 && (
+                            <button
+                              type="button"
+                              aria-label={`Delete bullet ${f.id}`}
+                              title="Remove this bullet"
+                              onClick={() =>
+                                setState((p) => ({
+                                  ...p,
+                                  resume: {
+                                    ...p.resume,
+                                    experience: p.resume.experience.map((r, rIdx) =>
+                                      rIdx === ri ? { ...r, facts: r.facts.filter((_, fIdx) => fIdx !== fi) } : r
+                                    ),
+                                  },
+                                  packets: {},
+                                }))
+                              }
+                              style={{
+                                background: '#fff',
+                                border: '1px solid var(--border)',
+                                borderRadius: 8,
+                                padding: '5px 8px',
+                                marginTop: 2,
+                                color: 'var(--ink-muted)',
+                                cursor: 'pointer',
+                                fontWeight: 700,
+                              }}
+                            >
+                              ×
+                            </button>
+                          )}
                         </div>
                       ))}
+
+                      {/* Manual + Add Bullet Bar directly inside this role */}
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleAddManualBullet(ri, role.id);
+                        }}
+                        style={{ display: 'flex', gap: 8, marginTop: 4 }}
+                      >
+                        <input
+                          aria-label={`Add new bullet to ${role.company}`}
+                          className="input"
+                          style={{ padding: '7px 11px', fontSize: '0.82rem', background: '#fff' }}
+                          placeholder={`Add a new bullet directly to ${role.company}...`}
+                          value={manualBulletInputs[role.id] || ''}
+                          onChange={(e) =>
+                            setManualBulletInputs((prev) => ({ ...prev, [role.id]: e.target.value }))
+                          }
+                        />
+                        <button type="submit" className="btn btn-soft btn-sm" style={{ whiteSpace: 'nowrap' }}>
+                          <Plus size={13} /> Add Bullet
+                        </button>
+                      </form>
                     </div>
                   </div>
                 ))}
@@ -3159,18 +3532,34 @@ export default function App() {
                     />
                   </section>
                 </div>
+
+                <ResponseCoachStudio
+                  resume={state.resume}
+                  activeJob={activeJob}
+                  activePacket={activePacket}
+                  onUpdatePacketResponse={handleUpdatePacketResponse}
+                  apiKey={effectiveGeminiKey}
+                  model={geminiModel}
+                  uid={activeUser.uid}
+                  customAvatarAssets={customAvatarAssets}
+                  onCheckConsumeCredit={checkAndConsumeCredit}
+                  onTriggerQuotaModal={handleAiQuotaHit}
+                  onCopy={copyField}
+                  notify={notify}
+                  compact
+                />
               </div>
             </div>
           </div>
         )}
 
-        {/* TAB 7: APPLICATION TRACKER, STAR INTERVIEW CHEAT SHEET & MOCK NEGOTIATION */}
+        {/* TAB 7: APPLICATION TRACKER, CANDID RESPONSE COACH, STAR CHEAT SHEET & MOCK NEGOTIATION */}
         {step === 7 && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 7 · Application Tracker, STAR Cheat Sheet &amp; Mock Interview</div>
+              <div className="explain-kicker">Step 7 · Application Tracker, Team Response Coach &amp; Interview Prep</div>
               <p className="explain-text">
-                Keep every application organized in one calm dashboard, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> mapped to your verified facts, and practice <strong>Career Gap Framing &amp; Harvard-PON Salary Negotiation Roleplay</strong> with 3D Gia below.
+                Keep every application organized in one calm dashboard, reality-check and customize your <strong>outreach notes &amp; screening answers</strong> with a blunt, no-sugarcoating career coach, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong>, and rehearse interviews &amp; salary negotiation below.
               </p>
             </div>
 
@@ -3292,6 +3681,23 @@ export default function App() {
                 </table>
               </div>
             </section>
+
+            <ResponseCoachStudio
+              resume={state.resume}
+              activeJob={activeJob}
+              activePacket={activePacket}
+              jobs={state.jobs}
+              onSelectJob={(id) => setState((prev) => ({ ...prev, activeJobId: id }))}
+              onUpdatePacketResponse={handleUpdatePacketResponse}
+              apiKey={effectiveGeminiKey}
+              model={geminiModel}
+              uid={activeUser.uid}
+              customAvatarAssets={customAvatarAssets}
+              onCheckConsumeCredit={checkAndConsumeCredit}
+              onTriggerQuotaModal={handleAiQuotaHit}
+              onCopy={copyField}
+              notify={notify}
+            />
 
             <MockNegotiationStudio
               resume={state.resume}

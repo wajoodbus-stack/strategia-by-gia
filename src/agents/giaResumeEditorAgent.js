@@ -126,7 +126,11 @@ function parseAddRoleDeterministically(message, resume) {
     text.match(/\b(?:as\s+(?:a|an)\s+|as\s+|role(?:\s+is|\s*:)?\s+|position(?:\s+is|\s*:)?\s+|title(?:\s+is|\s*:)?\s+)([A-Za-z][A-Za-z0-9/& -]{2,48}?)(?=\s+(?:at|for|with|in|from|since|starting|where|,|\.|$))/i) ||
     text.match(/\badd\s+(?:my\s+)?(?:new\s+)?(?:job|role|position)\s+([A-Za-z][A-Za-z0-9/& -]{2,45}?)(?=\s+(?:at|for|in|from|since|starting|,|\.|$))/i);
   const role = roleMatch
-    ? roleMatch[1].trim().replace(/\b\w/g, (c) => c.toUpperCase())
+    ? roleMatch[1]
+        .trim()
+        .replace(/^(?:as\s+(?:a|an)\s+|as\s+|a\s+|an\s+)/i, '')
+        .trim()
+        .replace(/\b\w/g, (c) => c.toUpperCase())
     : 'Specialist / Manager';
 
   // Extract location ("in Austin, TX", "in Remote", "based in Seattle, WA")
@@ -452,9 +456,179 @@ function buildSmartPageTrimPlan(targetPages, resume) {
   };
 }
 
+function isGenericPlaceholder(val) {
+  return /^(?:new employer|specialist\s*\/\s*manager|remote\s*\/\s*united states|untitled role|company name)$/i.test(String(val || '').trim());
+}
+
+function findTargetRoleIndex(message, resume, lastAddedRoleId = '') {
+  const roles = resume?.experience || [];
+  if (!roles.length) return -1;
+  const low = String(message || '').toLowerCase();
+
+  // 1. Explicit contextual reference to the most recently added / top role
+  if (/\b(just added|you added|added earlier|that job|that role|this job|this role|the new job|the new role|latest job|latest role|most recent|current job|current role|top job|top role|first job|first role)\b/i.test(low)) {
+    if (lastAddedRoleId) {
+      const idx = roles.findIndex((r) => r.id === lastAddedRoleId);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  }
+
+  // 2. Match explicit company name or role title mentioned in the prompt
+  for (let i = 0; i < roles.length; i++) {
+    const comp = String(roles[i].company || '').trim().toLowerCase();
+    const title = String(roles[i].role || '').trim().toLowerCase();
+    if (comp.length >= 3 && !isGenericPlaceholder(comp) && low.includes(comp)) return i;
+    if (title.length >= 4 && !isGenericPlaceholder(title) && low.includes(title)) return i;
+  }
+
+  // 3. Ordinal references
+  if (/\bsecond\b/i.test(low) && roles.length >= 2) return 1;
+  if (/\bthird\b/i.test(low) && roles.length >= 3) return 2;
+  if (/\b(oldest|earliest|bottom|last)\b/i.test(low)) return roles.length - 1;
+
+  // 4. Fallback to lastAddedRoleId or top role
+  if (lastAddedRoleId) {
+    const idx = roles.findIndex((r) => r.id === lastAddedRoleId);
+    if (idx >= 0) return idx;
+  }
+  return 0;
+}
+
+function extractBulletPayloadFromUpdatePrompt(message, targetRole) {
+  let s = String(message || '').trim();
+  // Strip leading instruction clauses like "Add some bullets to the job you just added:" or "Add a bullet to my Stripe role saying ..."
+  s = s
+    .replace(
+      /^(?:please\s+)?(?:can you\s+)?(?:add|append|include|insert|put|attach|update)\s+(?:a\s+few\s+|some\s+|these\s+|the\s+following\s+|a\s+|an\s+|new\s+|more\s+|\d+\s+)?(?:extra\s+)?(?:bullets?|bullet points?|points?|accomplishments?|wins?|lines?|items?|duties|responsibilities|experience)?\s*(?:to|under|for|into|on|in)\s+[^:\n.!?]{2,75}?(?::|\s+saying\s+|\s+that\s+says?\s+|\s+about\s+|\s+such\s+as\s+|\s*-\s*|\.\s+|\n+)/i,
+      ''
+    )
+    .replace(
+      /^(?:for|under|on|in)\s+(?:my\s+)?(?:the\s+)?[^:\n.!?]{2,60}?(?:job|role|position|experience)?\s*(?::|,|\s+add\s+(?:these\s+|some\s+|a\s+)?(?:bullets?|points?)?:?)\s*/i,
+      ''
+    )
+    .trim();
+
+  // If the target company/role name was still left at the front like "Stripe: built ...", strip it
+  if (targetRole?.company && !isGenericPlaceholder(targetRole.company)) {
+    const esc = targetRole.company.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    s = s.replace(new RegExp(`^(?:to\\s+|under\\s+|for\\s+)?(?:my\\s+)?${esc}\\s*(?:job|role|position)?\\s*[:\\-,]?\\s*`, 'i'), '').trim();
+  }
+  return s;
+}
+
+function buildMergeRolesAction(message, resume, lastAddedRoleId = '') {
+  const roles = resume?.experience || [];
+  if (roles.length < 2) {
+    return {
+      intent: 'clarify',
+      reply: 'You currently have fewer than 2 roles in your Master Profile, so there are no duplicate jobs to combine right now.',
+    };
+  }
+
+  const low = String(message || '').toLowerCase();
+  let idxA = -1;
+  let idxB = -1;
+
+  // 1. Check if two roles share the same company name (very common when duplicates happened)
+  const matchedIndices = [];
+  for (let i = 0; i < roles.length; i++) {
+    const comp = String(roles[i].company || '').trim().toLowerCase();
+    const title = String(roles[i].role || '').trim().toLowerCase();
+    if ((comp.length >= 3 && !isGenericPlaceholder(comp) && low.includes(comp)) ||
+        (title.length >= 4 && !isGenericPlaceholder(title) && low.includes(title))) {
+      matchedIndices.push(i);
+    }
+  }
+
+  if (matchedIndices.length >= 2) {
+    idxA = matchedIndices[0];
+    idxB = matchedIndices[1];
+  } else if (/\b(the two|those two|these two|both|top two|first two|duplicate|two jobs|two roles|just added)\b/i.test(low) || matchedIndices.length <= 1) {
+    // Check if there's an adjacent pair with matching company or placeholder company near top / lastAddedRoleId
+    const anchor = lastAddedRoleId ? Math.max(0, roles.findIndex((r) => r.id === lastAddedRoleId)) : 0;
+    if (matchedIndices.length === 1) {
+      idxA = matchedIndices[0];
+      // Pair with neighbor (preferring placeholder or same company)
+      idxB = idxA === 0 ? 1 : idxA - 1;
+    } else if (anchor < roles.length - 1) {
+      idxA = anchor;
+      idxB = anchor + 1;
+    } else {
+      idxA = 0;
+      idxB = 1;
+    }
+  }
+
+  const primaryIdx = Math.min(idxA, idxB);
+  const secondaryIdx = Math.max(idxA, idxB);
+  const r1 = roles[primaryIdx];
+  const r2 = roles[secondaryIdx];
+
+  // Pick the strongest non-placeholder metadata between the two roles
+  const pickBest = (a, b, fallback = '') => {
+    const cleanA = String(a || '').trim();
+    const cleanB = String(b || '').trim();
+    if (cleanA && !isGenericPlaceholder(cleanA)) return cleanA;
+    if (cleanB && !isGenericPlaceholder(cleanB)) return cleanB;
+    return cleanA || cleanB || fallback;
+  };
+
+  const mergedRoleTitle = pickBest(r2.role, r1.role, 'Specialist / Manager');
+  // Prefer whichever role has the more specific non-placeholder title/company (often the originally added role r2 when r1 was an accidental bullet-job!)
+  const bestRoleTitle = !isGenericPlaceholder(r1.role) && r1.role.length >= (r2.role || '').length
+    ? r1.role
+    : pickBest(r2.role, r1.role, r1.role);
+  const bestCompany = !isGenericPlaceholder(r1.company) ? r1.company : pickBest(r2.company, r1.company, r1.company);
+  const bestLocation = !isGenericPlaceholder(r1.location) ? r1.location : pickBest(r2.location, r1.location, 'Remote / United States');
+  const bestDates = r2.dates && r1.dates === '2025 – Present' && r2.dates !== '2025 – Present' ? r2.dates : (r1.dates || r2.dates);
+  const mergedIsCurrent = isCurrentRole(bestDates, Boolean(r1.isCurrent || r2.isCurrent));
+
+  // Deduplicate & combine facts cleanly (keeping older/original bullets first, then newly added bullets)
+  const seenText = new Set();
+  const combinedRaw = [...(r2.facts || []), ...(r1.facts || [])];
+  const mergedFacts = [];
+  for (const f of combinedRaw) {
+    const normKey = String(f.text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!normKey || seenText.has(normKey)) continue;
+    seenText.add(normKey);
+    const fixedObj = normalizeBulletEditorial(scrubAiGiveaways(f.text, true), bestDates, mergedIsCurrent);
+    const fixedText = typeof fixedObj === 'string' ? fixedObj : fixedObj?.text || f.text;
+    mergedFacts.push({
+      id: f.id,
+      text: fixedText,
+    });
+  }
+
+  const mergedRole = {
+    id: r2.id || r1.id,
+    role: bestRoleTitle || mergedRoleTitle,
+    company: bestCompany,
+    location: bestLocation,
+    dates: bestDates,
+    isCurrent: mergedIsCurrent,
+    facts: mergedFacts,
+  };
+
+  const nextExperience = [];
+  for (let i = 0; i < roles.length; i++) {
+    if (i === primaryIdx) nextExperience.push(mergedRole);
+    else if (i === secondaryIdx) continue;
+    else nextExperience.push(roles[i]);
+  }
+
+  return {
+    intent: 'merge_roles',
+    mergedRole,
+    nextExperience,
+    reply: `Done! I combined "${r1.role} at ${r1.company}" and "${r2.role} at ${r2.company}" into one clean entry: "${mergedRole.role}" at ${mergedRole.company} (${mergedRole.dates}) with all ${mergedFacts.length} verified bullets preserved and tense-checked.`,
+  };
+}
+
 export async function processGiaResumeCommand({
   message,
   resume,
+  lastAddedRoleId = '',
   apiKey = '',
   model = 'gemini-2.5-flash-lite',
   uid = '',
@@ -468,13 +642,18 @@ export async function processGiaResumeCommand({
     return buildSmartPageTrimPlan(targetPages, resume);
   }
 
-  // 2. Removal / deletion intent -> ALWAYS run Smart Resume-Writer Advisory first!
+  // 2. Combine / Merge two roles intent (fixes duplicate entries cleanly!)
+  if (/\b(combine|merge|consolidate|join|fold)\b/i.test(low) && !/\b(skill|skills|summary)\b/i.test(low)) {
+    return buildMergeRolesAction(clean, resume, lastAddedRoleId);
+  }
+
+  // 3. Removal / deletion intent -> ALWAYS run Smart Resume-Writer Advisory first!
   if (/\b(remove|delete|drop|take off|get rid of|cut out|omit)\b/i.test(low)) {
     return buildSmartRemovalAdvice(clean, resume);
   }
 
-  // 3. Add Skills / Certifications intent
-  if (/\b(add|include|put)\b.*\b(skill|skills|tool|tools|certification|certifications|cert|credential)\b/i.test(low) && !/\b(job|role|position|worked|working|company)\b/i.test(low)) {
+  // 4. Add Skills / Certifications intent
+  if (/\b(add|include|put)\b.*\b(skill|skills|tool|tools|certification|certifications|cert|credential)\b/i.test(low) && !/\b(job|role|position|worked|working|company|bullet|bullets)\b/i.test(low)) {
     const isCert = /\b(certification|certifications|cert|credential|license)\b/i.test(low);
     const itemsMatch = clean.match(/(?:add|include|put)\s+(?:my\s+)?(?:skills?|tools?|certifications?|certs?)?\s*(?::|\s+)?(.+?)(?:\s+to\s+my|\s+on\s+my|$)/i);
     const rawItems = (itemsMatch ? itemsMatch[1] : clean)
@@ -494,7 +673,101 @@ export async function processGiaResumeCommand({
     }
   }
 
-  // 4. Add a New Job / Role intent
+  // 5. Add Bullets / Accomplishments TO AN EXISTING JOB (MUST check BEFORE add_role so we NEVER spawn a duplicate job!)
+  const mentionsExistingCompany = (resume?.experience || []).some((r) => {
+    const comp = String(r.company || '').trim().toLowerCase();
+    return comp.length >= 3 && !isGenericPlaceholder(comp) && low.includes(comp);
+  });
+  const isAddBulletsToExisting =
+    (resume?.experience || []).length > 0 &&
+    (
+      /\b(add|append|include|put|insert|attach|update)\b.*\b(bullet|bullets|bullet points?|points?|accomplishments?|wins?|lines?|duties|responsibilities)\b/i.test(low) ||
+      /\b(to|under|for|into|on)\s+(?:the\s+)?(?:job|role|position)\s+(?:you\s+)?(?:just\s+)?added\b/i.test(low) ||
+      /\b(to|under|for|into|on)\s+(?:that|this|my\s+latest|my\s+current|my\s+most\s+recent|my\s+top|my\s+first)\s+(?:job|role|position)\b/i.test(low) ||
+      (mentionsExistingCompany && /\b(add|append|include|update|put)\b/i.test(low) && !/\b(new job|new role|new position|another job)\b/i.test(low))
+    );
+
+  if (isAddBulletsToExisting) {
+    const targetIdx = findTargetRoleIndex(clean, resume, lastAddedRoleId);
+    const targetRole = resume.experience[targetIdx];
+    const payload = extractBulletPayloadFromUpdatePrompt(clean, targetRole);
+
+    if (!payload || payload.length < 10) {
+      return {
+        intent: 'clarify',
+        reply: `Got it — I'll add bullets directly to "${targetRole.role}" at ${targetRole.company} (without creating a new job). Just reply with the accomplishments or responsibilities you want added!`,
+      };
+    }
+
+    const curr = isCurrentRole(targetRole.dates, targetRole.isCurrent);
+    const nextIdx = getNextFactIndex(resume);
+    let newFacts = [];
+
+    if (apiKey) {
+      const prompt = `You are Gia, an executive resume writer inside StrateGia.
+The user wants to ADD new bullet point(s) to their EXISTING role: "${targetRole.role}" at "${targetRole.company}" (${targetRole.dates}, ${curr ? 'present tense' : 'past tense'}).
+STRICT TRUTH RULE: Convert ONLY the accomplishments they mentioned into 1-4 crisp, natural, executive resume bullets. NEVER invent numbers or tools. Zero em-dashes, zero AI clichés.
+
+USER INPUT:
+${payload}
+
+Return ONLY valid JSON:
+{
+  "bullets": ["Crisp bullet 1", "Crisp bullet 2"],
+  "friendlyNote": "1 concise encouraging sentence confirming the bullets were added to ${targetRole.company}."
+}`;
+      try {
+        const res = await callGeminiWithGrounding(prompt, apiKey, {
+          preferredModel: model,
+          useGoogleSearch: false,
+          expectJson: true,
+          uid,
+        });
+        if (Array.isArray(res.parsed?.bullets) && res.parsed.bullets.length) {
+          newFacts = res.parsed.bullets.slice(0, 5).map((b, i) => {
+            const normObj = normalizeBulletEditorial(scrubAiGiveaways(b, true), targetRole.dates, curr);
+            return {
+              id: formatFactId(nextIdx + i),
+              text: typeof normObj === 'string' ? normObj : normObj?.text || scrubAiGiveaways(b, true),
+            };
+          });
+        }
+      } catch (err) {
+        if (err?.code === 'DAILY_QUOTA_EXCEEDED') throw err;
+      }
+    }
+
+    if (!newFacts.length) {
+      const bullets = splitDescriptionIntoBullets(payload, curr);
+      newFacts = bullets.map((b, i) => ({
+        id: formatFactId(nextIdx + i),
+        text: b,
+      }));
+    }
+
+    if (!newFacts.length) {
+      return {
+        intent: 'clarify',
+        reply: `Tell me the specific wins or duties you want added under "${targetRole.role}" at ${targetRole.company}, and I will append them directly to that role.`,
+      };
+    }
+
+    const updatedRole = {
+      ...targetRole,
+      facts: [...(targetRole.facts || []), ...newFacts],
+    };
+
+    return {
+      intent: 'add_bullets_to_role',
+      targetRoleId: targetRole.id,
+      targetRoleIndex: targetIdx,
+      addedFacts: newFacts,
+      updatedRole,
+      reply: `Added ${newFacts.length} new ${curr ? 'present-tense' : 'past-tense'} bullet${newFacts.length > 1 ? 's' : ''} directly to "${targetRole.role}" at ${targetRole.company} (no duplicate job created!).`,
+    };
+  }
+
+  // 6. Add a New Job / Role intent
   if (/\b(add|new job|new role|new position|started working|i work at|i worked at|joined|put my job|update my resume with)\b/i.test(low)) {
     // Try Gemini extraction when available for even richer phrasing (still strictly zero-fabrication!)
     if (apiKey) {
@@ -582,6 +855,8 @@ Return ONLY valid JSON:
     reply:
       'You can talk to me just like a personal resume writer! Try telling me:\n' +
       '• "Add my new job as Senior Operations Manager at Stripe in Austin, TX starting March 2025. I led quarterly launch readiness across 6 teams and cut onboarding time by 32%."\n' +
+      '• "Add bullets to the job you just added: Built weekly KPI reviews for 4 directors; Automated invoice checks saving 6 hours/week."\n' +
+      '• "Combine my two Stripe jobs" (or "Combine the two")\n' +
       '• "Remove my oldest job" (or "Remove my Education section") — I will give you my honest take before deleting.\n' +
       '• "Add SQL, Tableau, and Salesforce to my skills."',
   };

@@ -22,11 +22,12 @@ export default function GiaResumeEditor({
   const [busy, setBusy] = useState(false);
   const [giaState, setGiaState] = useState('idle');
   const [undoSnapshot, setUndoSnapshot] = useState(null);
+  const [lastAddedRoleId, setLastAddedRoleId] = useState('');
   const [messages, setMessages] = useState([
     {
       id: 'ed-welcome',
       role: 'gia',
-      text: `Updating your parsed resume shouldn't feel like a chore! Just tell me in plain English: describe a new job to add (title, company, dates, what you do), add missing skills or certifications, or ask me whether you should remove a section (I'll give you my honest resume-writer take first, and always respect your call).`,
+      text: `Updating your parsed resume shouldn't feel like a chore! Tell me in plain English: add a new job, add bullets to an existing job (or the one I just added), combine two duplicate jobs, add skills/certifications, or ask whether to remove a section.`,
     },
   ]);
 
@@ -34,9 +35,9 @@ export default function GiaResumeEditor({
     const clean = String(rawText || input || '').trim();
     if (!clean || busy) return;
 
-    // Only use an AI credit when calling Gemini for rich new-role bullet drafting
-    const isAddRole = /\b(add|new job|new role|new position|started working|i work at|i worked at|joined)\b/i.test(clean);
-    if (isAddRole && apiKey && onCheckConsumeCredit) {
+    // Only use an AI action when calling Gemini for rich new-role or bullet drafting
+    const usesAiDraft = /\b(add|new job|new role|new position|started working|i work at|i worked at|joined|bullet|bullets)\b/i.test(clean) && !/\b(combine|merge|remove|delete)\b/i.test(clean);
+    if (usesAiDraft && apiKey && onCheckConsumeCredit) {
       const ok = onCheckConsumeCredit('Gia Conversational Resume Update');
       if (!ok) {
         onTriggerQuotaModal?.();
@@ -53,6 +54,7 @@ export default function GiaResumeEditor({
       const res = await processGiaResumeCommand({
         message: clean,
         resume,
+        lastAddedRoleId,
         apiKey,
         model,
         uid,
@@ -60,6 +62,7 @@ export default function GiaResumeEditor({
 
       if (res.intent === 'add_role' && res.proposedRole) {
         setUndoSnapshot(resume);
+        setLastAddedRoleId(res.proposedRole.id);
         onUpdateResume({
           ...resume,
           isSample: false,
@@ -77,6 +80,57 @@ export default function GiaResumeEditor({
         notify?.(`Gia added ${res.proposedRole.role} at ${res.proposedRole.company} to your Master Profile!`);
         setGiaState('celebrating');
         setTimeout(() => setGiaState('idle'), 3000);
+      } else if (res.intent === 'add_bullets_to_role' && res.updatedRole) {
+        setUndoSnapshot(resume);
+        setLastAddedRoleId(res.updatedRole.id);
+        onUpdateResume({
+          ...resume,
+          isSample: false,
+          experience: (resume.experience || []).map((r, idx) =>
+            idx === res.targetRoleIndex ? res.updatedRole : r
+          ),
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `g-${Date.now()}`,
+            role: 'gia',
+            text: res.reply,
+            addedRole: {
+              ...res.updatedRole,
+              facts: res.addedFacts,
+              _labelOverride: `✓ Added ${res.addedFacts.length} Bullet(s) to Existing Role: ${res.updatedRole.role} · ${res.updatedRole.company}`,
+            },
+          },
+        ]);
+        notify?.(`Added ${res.addedFacts.length} bullet(s) to ${res.updatedRole.company} (no duplicate role created).`);
+        setGiaState('celebrating');
+        setTimeout(() => setGiaState('idle'), 2800);
+      } else if (res.intent === 'merge_roles' && res.nextExperience) {
+        setUndoSnapshot(resume);
+        setLastAddedRoleId(res.mergedRole?.id || '');
+        onUpdateResume({
+          ...resume,
+          isSample: false,
+          experience: res.nextExperience,
+        });
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `g-${Date.now()}`,
+            role: 'gia',
+            text: res.reply,
+            addedRole: res.mergedRole
+              ? {
+                  ...res.mergedRole,
+                  _labelOverride: `✓ Combined Into One Role: ${res.mergedRole.role} · ${res.mergedRole.company}`,
+                }
+              : null,
+          },
+        ]);
+        notify?.(`Combined roles cleanly into ${res.mergedRole?.role} at ${res.mergedRole?.company}!`);
+        setGiaState('celebrating');
+        setTimeout(() => setGiaState('idle'), 2800);
       } else if (res.intent === 'add_skills' && res.items?.length) {
         setUndoSnapshot(resume);
         const existing = new Set((resume.technicalProficiencies || []).map((s) => s.toLowerCase()));
@@ -210,7 +264,7 @@ export default function GiaResumeEditor({
               Just Tell Gia How to Update Your Resume
             </h2>
             <p style={{ fontSize: '0.83rem', color: 'var(--ink-2)', marginTop: 3 }}>
-              Easily add a new job in plain English, add missing skills or certifications, or ask whether to remove a section. (Need to trim a finished resume to 1 page? You can do that visually next to the live preview in Step 5.)
+              Add a new job, add bullets directly to an existing role, combine duplicate jobs, add skills/certs, or ask whether to remove a section. (You can also edit or add everything manually below!)
             </p>
           </div>
         </div>
@@ -233,7 +287,25 @@ export default function GiaResumeEditor({
             )
           }
         >
-          + Add a New Job (Sample Prompt)
+          + Add a New Job
+        </button>
+        <button
+          type="button"
+          className="btn btn-soft btn-sm"
+          onClick={() =>
+            setInput(
+              `Add bullets to my ${resume?.experience?.[0]?.company || 'latest'} job: Automated weekly status reporting saving 5 hours per week; Partnered with 3 product leads to streamline quarterly launches.`
+            )
+          }
+        >
+          + Add Bullets to Existing Job
+        </button>
+        <button
+          type="button"
+          className="btn btn-soft btn-sm"
+          onClick={() => setInput('Combine the top two jobs on my resume')}
+        >
+          Combine Two Roles
         </button>
         <button
           type="button"
@@ -249,14 +321,6 @@ export default function GiaResumeEditor({
           onClick={() => sendCommand('Remove my oldest job')}
         >
           <Trash2 size={12} /> Ask Gia: Remove Oldest Job?
-        </button>
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          disabled={busy}
-          onClick={() => sendCommand('Remove my Education section')}
-        >
-          Ask Gia: Remove Education?
         </button>
       </div>
 
@@ -295,7 +359,7 @@ export default function GiaResumeEditor({
               <div style={{ marginTop: 10, padding: '11px 13px', borderRadius: 11, background: 'var(--green-bg)', border: '1px solid var(--green-border)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
                   <strong style={{ fontSize: '0.85rem', color: 'var(--green-text)' }}>
-                    ✓ Added to Master Profile: {m.addedRole.role} · {m.addedRole.company}
+                    {m.addedRole._labelOverride || `✓ Added to Master Profile: ${m.addedRole.role} · ${m.addedRole.company}`}
                   </strong>
                   <span className="badge badge-green">{m.addedRole.dates}</span>
                 </div>

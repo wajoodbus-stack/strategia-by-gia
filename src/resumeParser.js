@@ -512,7 +512,7 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
     .trim();
 
   // Certifications & Security Clearance (keep wrapped lines joined cleanly!)
-  const certBlocks = splitBlocks(sections.certifications);
+  const certBlocks = splitSkillBlocks(sections.certifications);
   const clearanceBlocks = splitBlocks(sections.clearance).map((c) =>
     /clearance/i.test(c) ? c : `${c} Clearance`
   );
