@@ -14,7 +14,6 @@
     "vite": "^8.4.3"
   },
   "dependencies": {
-    "framer-motion": "^15.0.2",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",
     "lucide-react": "^1.91.0",

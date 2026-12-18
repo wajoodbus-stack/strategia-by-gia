@@ -110,17 +110,35 @@ export default async function handler(req, res) {
       }
     }
 
-    const upstream = await fetch(fetchTarget, {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; StrateGiaJobImporter/1.0)',
-        Accept: 'text/html,application/xhtml+xml',
-      },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(7000),
-    });
+    // SSRF-safe manual redirect loop: validate https: + non-private host on EVERY redirect hop!
+    let currentUrl = fetchTarget;
+    let upstream = null;
+    for (let hop = 0; hop <= 3; hop += 1) {
+      const hopParsed = new URL(currentUrl);
+      if (hopParsed.protocol !== 'https:' || isBlockedHost(hopParsed.hostname)) {
+        return res.status(400).json({ error: 'Blocked unsafe redirect target.' });
+      }
+      upstream = await fetch(currentUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; StrateGiaJobImporter/1.0)',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(7000),
+      });
+      if ([301, 302, 303, 307, 308].includes(upstream.status)) {
+        const loc = upstream.headers.get('location');
+        if (!loc || hop === 3) {
+          return res.status(502).json({ error: 'Too many redirects.' });
+        }
+        currentUrl = new URL(loc, currentUrl).toString();
+        continue;
+      }
+      break;
+    }
 
-    if (!upstream.ok) {
-      return res.status(502).json({ error: `Employer site returned HTTP ${upstream.status}` });
+    if (!upstream || !upstream.ok) {
+      return res.status(502).json({ error: `Employer site returned HTTP ${upstream?.status || 502}` });
     }
 
     const html = (await upstream.text()).slice(0, 300000);

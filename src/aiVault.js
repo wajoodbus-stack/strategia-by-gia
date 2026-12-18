@@ -9,7 +9,7 @@ export const ENCRYPTED_AI_VAULT = {
   saltB64: "CXYGfLJH/ezCRt+qV7uD2A==",
   ivB64: "yGAXiL4POCVfVKN0",
   ciphertextB64: "+eEooCdYMMBP4vmv4EC2INZytzNkqeVZoksb8v77pR7Dqw+4+3MggYZtJYJ064cfOn0C+bVakjcu8l8UXxmFffQ16Pb6hwOxmUJimdi2V22MjLkZeS+n2d4G3sogrUqEbo/EJJYR634hgZKOjRoBaZBCHXI+21RpD1GpHqOaFZjC4a+ZnApr/GKnbTA9sC5i6HZW",
-  defaultModel: "gemini-3.5-flash-lite",
+  defaultModel: "gemini-2.5-flash-lite",
 };
 
 function b64ToBytes(b64) {

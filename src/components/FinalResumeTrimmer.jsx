@@ -351,7 +351,7 @@ export default function FinalResumeTrimmer({
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <button type="submit" className="btn btn-primary btn-sm" disabled={!input.trim()}>
+        <button type="submit" className="btn btn-primary btn-sm" aria-label="Send trim request" disabled={!input.trim()}>
           <Send size={13} />
         </button>
       </form>

@@ -257,7 +257,7 @@ export default function ShareJobModal({
           >
             <CheckCircle2 size={13} style={{ color: 'var(--green-text)' }} />
             <span>
-              Tip: On mobile, add StrateGia to your Home Screen to share LinkedIn jobs directly into StrateGia!
+              Tip: Direct ATS links (Greenhouse, Lever, Ashby, SmartRecruiters) read straight from the employer. Other URLs use a public page reader on static hosting, or paste job text below for 100% local processing.
             </span>
           </div>
 

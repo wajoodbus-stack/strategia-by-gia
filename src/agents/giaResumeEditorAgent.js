@@ -79,26 +79,31 @@ function getNextFactIndex(resume) {
   return maxN + 1;
 }
 
+function formatFactId(num) {
+  return `FACT-${String(num).padStart(2, '0')}`;
+}
+
 function splitDescriptionIntoBullets(rawDesc, isCurr) {
   const clean = String(rawDesc || '')
-    .replace(/\b(i also|i mainly|my duties include|my job is to|i am responsible for|i was responsible for|what i do is|i currently|i)\b/gi, '')
+    .replace(/\b(?:i also|i mainly|my duties include|my job is to|i am responsible for|i was responsible for|what i do is|i currently)\b\s*/gi, '')
+    .replace(/(?:^|[.;\n]\s*)i\s+/gi, (m) => m.replace(/i\s+$/i, ''))
     .trim();
 
   // Split by newlines, semicolons, periods, or ", and " when long
   let chunks = clean
     .split(/(?:\n+|;\s*|\.\s+|\s+-\s+|\s*•\s*)/)
-    .map((s) => s.trim().replace(/^[,.\-•\s]+|[,.\s]+$/g, ''))
+    .map((s) => s.trim().replace(/^[,.\-•\s]+|[,.\s]+$/g, '').replace(/^i\s+/i, ''))
     .filter((s) => s.length >= 12);
 
   if (chunks.length === 1 && chunks[0].length > 95) {
     chunks = chunks[0]
       .split(/,\s*(?:and\s+)?/i)
-      .map((s) => s.trim())
+      .map((s) => s.trim().replace(/^i\s+/i, ''))
       .filter((s) => s.length >= 12);
   }
 
   if (!chunks.length && rawDesc.trim().length >= 8) {
-    chunks = [rawDesc.trim()];
+    chunks = [rawDesc.trim().replace(/^i\s+/i, '')];
   }
 
   return chunks.slice(0, 5).map((ch) => {
@@ -142,20 +147,21 @@ function parseAddRoleDeterministically(message, resume) {
   }
   const isCurrent = isCurrentRole(dates);
 
-  // Extract duties/achievements portion (everything after the first sentence or "where I" / "I do" / "I led" / "duties")
-  const dutySplit =
-    text.match(/(?:where i|what i do|i led|i lead|i manage|i managed|i built|i build|i handle|i run|i coordinate|i work on|i oversee|responsibilities include|duties include|doing)\s+(.+)$/i) ||
+  // Preserve leading action verb! Only strip introductory phrases like "where I", "what I do", "responsibilities include"
+  const introSplit =
+    text.match(/(?:where i|what i do is|responsibilities include|duties include|doing)\s+(.+)$/i) ||
     text.match(/\.\s+(.+)$/);
-  const rawDesc = dutySplit ? dutySplit[1] : text;
+  const verbSplit = text.match(/\bi\s+((?:led|lead|manage|managed|built|build|handle|handled|run|ran|coordinate|coordinated|work|worked|oversee|oversaw|own|owned|launched|launch|reduced|reduce|cut|grew|grow|drove|drive)\s+.+)$/i);
+  const rawDesc = introSplit ? introSplit[1] : verbSplit ? verbSplit[1] : text;
   const bullets = splitDescriptionIntoBullets(rawDesc, isCurrent);
 
   const nextIdx = getNextFactIndex(resume);
   const facts = bullets.map((b, i) => ({
-    id: `F-${nextIdx + i}`,
+    id: formatFactId(nextIdx + i),
     text: b,
   }));
 
-  const hasMetrics = facts.some((f) => /\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(f.text));
+  const hasMetrics = facts.some((f) => /\d+%|\$\d|\b\d+\s*(?:hours?|hrs?|days?|weeks?|months?|years?|teams?|people|clients?)\b|\b\d{2,}\b|\b\d+\+/i.test(f.text));
 
   return {
     roleId: `role-${Date.now()}`,
@@ -450,7 +456,7 @@ export async function processGiaResumeCommand({
   message,
   resume,
   apiKey = '',
-  model = 'gemini-3.5-flash-lite',
+  model = 'gemini-2.5-flash-lite',
   uid = '',
 }) {
   const clean = sanitizePromptInput(message).slice(0, 1800);
@@ -483,7 +489,7 @@ export async function processGiaResumeCommand({
         items: rawItems,
         reply: isCert
           ? `Love it! I added ${rawItems.join(', ')} to your verified Certifications & Credentials so ATS scanners spot them right away.`
-          : `Done! I added ${rawItems.join(', ')} to your verified Technical & Domain Skills — this immediately improves your live job matches in Tab 3.`,
+          : `Done! I added ${rawItems.join(', ')} to your verified Technical & Domain Skills — this immediately improves your live job matches in Step 3.`,
       };
     }
   }
@@ -523,7 +529,7 @@ Return ONLY valid JSON:
           const cleanBullets = p.bullets.slice(0, 5).map((b, i) => {
             const normObj = normalizeBulletEditorial(scrubAiGiveaways(b, true), p.dates || 'Present', curr);
             return {
-              id: `F-${nextIdx + i}`,
+              id: formatFactId(nextIdx + i),
               text: typeof normObj === 'string' ? normObj : normObj?.text || scrubAiGiveaways(b, true),
             };
           });
@@ -550,7 +556,7 @@ Return ONLY valid JSON:
       }
     }
 
-    // Deterministic natural-language fallback (works 100% at $0 without API key!)
+    // Deterministic natural-language fallback (works 100% without API key!)
     const parsed = parseAddRoleDeterministically(clean, resume);
     return {
       intent: 'add_role',
@@ -564,7 +570,7 @@ Return ONLY valid JSON:
         facts: parsed.facts,
       },
       reply:
-        `I just added **${parsed.role}** at **${parsed.company}** (${parsed.dates}, ${parsed.location}) right to the top of your Master Profile with ${parsed.facts.length} clean, ${parsed.isCurrent ? 'present-tense' : 'past-tense'} bullet${parsed.facts.length > 1 ? 's' : ''}! ` +
+        `I just added "${parsed.role}" at ${parsed.company} (${parsed.dates}, ${parsed.location}) right to the top of your Master Profile with ${parsed.facts.length} clean, ${parsed.isCurrent ? 'present-tense' : 'past-tense'} bullet${parsed.facts.length > 1 ? 's' : ''}! ` +
         (parsed.hasMetrics
           ? 'Love that you included real numbers — recruiters notice those immediately.'
           : 'Friendly resume-writer tip: if you know one real number from this role (team size, volume handled, or % saved), tell me and I will weave it in to boost your interview rate!'),
@@ -591,6 +597,7 @@ export function buildPacketTrimPlan(targetPages, resume, packet) {
   if (!resume || !packet) return null;
   const est = estimateResumePageCount(resume, packet);
   const cutSuggestions = [];
+  const metricRx = /\d+%|\$\d|\b\d+\s*(?:hours?|hrs?|days?|weeks?|months?|years?|teams?|people|clients?|projects?|products?)\b|\b\d{2,}\b|\b\d+\+/i;
 
   const nextPacket = {
     ...packet,
@@ -601,35 +608,37 @@ export function buildPacketTrimPlan(targetPages, resume, packet) {
     })),
   };
 
-  // 1. Tighten summary if verbose
+  // 1. Tighten summary cleanly (for 1-page goal, condense to 1-2 crisp lines)
   const sumText = nextPacket.hiddenSections.summary ? '' : (nextPacket.tailoredSummary || resume.summary || '');
   const sumWords = sumText.split(/\s+/).filter(Boolean).length;
-  if (sumWords > 40) {
+  const maxSumWords = targetPages === 1 ? 28 : 44;
+  if (sumWords > maxSumWords) {
     const sentences = sumText.split(/(?<=[.!?])\s+/).filter(Boolean);
-    const trimmedSum = sentences.slice(0, 2).join(' ');
-    if (trimmedSum.length < sumText.length - 20) {
+    const trimmedSum = targetPages === 1 && sentences.length > 1 ? sentences[0] : sentences.slice(0, 2).join(' ');
+    if (trimmedSum.length < sumText.length - 12) {
       nextPacket.tailoredSummary = trimmedSum;
       cutSuggestions.push({
         id: 'pkt-trim-summary',
         area: 'Executive Summary',
-        action: `Tighten summary from ${sumWords} words to ${trimmedSum.split(/\s+/).length} crisp words (2 punchy lines).`,
+        action: `Tighten summary from ${sumWords} words to ${trimmedSum.split(/\s+/).length} crisp words.`,
         saves: '~2–3 lines',
       });
     }
   }
 
   // 2. Cap bullets per role on this tailored version (keeping metric-rich & keyword-strong bullets first!)
-  const maxBulletsRecent = targetPages === 1 ? 4 : 6;
+  const maxBulletsRecent = targetPages === 1 ? 3 : 6;
+  const maxBulletsSecond = targetPages === 1 ? 2 : 5;
   const maxBulletsOlder = targetPages === 1 ? 2 : 4;
   nextPacket.tailoredRoles = nextPacket.tailoredRoles.map((r, idx) => {
-    const cap = idx === 0 ? maxBulletsRecent : idx === 1 ? Math.max(3, maxBulletsOlder) : maxBulletsOlder;
+    const cap = idx === 0 ? maxBulletsRecent : idx === 1 ? maxBulletsSecond : maxBulletsOlder;
     if ((r.bullets || []).length > cap) {
       const scored = r.bullets.map((b, bi) => {
         const txt = b.useTailored ? b.tailored : b.original;
         return {
           b,
           bi,
-          weight: (/\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(txt) ? 10 : 0) + (txt.length >= 45 && txt.length <= 135 ? 3 : 0),
+          weight: (metricRx.test(txt) ? 10 : 0) + (txt.length >= 45 && txt.length <= 135 ? 3 : 0),
         };
       });
       scored.sort((a, b) => b.weight - a.weight || a.bi - b.bi);
@@ -646,15 +655,23 @@ export function buildPacketTrimPlan(targetPages, resume, packet) {
     return r;
   });
 
-  // 3. Tighten wordy bullets (> 128 chars) on this version only
+  // 3. Tighten wordy bullets (> 98 chars for 1-page, > 125 chars for 2-page)
+  const bulletCharLimit = targetPages === 1 ? 98 : 125;
   let tightenedCount = 0;
   nextPacket.tailoredRoles = nextPacket.tailoredRoles.map((r) => ({
     ...r,
     bullets: r.bullets.map((b) => {
       const activeText = b.useTailored ? b.tailored : b.original;
-      if (activeText.length > 128) {
-        const shorter = tightenBulletToOneLine(activeText);
-        if (shorter.length < activeText.length - 8) {
+      if (activeText.length > bulletCharLimit) {
+        let shorter = tightenBulletToOneLine(activeText);
+        if (targetPages === 1 && shorter.length > 94) {
+          const parts = shorter.split(/,\s+/);
+          if (parts.length >= 2 && !metricRx.test(parts[parts.length - 1])) {
+            const candidate = parts.slice(0, -1).join(', ').replace(/[,;:\s]+$/, '') + '.';
+            if (candidate.length >= 48) shorter = candidate;
+          }
+        }
+        if (shorter.length < activeText.length - 6) {
           tightenedCount += 1;
           return { ...b, tailored: shorter, useTailored: true };
         }
@@ -673,19 +690,72 @@ export function buildPacketTrimPlan(targetPages, resume, packet) {
 
   // 4. Trim excess competencies on this version only if targeting 1 page
   const activeComp = nextPacket.trimmedCoreCompetencies || resume.coreCompetencies || [];
-  if (targetPages === 1 && !nextPacket.hiddenSections.coreCompetencies && activeComp.length > 9) {
-    const removed = activeComp.length - 8;
-    nextPacket.trimmedCoreCompetencies = activeComp.slice(0, 8);
+  if (targetPages === 1 && !nextPacket.hiddenSections.coreCompetencies && activeComp.length > 6) {
+    const removed = activeComp.length - 6;
+    nextPacket.trimmedCoreCompetencies = activeComp.slice(0, 6);
     cutSuggestions.push({
       id: 'pkt-trim-skills',
       area: 'Core Competencies',
-      action: `Trim ${removed} extra skills on this version so Core Competencies sits cleanly on 1–2 lines.`,
+      action: `Trim ${removed} extra skills on this version so Core Competencies sits cleanly on 1 line.`,
       saves: '~2 lines',
     });
   }
 
-  const afterEst = estimateResumePageCount(resume, nextPacket);
-  const suggestCompactTemplate = targetPages === 1 && afterEst.estimatedPages > 1.0;
+  // 5. Progressive 1-page guarantee pass: if STILL > 1.05 pages, trim secondary bullets down to 2/2/1 or hide separate technical block if duplicated
+  let afterEst = estimateResumePageCount(resume, nextPacket);
+  if (targetPages === 1 && afterEst.estimatedPages > 1.05) {
+    // Pass 5a: If summary is still on and > 1.05 pages, trim oldest roles down to 1-2 bullets
+    let extraDropped = 0;
+    nextPacket.tailoredRoles = nextPacket.tailoredRoles.map((r, idx) => {
+      const tightCap = idx === 0 ? 3 : idx === 1 ? 2 : 1;
+      if ((r.bullets || []).length > tightCap) {
+        const scored = r.bullets.map((b, bi) => ({
+          b,
+          bi,
+          weight: (metricRx.test(b.useTailored ? b.tailored : b.original) ? 10 : 0),
+        }));
+        scored.sort((a, b) => b.weight - a.weight || a.bi - b.bi);
+        const keptIds = new Set(scored.slice(0, tightCap).map((x) => x.b.factId));
+        extraDropped += r.bullets.length - tightCap;
+        return { ...r, bullets: r.bullets.filter((b) => keptIds.has(b.factId)) };
+      }
+      return r;
+    });
+    if (extraDropped > 0) {
+      cutSuggestions.push({
+        id: 'pkt-trim-older-extra',
+        area: 'Earlier Roles',
+        action: `Keep only the top milestone on earlier role(s) (trimmed ${extraDropped} additional bullet${extraDropped > 1 ? 's' : ''}) to lock cleanly onto 1 page.`,
+        saves: `~${extraDropped * 2} lines`,
+      });
+    }
+    afterEst = estimateResumePageCount(resume, nextPacket);
+  }
+
+  if (targetPages === 1 && afterEst.estimatedPages > 1.05 && !nextPacket.hiddenSections.coreCompetencies && (resume.technicalProficiencies || []).length > 0) {
+    nextPacket.hiddenSections.coreCompetencies = true;
+    cutSuggestions.push({
+      id: 'pkt-hide-dup-comp',
+      area: 'Compact Skills Layout',
+      action: 'Hide separate Core Competencies block on this 1-page version (keeping Technical Proficiencies + Certifications visible).',
+      saves: '~3 lines',
+    });
+    afterEst = estimateResumePageCount(resume, nextPacket);
+  }
+
+  if (targetPages === 1 && afterEst.estimatedPages > 1.05 && nextPacket.tailoredRoles.length > 3) {
+    const droppedRole = nextPacket.tailoredRoles[nextPacket.tailoredRoles.length - 1];
+    nextPacket.tailoredRoles = nextPacket.tailoredRoles.slice(0, 3);
+    cutSuggestions.push({
+      id: 'pkt-trim-oldest-role',
+      area: `Earliest Role (${droppedRole.company})`,
+      action: `Omit earliest role (${droppedRole.role}) on this 1-page cut so your 3 most recent roles shine with zero page-2 spillover.`,
+      saves: '~5 lines',
+    });
+    afterEst = estimateResumePageCount(resume, nextPacket);
+  }
+
+  const suggestCompactTemplate = targetPages === 1 && afterEst.estimatedPages > 0.96;
 
   let reply = '';
   if (est.estimatedPages <= targetPages + 0.05) {

@@ -1365,15 +1365,18 @@ export function scoreJobAgainstResume(job, resume) {
   const meta = getProfileMeta(resume);
   const domain = detectPrimaryDomain(resume);
   const resumeSkills = extractResumeSkillSet(resume);
-  const jdText = `${job.title || ''} ${job.company || ''} ${job.description || ''}`;
+  const jdText = `${job.title || ''} ${job.description || ''}`;
   const jdLower = jdText.toLowerCase();
+  const companyLower = String(job.company || '').toLowerCase().trim();
 
   const jdSkills = [];
   for (const sk of SKILL_VOCAB) {
+    if (companyLower && sk.toLowerCase() === companyLower) continue;
     if (hasSkillInText(jdLower, sk)) jdSkills.push(sk);
   }
   // Also match candidate's own unique custom skills & certs if they appear in the JD
   for (const sk of resumeSkills) {
+    if (companyLower && sk.toLowerCase() === companyLower) continue;
     if (!jdSkills.some((x) => x.toLowerCase() === sk.toLowerCase()) && hasSkillInText(jdLower, sk)) {
       jdSkills.push(sk);
     }
@@ -1383,7 +1386,9 @@ export function scoreJobAgainstResume(job, resume) {
     [...resumeSkills].some((rs) => rs.toLowerCase() === s.toLowerCase())
   );
   const missingSkills = jdSkills.filter(
-    (s) => ![...resumeSkills].some((rs) => rs.toLowerCase() === s.toLowerCase())
+    (s) =>
+      (!companyLower || s.toLowerCase() !== companyLower) &&
+      ![...resumeSkills].some((rs) => rs.toLowerCase() === s.toLowerCase())
   );
 
   // Score components: Hard Skills (50 pts) + Role/Domain Alignment (30 pts) + Industry/Location Alignment (20 pts)
@@ -1418,11 +1423,15 @@ export function scoreJobAgainstResume(job, resume) {
   else if (domainBodyHits >= 4 && matchedSkills.length >= 3) rolePoints = 20;
   else if (titleHits === 1) rolePoints = 16;
 
-  // Penalize clearly mismatched specialized fields (e.g. Embedded Firmware or ICU Nurse for non-matching candidate)
+  // Penalize clearly mismatched specialized fields (e.g. Embedded Firmware, Counsel/Attorney, ICU Nurse, Hardware Systems)
   const isSpecializedMismatch =
-    (/(embedded|firmware|pcb|rtos)/i.test(titleLower) && domain.primary !== 'engineering') ||
-    (/(registered nurse|pediatric|surgeon|dentist|pharmacist|truck driver|warehouse picker)/i.test(titleLower) &&
-      domain.primary !== 'healthcare');
+    (/(embedded|firmware|pcb|rtos|hardware\s+systems|integrated\s+hardware|wordpress\s+theme)/i.test(titleLower) &&
+      domain.primary !== 'engineering') ||
+    (/(counsel|attorney|paralegal)/i.test(titleLower) && domain.primary !== 'legal') ||
+    (/(patient\s+care\s+advocate|registered nurse|pediatric|surgeon|dentist|pharmacist)/i.test(titleLower) &&
+      domain.primary !== 'healthcare') ||
+    (/(office\s+assistant|inside\s+sales|freelance\s+copywriter|truck driver|warehouse picker|service\s+desk)/i.test(titleLower) &&
+      !['sales', 'comms'].includes(domain.primary));
   if (isSpecializedMismatch) {
     rolePoints = 4;
   }
@@ -1465,7 +1474,8 @@ export function scoreJobAgainstResume(job, resume) {
     matchedSkills,
     missingSkills,
     jdSkills,
-    domainRelevant: domainTitleHit || titleHits >= 1 || domainBodyHits >= 2 || matchedSkills.length >= 2,
+    isSpecializedMismatch,
+    domainRelevant: !isSpecializedMismatch && (domainTitleHit || titleHits >= 1 || domainBodyHits >= 2 || matchedSkills.length >= 2),
     experienceAlignment,
     whyStrong,
     honestGaps,
@@ -1474,10 +1484,11 @@ export function scoreJobAgainstResume(job, resume) {
 }
 
 // Helper to parse work mode and numeric salary floor for rich Tab 3 filters & sorting
-function inferWorkMode(location = '', description = '') {
-  const hay = `${location} ${description}`.toLowerCase();
-  if (/\bremote\b|work from home|wfh\b/.test(hay)) return 'Remote';
-  if (/\bhybrid\b/.test(hay)) return 'Hybrid';
+function inferWorkMode(location = '', description = '', title = '', source = '') {
+  const hay = `${location} ${title} ${source}`.toLowerCase();
+  if (/\bremote\b|work from home|wfh\b|remotive/i.test(hay)) return 'Remote';
+  if (/\bhybrid\b/i.test(hay) || /\bhybrid\b/i.test(description)) return 'Hybrid';
+  if (/\bremote\s+eligible\b|\b100%\s+remote\b|\bfully\s+remote\b/i.test(description)) return 'Remote';
   return 'On-Site';
 }
 
@@ -1490,6 +1501,7 @@ function parseSalaryFloor(salary = '') {
 }
 
 function inferRoleType(job, domain, bestTitles) {
+  if (job?.isSpecializedMismatch || (job?.score || 0) < 48) return 'Career Pivot';
   const tLow = String(job?.title || '').toLowerCase();
   const domainCfg = DOMAIN_SIGNALS[domain.primary];
   if (domainCfg?.titleRx?.test(tLow)) return 'Direct Fit';
@@ -1584,121 +1596,75 @@ async function fetchJSearchCached({ query, location, maxAgeDays, useServerJobs, 
   return { jobs, cached: false };
 }
 
-// Always-On Zero-Key Expansion Feeds (Remotive + Arbeitnow) so users always get 30-75+ live roles
-// strictly filtered against ZipRecruiter spam and scored cleanly against the user's resume!
-async function fetchZeroKeyExpansionFeeds(searchTerms, maxAgeDays) {
+// Always-On Zero-Key Expansion Feeds (Remotive US/Worldwide Remote) strictly filtered
+// for US eligibility, language, and field alignment (drops German/EU-only Arbeitnow spam for US seekers!)
+const EXPANSION_FOREIGN_RX =
+  /\b(europe|emea|eu\s+only|germany|german-speaking|deutsch|uk\s+only|united kingdom|london|france|spain|italy|poland|netherlands|austria|switzerland|croatia|slovenia|canada\s+only|latam|apac|india|philippines|australia|brazil|mexico|produktspezialist)\b/i;
+const EXPANSION_US_OK_RX = /\b(usa|united states|u\.s\.|worldwide|anywhere|americas|north america)\b/i;
+
+async function fetchZeroKeyExpansionFeeds(searchTerms, maxAgeDays, candidateIsUs = true) {
   const now = Date.now();
   const maxMs = Math.max(1, Number(maxAgeDays) || 30) * 86400000;
   const primary = searchTerms[0] || 'operations';
   const secondary = searchTerms[1] || '';
   const out = [];
 
+  const mapRemotive = (j) => {
+    const pubMs = Date.parse(j.publication_date || '');
+    const daysAgo = pubMs ? Math.max(0, Math.floor((now - pubMs) / 86400000)) : 10;
+    const rawLoc = String(j.candidate_required_location || 'Remote').trim();
+    const loc = /remote/i.test(rawLoc) ? rawLoc : `${rawLoc} (Remote)`;
+    return {
+      id: `remotive-${j.id}`,
+      source: 'Live · Remotive Remote',
+      ats: 'Remotive',
+      verifiedDirect: false,
+      company: j.company_name || 'Company',
+      title: j.title || 'Role',
+      location: loc,
+      workMode: 'Remote',
+      salary: j.salary || 'Listed on posting',
+      applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
+      hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
+      postedAt: pubMs ? new Date(pubMs).toISOString() : new Date().toISOString(),
+      daysAgo,
+      description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2200),
+    };
+  };
+
   const tasks = [
-    fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(primary)}&limit=25`, {
+    fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(primary)}&limit=20`, {
       signal: AbortSignal.timeout(5500),
     })
       .then((r) => (r.ok ? r.json() : { jobs: [] }))
-      .then((d) =>
-        (d.jobs || []).map((j) => {
-          const pubMs = Date.parse(j.publication_date || '');
-          const daysAgo = pubMs ? Math.max(0, Math.floor((now - pubMs) / 86400000)) : 10;
-          return {
-            id: `remotive-${j.id}`,
-            source: 'Live · Remotive Remote',
-            ats: 'Remotive',
-            verifiedDirect: false,
-            company: j.company_name || 'Company',
-            title: j.title || 'Role',
-            location: j.candidate_required_location || 'Remote',
-            salary: j.salary || 'Listed on posting',
-            applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
-            hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
-            postedAt: pubMs ? new Date(pubMs).toISOString() : new Date().toISOString(),
-            daysAgo,
-            description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2200),
-          };
-        })
-      )
+      .then((d) => (d.jobs || []).map(mapRemotive))
       .catch(() => []),
     ...(secondary && secondary !== primary
       ? [
-          fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(secondary)}&limit=20`, {
+          fetch(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(secondary)}&limit=16`, {
             signal: AbortSignal.timeout(5500),
           })
             .then((r) => (r.ok ? r.json() : { jobs: [] }))
-            .then((d) =>
-              (d.jobs || []).map((j) => {
-                const pubMs = Date.parse(j.publication_date || '');
-                const daysAgo = pubMs ? Math.max(0, Math.floor((now - pubMs) / 86400000)) : 10;
-                return {
-                  id: `remotive-${j.id}`,
-                  source: 'Live · Remotive Remote',
-                  ats: 'Remotive',
-                  verifiedDirect: false,
-                  company: j.company_name || 'Company',
-                  title: j.title || 'Role',
-                  location: j.candidate_required_location || 'Remote',
-                  salary: j.salary || 'Listed on posting',
-                  applyUrl: sanitizeUrl(j.url, 'https://remotive.com'),
-                  hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
-                  postedAt: pubMs ? new Date(pubMs).toISOString() : new Date().toISOString(),
-                  daysAgo,
-                  description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2200),
-                };
-              })
-            )
+            .then((d) => (d.jobs || []).map(mapRemotive))
             .catch(() => []),
         ]
       : []),
-    fetch('https://www.arbeitnow.com/api/job-board-api', { signal: AbortSignal.timeout(5500) })
-      .then((r) => (r.ok ? r.json() : { data: [] }))
-      .then((d) => {
-        const tokens = searchTerms
-          .join(' ')
-          .toLowerCase()
-          .split(/[^a-z]+/)
-          .filter((w) => w.length >= 3 && !GENERIC_TITLE_WORDS.has(w));
-        return (d.data || [])
-          .filter((j) => {
-            const hay = `${j.title} ${j.description}`.toLowerCase();
-            return tokens.length ? tokens.some((w) => hay.includes(w)) : true;
-          })
-          .slice(0, 18)
-          .map((j, idx) => {
-            const pubMs = j.created_at ? j.created_at * 1000 : now - 5 * 86400000;
-            const daysAgo = Math.max(0, Math.floor((now - pubMs) / 86400000));
-            return {
-              id: `arbeitnow-${j.slug || idx}`,
-              source: 'Live · Arbeitnow Feed',
-              ats: 'Arbeitnow',
-              verifiedDirect: false,
-              company: j.company_name || 'Company',
-              title: j.title || 'Role',
-              location: j.remote ? 'Remote' : j.location || 'See posting',
-              salary: 'Check posting',
-              applyUrl: sanitizeUrl(j.url, 'https://www.arbeitnow.com'),
-              hiringContact: `Hiring Team at ${j.company_name || 'Company'}`,
-              postedAt: new Date(pubMs).toISOString(),
-              daysAgo,
-              description: String(j.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 2200),
-            };
-          });
-      })
-      .catch(() => []),
   ];
 
   const results = await Promise.all(tasks);
   for (const arr of results) {
     for (const item of arr) {
-      if (item.applyUrl && !isAggregatorUrl(item.applyUrl) && (item.daysAgo ?? 0) * 86400000 <= maxMs + 86400000 * 14) {
-        out.push(item);
-      }
+      if (!item.applyUrl || isAggregatorUrl(item.applyUrl)) continue;
+      if ((item.daysAgo ?? 0) * 86400000 > maxMs + 86400000 * 14) continue;
+      const locCheck = `${item.location} ${item.title}`;
+      if (candidateIsUs && EXPANSION_FOREIGN_RX.test(locCheck) && !EXPANSION_US_OK_RX.test(item.location)) continue;
+      out.push(item);
     }
   }
   return out;
 }
 
-// Broad Multi-Source Live Job Engine (30–75+ Jobs: JSearch 12h Cached + Direct Employer ATS + Always-On Public Feeds)
+// Broad Multi-Source Live Job Engine (Direct Employer ATS + JSearch 12h Cached + Filtered Remote Feeds)
 export async function fetchLivePublicJobs(
   resume,
   { maxAgeDays = 30, useServerJobs = false, personalJSearchKey = '', includeExpansionFeeds = true } = {}
@@ -1773,7 +1739,9 @@ export async function fetchLivePublicJobs(
       useServerJobs,
       personalJSearchKey,
     }),
-    includeExpansionFeeds ? fetchZeroKeyExpansionFeeds(searchTerms.slice(0, 3), daysWindow) : Promise.resolve([]),
+    includeExpansionFeeds
+      ? fetchZeroKeyExpansionFeeds(searchTerms.slice(0, 3), daysWindow, candidateIsUs)
+      : Promise.resolve([]),
   ]);
 
   // Combine, deduplicate by (company + title), and block ZipRecruiter/aggregator spam
@@ -1805,18 +1773,22 @@ export async function fetchLivePublicJobs(
     );
     return {
       ...scored,
-      workMode: j.workMode || inferWorkMode(scored.location, scored.description),
+      workMode: j.workMode || inferWorkMode(scored.location, scored.description, scored.title, scored.source),
       roleType: inferRoleType(scored, domain, bestTitles),
       salaryNum: parseSalaryFloor(scored.salary),
     };
   });
 
+  // Drop clearly off-field mismatched roles & weak expansion noise so only relevant openings surface
+  const qualityFiltered = scoredAll.filter((j) => {
+    if (j.isSpecializedMismatch) return false;
+    if (!j.verifiedDirect && j.score < 48) return false;
+    return j.score >= 32;
+  });
+
   // Diversified & reputation-balanced ranking:
   // Top 10 jobs are GUARANTEED 10 different companies, balancing Qualification Match + Employer Stability/Reputation!
-  const ranked = diversifyAndRankJobs(
-    scoredAll.filter((j) => j.score >= 28),
-    { uniqueTopN: 10, maxPerCompanyTotal: 2 }
-  ).slice(0, 65);
+  const ranked = diversifyAndRankJobs(qualityFiltered, { uniqueTopN: 10, maxPerCompanyTotal: 2 }).slice(0, 65);
 
   const directCount = ranked.filter((j) => j.verifiedDirect).length;
   const jsearchCount = ranked.filter((j) => String(j.source || '').includes('JSearch')).length;
@@ -2047,12 +2019,18 @@ export function buildTailoredPacket(job, resume) {
     ? `I am based in ${meta.location} and open to remote or local hybrid roles.`
     : 'I am open to remote or local hybrid roles.';
 
+  const rawSalary = String(scored.salary || '').trim();
+  const hasRealSalary = rawSalary && !/listed on employer|see posting|check posting|competitive\s*\/\s*tbd|not listed|n\/a/i.test(rawSalary);
+  const salaryPhrase = hasRealSalary
+    ? `aligned with the posted range (${rawSalary})`
+    : 'aligned with the competitive market range for this role';
+
   const screeningAnswers = [
     {
       id: 'q-why',
       question: `Why do you want to work at ${scored.company}?`,
       answer: scrubAiGiveaways(
-        `After ${meta.yearsLabel} building experience in ${meta.primaryRole} at ${meta.primaryEmployer}, I am looking for a team where I can make an immediate, practical impact. ${scored.company}'s focus on ${scored.title.toLowerCase()} matches the work I do best: partnering closely across teams, bringing clean structure to complex deliverables, and delivering reliable results using ${topMatched.slice(0, 4).join(', ') || 'proven tools and workflows'}.`,
+        `After ${meta.yearsLabel} working as ${meta.primaryRole} at ${meta.primaryEmployer}, I am looking for a team where I can make an immediate, practical impact. ${scored.company}'s ${scored.title} role matches the work I do best: partnering closely across teams, bringing clean structure to complex deliverables, and delivering reliable results using ${topMatched.slice(0, 4).join(', ') || 'proven tools and workflows'}.`,
         false
       ),
     },
@@ -2068,7 +2046,7 @@ export function buildTailoredPacket(job, resume) {
       id: 'q-comp',
       question: 'What are your compensation and location expectations?',
       answer: scrubAiGiveaways(
-        `${locLine} Based on my ${meta.yearsLabel} of relevant experience${meta.certShort ? ` and ${meta.certShort}` : ''}, I am targeting compensation aligned with the posted band (${scored.salary || 'competitive market range'}) and am glad to discuss total package once we confirm mutual fit.`,
+        `${locLine} Based on my ${meta.yearsLabel} of relevant experience${meta.certShort ? ` and ${meta.certShort}` : ''}, I am targeting compensation ${salaryPhrase} and am glad to discuss total package once we confirm mutual fit.`,
         false
       ),
     },
@@ -2134,13 +2112,37 @@ export function buildInterviewCheatSheet(job, packet, resume) {
     'Tell me about how you protect quality, accuracy, and follow-through under tight timelines.',
   ];
 
+  const situationFrames = [
+    (f) => `During my time as ${f.role} at ${f.company} (${f.dates}), the team faced high-visibility goals that required clear ownership from start to finish.`,
+    (f) => `At ${f.company} (${f.dates}), recurring workflow bottlenecks were slowing execution across partner teams.`,
+    (f) => `While serving as ${f.role} at ${f.company} (${f.dates}), multiple stakeholders had competing timelines and needed a unified delivery plan.`,
+    (f) => `In my role at ${f.company} (${f.dates}), a complex business requirement needed to be translated into a reliable, audit-ready deliverable.`,
+    (f) => `At ${f.company} (${f.dates}), tight release windows put quality and follow-through at risk unless processes were tightened.`,
+  ];
+
+  const taskFrames = [
+    () => `Step in as the accountable owner, define clear milestones, and keep execution moving toward the goal.`,
+    () => `Diagnose the root cause of the friction and put repeatable tools and habits in place.`,
+    () => `Bring partner teams onto one shared schedule and resolve trade-offs early without slowing delivery.`,
+    () => `Structure the work cleanly so requirements were met accurately and on time.`,
+    () => `Maintain high quality standards while hitting every milestone under time pressure.`,
+  ];
+
+  const resultFrames = [
+    (f) => `Delivered measurable, verifiable outcomes at ${f.company} that translate directly to what ${company} needs in a ${title}.`,
+    (f) => `Removed friction for the team and created a repeatable playbook I can bring straight into ${company}.`,
+    (f) => `Kept stakeholders aligned and hit key commitments on schedule, matching the cross-functional scope of ${title}.`,
+    (f) => `Produced dependable results under high standards, showing readiness to ramp quickly at ${company}.`,
+    (f) => `Protected accuracy and momentum under pressure, reinforcing the reliability I would bring as ${title}.`,
+  ];
+
   const starStories = topFacts.map((f, idx) => ({
     question: prompts[idx] || `Tell me about your work as ${f.role} at ${f.company}.`,
     factIds: [f.factId],
-    situation: `While serving as ${f.role} at ${f.company} (${f.dates}), the team needed dependable execution and clear alignment around key deliverables.`,
-    task: `Take ownership of the deliverable and maintain high accuracy without losing stakeholder alignment.`,
+    situation: (situationFrames[idx] || situationFrames[0])(f),
+    task: (taskFrames[idx] || taskFrames[0])(f),
     action: f.text,
-    result: `Delivered verified impact documented under ${f.factId}, directly demonstrating readiness for ${title} at ${company}.`,
+    result: (resultFrames[idx] || resultFrames[0])(f),
   }));
 
   return {
@@ -2225,7 +2227,7 @@ export async function callGeminiWithGrounding(
       },
       body: JSON.stringify({
         prompt,
-        model: preferredModel || 'gemini-3.5-flash-lite',
+        model: preferredModel || 'gemini-2.5-flash-lite',
         responseMimeType: expectJson ? 'application/json' : 'text/plain',
         useGoogleSearch,
       }),
@@ -2252,9 +2254,9 @@ export async function callGeminiWithGrounding(
   // 2. Direct browser Gemini API call (unlocked key)
   const candidates = [
     ...new Set([
-      preferredModel || 'gemini-3.5-flash-lite',
-      'gemini-3.5-flash',
-      'gemini-3.1-flash-lite',
+      preferredModel || 'gemini-2.5-flash-lite',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-flash',
       'gemini-flash-lite-latest',
       'gemini-flash-latest',
     ]),

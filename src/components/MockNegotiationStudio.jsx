@@ -6,6 +6,8 @@ import { buildEmploymentGapFraming, runMockNegotiationTurn } from '../agents/neg
 export default function MockNegotiationStudio({
   resume,
   activeJob,
+  jobs = [],
+  onSelectJob,
   apiKey,
   model,
   uid,
@@ -91,16 +93,34 @@ export default function MockNegotiationStudio({
               Interactive Mock Interview &amp; Salary Negotiation with Gia
             </h2>
             <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 2 }}>
-              Practice tough recruiter pushback, 3-month employment gap questions, and salary counter-offers safely before the real call.
+              Practice tough recruiter pushback, employment gap questions, and salary counter-offers safely before the real call.
             </p>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {jobs.length > 1 && onSelectJob && (
+            <select
+              className="select"
+              aria-label="Target job for mock practice"
+              value={activeJob?.id || jobs[0]?.id || ''}
+              onChange={(e) => {
+                onSelectJob(e.target.value);
+                setTurns([]);
+              }}
+              style={{ maxWidth: 260, fontSize: '0.8rem', padding: '7px 10px' }}
+            >
+              {jobs.slice(0, 20).map((j) => (
+                <option key={j.id} value={j.id}>
+                  {j.company} — {j.title}
+                </option>
+              ))}
+            </select>
+          )}
           {[
             ['negotiation', 'Salary Negotiation'],
             ['interview', 'STAR Interview'],
-            ['gap', '3-Month Gap Framing'],
+            ['gap', 'Gap Framing'],
           ].map(([mKey, label]) => (
             <button
               key={mKey}
@@ -121,7 +141,7 @@ export default function MockNegotiationStudio({
       <div className="grid-2">
         <div style={{ padding: '13px 15px', borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <strong style={{ fontSize: '0.84rem' }}>Confident 3-Month Gap Script (Under 20 Seconds)</strong>
+            <strong style={{ fontSize: '0.84rem' }}>Confident Career Gap Script (Under 20 Seconds)</strong>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => onCopy?.(gapScripts.shortScript, 'Gap Framing Script')}>
               <Copy size={12} /> Copy
             </button>
@@ -143,7 +163,7 @@ export default function MockNegotiationStudio({
       {turns.length === 0 ? (
         <div style={{ padding: 18, borderRadius: 12, border: '1.5px dashed var(--border-strong)', background: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
           <div style={{ fontSize: '0.85rem', color: 'var(--ink-2)' }}>
-            Ready to rehearse <strong>{mode === 'negotiation' ? 'Salary Negotiation' : mode === 'gap' ? 'Employment Gap Framing' : 'Behavioral STAR Interview'}</strong>
+            Ready to rehearse <strong>{mode === 'negotiation' ? 'Salary Negotiation' : mode === 'gap' ? 'Career Gap Framing' : 'Behavioral STAR Interview'}</strong>
             {activeJob ? ` for ${activeJob.title} at ${activeJob.company}` : ''}?
           </div>
           <button type="button" className="btn btn-primary" disabled={busy} onClick={() => startOrContinue('')}>

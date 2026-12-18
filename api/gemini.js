@@ -3,11 +3,12 @@
 // safety ceiling so live AI automatically pauses before any paid billing can ever occur.
 
 const ALLOWED_MODELS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.5-flash',
-  'gemini-3.1-flash-lite',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash',
   'gemini-flash-lite-latest',
   'gemini-flash-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
 ];
 
 const MAX_PROMPT_CHARS = 52000;
@@ -74,7 +75,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       configured: Boolean(envKey),
       mode: 'vercel-proxy',
-      defaultModel: 'gemini-3.5-flash-lite',
+      defaultModel: 'gemini-2.5-flash-lite',
       dailyFreeLimit: SESSION_LIMIT,
       dailyFreeRemaining: globalBlocked ? 0 : Math.max(0, SESSION_LIMIT - windowHits.length),
       resetAt,
@@ -118,7 +119,7 @@ export default async function handler(req, res) {
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const prompt = String(body.prompt || '').trim();
-    const preferredModel = ALLOWED_MODELS.includes(body.model) ? body.model : 'gemini-3.5-flash-lite';
+    const preferredModel = ALLOWED_MODELS.includes(body.model) ? body.model : 'gemini-2.5-flash-lite';
     const wantJson = body.responseMimeType !== 'text/plain';
     const useGoogleSearch = Boolean(body.useGoogleSearch);
 

@@ -116,7 +116,7 @@ export default function AiCooldownModal({
             </li>
             <li>
               <CheckCircle2 size={12} style={{ display: 'inline', verticalAlign: '-2px', color: 'var(--green-text)', marginRight: 5 }} />
-              Switch across all 20 ATS templates, trim to 1 page &amp; export clean PDF / Word (`.docx`)
+              Switch across all 20 ATS templates, trim to 1 page &amp; export clean PDF / Word (.docx)
             </li>
             <li>
               <CheckCircle2 size={12} style={{ display: 'inline', verticalAlign: '-2px', color: 'var(--green-text)', marginRight: 5 }} />

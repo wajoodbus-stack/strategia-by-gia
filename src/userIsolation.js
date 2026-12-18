@@ -131,12 +131,10 @@ export function authorizeUserRecordAccess(actingUid, recordOwnerUid) {
   return String(actingUid) === String(recordOwnerUid);
 }
 
-// Detects optional Supabase Free-Tier env config (zero-cost cloud sync if founder adds env vars)
+// Reports honest local browser storage isolation status (no external cloud DB wired yet)
 export function getSupabaseConfigStatus() {
-  const url = import.meta.env.VITE_SUPABASE_URL || '';
-  const anon = import.meta.env.VITE_SUPABASE_ANON_KEY || '';
   return {
-    configured: Boolean(url && anon),
-    mode: url && anon ? 'Supabase Free Tier (RLS Enforced)' : 'Isolated Browser Session UID (Zero-Cost Local)',
+    configured: false,
+    mode: 'Isolated Local Browser Storage (Single-Device)',
   };
 }

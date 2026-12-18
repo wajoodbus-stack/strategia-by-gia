@@ -15,7 +15,7 @@ export const SAMPLE_RESUME = {
     headline: 'Senior Product Operations & Program Manager | Cross-Functional Delivery & Analytics',
   },
   summary:
-    'Product Operations and Program Management leader with 7+ years of experience scaling SaaS launch readiness, operational analytics, and cross-functional planning across Product, Engineering, and Go-To-Market teams. Experienced in building repeatable release workflows, executive KPI dashboards, and customer feedback loops that shorten delivery cycles and strengthen product adoption.',
+    'Product Operations and Program Management leader with 9+ years of experience scaling SaaS launch readiness, operational analytics, and cross-functional planning across Product, Engineering, and Go-To-Market teams. Experienced in building repeatable release workflows, executive KPI dashboards, and customer feedback loops that shorten delivery cycles and strengthen product adoption.',
   certifications: [
     'Project Management Professional (PMP)',
     'Certified Scrum Product Owner (CSPO)',

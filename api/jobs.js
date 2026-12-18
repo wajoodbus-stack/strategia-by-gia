@@ -12,7 +12,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       configured: true,
       mode: 'vercel-direct-ats',
-      providers: ['Greenhouse', 'Ashby', 'Lever'],
+      providers: ['Greenhouse', 'Ashby', 'Lever', 'SmartRecruiters'],
       antiAggregatorFilter: true,
     });
   }
@@ -30,8 +30,8 @@ export default async function handler(req, res) {
     const titleKeywords = Array.isArray(body.titleKeywords) ? body.titleKeywords.slice(0, 12).map(String) : [];
     const locationTokens = Array.isArray(body.locationTokens) ? body.locationTokens.slice(0, 8).map(String) : [];
     const candidateIsUs = body.candidateIsUs !== false;
-    const maxAgeDays = Math.min(30, Math.max(1, Number(body.maxAgeDays) || 14));
-    const limit = Math.min(20, Math.max(4, Number(body.limit) || 14));
+    const maxAgeDays = Math.min(60, Math.max(1, Number(body.maxAgeDays) || 30));
+    const limit = Math.min(42, Math.max(4, Number(body.limit) || 28));
 
     const result = await fetchDirectAtsJobs({
       domainKey,

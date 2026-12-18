@@ -297,27 +297,6 @@ export default function GiaCartoonAvatar({
           ? 'rgba(143, 61, 86, 0.42)'
           : 'rgba(143, 61, 86, 0.18)';
 
-  const fullbodyLayers = [
-    ['fullbodyIdle', assets.fullbodyIdle],
-    ['fullbodyBlink', assets.fullbodyBlink],
-    ['fullbodyWave', assets.fullbodyWave],
-    ['fullbodyListen', assets.fullbodyListen],
-    ['fullbodyCelebrating', assets.fullbodyCelebrating],
-    ['fullbodyDance1', assets.fullbodyDance1],
-    ['fullbodyDance2', assets.fullbodyDance2],
-  ];
-
-  const closeupLayers = [
-    ['idle', assets.idle],
-    ['blink', assets.blink],
-    ['idle2', assets.idle2],
-    ['idle3', assets.idle3],
-    ['visemeA', assets.visemeA],
-    ['visemeM', assets.visemeM],
-    ['thinking', assets.thinking],
-    ['celebrating', assets.celebrating],
-  ];
-
   const isClickable = Boolean(onClick || (interactive && !dims.round));
 
   return (
@@ -452,7 +431,7 @@ export default function GiaCartoonAvatar({
           />
         ) : (
           <>
-            {/* LAYER A: 5'10" FULL-BODY 3D GIA (Stays stably mounted for smooth zoom-out / dance!) */}
+            {/* LAYER A: 5'10" FULL-BODY 3D GIA (Preloaded PNGs -> zero flicker, zero hidden DOM bloat, zero ghost overlap) */}
             {supportsFullBody && (
               <div
                 className={danceActive ? 'gia-dance-groove' : 'gia-fullbody-breathe'}
@@ -461,39 +440,34 @@ export default function GiaCartoonAvatar({
                   inset: 0,
                   zIndex: 3,
                   opacity: showCloseUp ? 0 : 1,
-                  transform: showCloseUp ? 'scale(1.16) translateY(8%)' : 'scale(1) translateY(0)',
-                  transition: 'opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1)',
+                  visibility: showCloseUp ? 'hidden' : 'visible',
+                  transform: showCloseUp ? 'scale(1.12) translateY(6%)' : 'scale(1) translateY(0)',
+                  transition: 'opacity 0.28s ease-out, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s',
                   userSelect: 'none',
                   pointerEvents: 'none',
                 }}
               >
-                {fullbodyLayers.map(([key, src]) => {
-                  const isVisible = key === activeFullbodyKey;
-                  return (
-                    <img
-                      key={key}
-                      src={src}
-                      alt={isVisible && !showCloseUp ? '3D Full-Body Gia Career Strategist' : ''}
-                      aria-hidden={!isVisible || showCloseUp}
-                      draggable={false}
-                      style={{
-                        position: 'absolute',
-                        inset: 0,
-                        width: '100%',
-                        height: '100%',
-                        objectFit: 'contain',
-                        objectPosition: 'center bottom',
-                        opacity: isVisible ? 1 : 0,
-                        transition: danceActive ? 'opacity 0.16s ease-in-out' : 'opacity 0.28s ease-in-out',
-                        filter: 'drop-shadow(0 8px 14px rgba(28, 36, 33, 0.12))',
-                      }}
-                    />
-                  );
-                })}
+                {assets[activeFullbodyKey] && (
+                  <img
+                    src={assets[activeFullbodyKey]}
+                    alt={!showCloseUp ? '3D Full-Body Gia Career Strategist' : ''}
+                    aria-hidden={showCloseUp}
+                    draggable={false}
+                    style={{
+                      position: 'absolute',
+                      inset: 0,
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'contain',
+                      objectPosition: 'center bottom',
+                      filter: 'drop-shadow(0 8px 14px rgba(28, 36, 33, 0.12))',
+                    }}
+                  />
+                )}
               </div>
             )}
 
-            {/* LAYER B: CLOSE-UP 3D GIA (Stays stably mounted -> smooth zero-glitch zoom-in when coaching!) */}
+            {/* LAYER B: CLOSE-UP 3D GIA (Preloaded PNGs -> crisp zero-ghost portrait when coaching) */}
             <div
               className={activelyTalking ? 'gia-closeup-talk-motion' : 'gia-sprite-float'}
               style={{
@@ -501,37 +475,32 @@ export default function GiaCartoonAvatar({
                 inset: 0,
                 zIndex: 4,
                 opacity: showCloseUp ? 1 : 0,
-                transform: showCloseUp ? 'scale(1)' : 'scale(0.92)',
-                transition: 'opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1), transform 0.42s cubic-bezier(0.22, 1, 0.36, 1)',
+                visibility: showCloseUp ? 'visible' : 'hidden',
+                transform: showCloseUp ? 'scale(1)' : 'scale(0.94)',
+                transition: 'opacity 0.28s ease-out, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s',
                 userSelect: 'none',
                 pointerEvents: 'none',
               }}
             >
-              {closeupLayers.map(([key, src]) => {
-                const isVisible = key === activeCloseupKey;
-                return (
-                  <img
-                    key={key}
-                    src={src}
-                    alt={isVisible && showCloseUp ? '3D Close-Up Gia Career Strategist' : ''}
-                    aria-hidden={!isVisible || !showCloseUp}
-                    draggable={false}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: dims.round ? '106%' : '108%',
-                      height: dims.round ? '106%' : '108%',
-                      left: dims.round ? '-3%' : '-4%',
-                      top: dims.round ? '1%' : '-2%',
-                      objectFit: 'contain',
-                      objectPosition: 'center bottom',
-                      opacity: isVisible ? 1 : 0,
-                      transition: 'opacity 0.18s ease-in-out',
-                      filter: 'drop-shadow(0 8px 14px rgba(28, 36, 33, 0.12))',
-                    }}
-                  />
-                );
-              })}
+              {assets[activeCloseupKey] && (
+                <img
+                  src={assets[activeCloseupKey]}
+                  alt={showCloseUp ? '3D Close-Up Gia Career Strategist' : ''}
+                  aria-hidden={!showCloseUp}
+                  draggable={false}
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    width: dims.round ? '106%' : '108%',
+                    height: dims.round ? '106%' : '108%',
+                    left: dims.round ? '-3%' : '-4%',
+                    top: dims.round ? '1%' : '-2%',
+                    objectFit: 'contain',
+                    objectPosition: 'center bottom',
+                    filter: 'drop-shadow(0 8px 14px rgba(28, 36, 33, 0.12))',
+                  }}
+                />
+              )}
             </div>
           </>
         )}

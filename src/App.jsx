@@ -56,8 +56,6 @@ import {
 import {
   auditResumeEditorial,
   autoFixEditorialIssues,
-  runGeminiEditorialPolish,
-  auditFinalResumeCraft,
   runFinalExecutiveCraftPass,
   isCurrentRole,
   normalizeResumeRolesTense,
@@ -403,15 +401,16 @@ export default function App() {
   const [geminiModel, setGeminiModel] = useState(() => {
     try {
       const saved = sessionStorage.getItem(SS_GEMINI_MODEL) || localStorage.getItem(SS_GEMINI_MODEL);
-      if (saved && saved !== 'gemini-2.5-flash' && saved !== 'gemini-2.5-pro') return saved;
-      return 'gemini-3.5-flash-lite';
+      if (saved && !/^gemini-3\.5/i.test(saved)) return saved;
+      return 'gemini-2.5-flash-lite';
     } catch {
-      return 'gemini-3.5-flash-lite';
+      return 'gemini-2.5-flash-lite';
     }
   });
 
-  // 6-Tab Workspace UI state + Tab 3 rich job discovery filters
+  // 7-Step Workspace UI state + Step 3 rich job discovery filters
   const [step, setStep] = useState(1);
+  const [askGiaMessages, setAskGiaMessages] = useState([]);
   const [minScore, setMinScore] = useState(0);
   const [jobViewMode, setJobViewMode] = useState('all'); // 'all' | 'top80' | 'verified'
   const [workModeFilter, setWorkModeFilter] = useState('All'); // 'All' | 'Remote' | 'Hybrid' | 'On-Site'
@@ -428,7 +427,6 @@ export default function App() {
   const [giaJobCoach, setGiaJobCoach] = useState({}); // { [jobId]: { loading, data } }
   const [aiBusy, setAiBusy] = useState(false);
   const [editorialBusy, setEditorialBusy] = useState(false);
-  const [finalAuditBusy, setFinalAuditBusy] = useState(false);
   const [preTrimPackets, setPreTrimPackets] = useState({});
   const [vaultCode, setVaultCode] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
@@ -439,7 +437,6 @@ export default function App() {
   const [serverProxyActive, setServerProxyActive] = useState(false);
   const [trackerFilter, setTrackerFilter] = useState('All');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [testMsg, setTestMsg] = useState('');
   const [applyDrawerJobId, setApplyDrawerJobId] = useState(null);
   const [cheatSheetJobId, setCheatSheetJobId] = useState(null);
   const [resumeModalJobId, setResumeModalJobId] = useState(null);
@@ -457,6 +454,13 @@ export default function App() {
   const backupInputRef = useRef(null);
   const autoAiAttemptedRef = useRef(new Set());
   const inFlightAiRef = useRef(false);
+
+  // Scroll smoothly to the top when switching between steps so tab headers are never hidden under the sticky bar
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [step]);
 
   // Sync /admin hash/path navigation
   useEffect(() => {
@@ -681,6 +685,7 @@ export default function App() {
     autoAiAttemptedRef.current.clear();
     setQuotaState(getDailyQuotaState(activeUser.uid));
     setState(buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS));
+    setAskGiaMessages([]);
     setSettingsOpen(false);
     setStep(1);
     notify(`Cleared local data for "${activeUser.label}" and reset to Sample Profile.`);
@@ -693,6 +698,7 @@ export default function App() {
     setState(loadIsolatedWorkspace(next.uid));
     setQuotaState(getDailyQuotaState(next.uid));
     setGiaJobCoach({});
+    setAskGiaMessages([]);
     setLiveStatus('');
     autoAiAttemptedRef.current.clear();
     setStep(1);
@@ -801,16 +807,21 @@ export default function App() {
     const today = new Date().toISOString().slice(0, 10);
     const exists = prev.tracker.some((t) => t.jobId === job.id);
     if (exists) {
-      return prev.tracker.map((t) =>
-        t.jobId === job.id
-          ? {
-              ...t,
-              score: job.score,
-              status: statusOverride || t.status,
-              dateApplied: statusOverride === 'Applied' && !t.dateApplied ? today : t.dateApplied,
-            }
-          : t
-      );
+      return prev.tracker.map((t) => {
+        if (t.jobId !== job.id) return t;
+        const nextStatus = statusOverride || t.status;
+        const nextFollowUp =
+          statusOverride === 'Applied' && (!t.followUp || /review & approve in step 6/i.test(t.followUp))
+            ? 'Follow up in 5 business days'
+            : t.followUp;
+        return {
+          ...t,
+          score: job.score,
+          status: nextStatus,
+          dateApplied: statusOverride === 'Applied' && !t.dateApplied ? today : t.dateApplied,
+          followUp: nextFollowUp,
+        };
+      });
     }
     return [
       {
@@ -891,6 +902,20 @@ export default function App() {
           if (activeTarget) nextPackets[nextActiveId] = buildTailoredPacket(activeTarget, prev.resume);
         }
 
+        // Purge ALL placeholder sample tracker rows once live jobs load, and sync all queued live jobs into tracker
+        let nextTracker = (prev.tracker || []).filter((t) => {
+          if (res.jobs.length > 0 && /^(sample|starter|j-)/i.test(String(t.jobId || ''))) {
+            return false;
+          }
+          return true;
+        });
+        for (const qId of nextQueue) {
+          const qJob = merged.find((j) => j.id === qId);
+          if (qJob) {
+            nextTracker = upsertTrackerItem({ ...prev, tracker: nextTracker }, qJob);
+          }
+        }
+
         setLiveStatus(
           res.jobs.length
             ? `✓ Loaded ${res.jobs.length} real live openings (${res.directCount} Verified Direct Employer ATS across ${res.boardsScanned} portals). Top 10 are diversified across 10 unique companies & rated by employer quality.`
@@ -902,6 +927,7 @@ export default function App() {
           queuedJobIds: nextQueue,
           activeJobId: nextActiveId,
           packets: nextPackets,
+          tracker: nextTracker,
         };
       });
       setVerifiedOnly(false);
@@ -927,7 +953,12 @@ export default function App() {
 
   const handleBatchAiMatch = async () => {
     if (!effectiveGeminiKey) {
-      setQuotaModalOpen(true);
+      if (quotaState.exhausted) {
+        setQuotaModalOpen(true);
+      } else {
+        notify("Live Gemini AI requires Gia's Invite Code in Settings (or Vercel backend). Deterministic match scores are already active!");
+        setSettingsOpen(true);
+      }
       return;
     }
     if (!checkAndConsumeCredit('Stage 2 Batched AI Job Matching (16 Roles)')) return;
@@ -1080,30 +1111,7 @@ export default function App() {
     setStep(4);
   };
 
-  const handleGeminiRefine = async () => {
-    if (!effectiveGeminiKey) {
-      setQuotaModalOpen(true);
-      return;
-    }
-    if (!activeJob || !activePacket) return;
-    if (!checkAndConsumeCredit(`Tailor Resume (${activeJob.company})`)) return;
-    setAiBusy(true);
-    try {
-      const updated = recomputeAudit(
-        await refinePacketWithGemini(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel),
-        state.resume
-      );
-      setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: updated } }));
-      notify(`Gemini (${updated.aiTailoredWith || geminiModel}) tailored your summary, bullets, and notes with zero banned AI words.`);
-    } catch (err) {
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
-      else notify(`Gemini error: ${err.message}`);
-    } finally {
-      setAiBusy(false);
-    }
-  };
-
-  // Automatically run live Gemini tailoring when visiting Steps 4, 5, or 6 for an untailored job (respecting 8/day quota)
+  // Automatically run live Gemini tailoring when visiting Steps 4, 5, or 6 for an untailored job (respecting 4-hour session cap)
   useEffect(() => {
     const shouldAutoRun = step === 4 || step === 5 || step === 6;
     if (!effectiveGeminiKey || !shouldAutoRun || !activeJob || !activePacket || inFlightAiRef.current) return;
@@ -1146,36 +1154,6 @@ export default function App() {
       });
   }, [effectiveGeminiKey, step, activeJob?.id, activePacket?.aiTailoredWith, state.resume?.contact?.fullName, geminiModel, activeUser.uid]);
 
-  const handleAutoFixEditorial = () => {
-    if (!activeJob || !activePacket) return;
-    const fixed = recomputeAudit(autoFixEditorialIssues(activePacket, state.resume), state.resume);
-    setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: fixed } }));
-    notify(`Editorial Auto-Fix complete — Grade: ${fixed.editorialAudit.grade} (${fixed.editorialAudit.score}/100).`);
-  };
-
-  const handleGeminiEditorialPolish = async () => {
-    if (!activeJob || !activePacket) return;
-    if (!effectiveGeminiKey) {
-      handleAutoFixEditorial();
-      return;
-    }
-    if (!checkAndConsumeCredit(`Deep AI Editorial Polish (${activeJob.company})`)) return;
-    setEditorialBusy(true);
-    try {
-      const polished = recomputeAudit(
-        await runGeminiEditorialPolish(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel),
-        state.resume
-      );
-      setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: polished } }));
-      notify(`Deep AI Editorial Polish finished — Grade: ${polished.editorialAudit.grade} (${polished.editorialAudit.score}/100).`);
-    } catch (err) {
-      if (err?.code === 'DAILY_QUOTA_EXCEEDED') handleAiQuotaHit(err);
-      else notify(`Editorial polish error: ${err.message}`);
-    } finally {
-      setEditorialBusy(false);
-    }
-  };
-
   const handleUnlockBuiltInAi = async (e) => {
     if (e?.preventDefault) e.preventDefault();
     if (Date.now() < lockUntil) {
@@ -1187,13 +1165,16 @@ export default function App() {
     setVaultMsg('');
     try {
       const unlocked = await unlockBuiltInGeminiKey(vaultCode);
+      const chosenModel = unlocked.defaultModel && !/^gemini-3\.5/i.test(unlocked.defaultModel)
+        ? unlocked.defaultModel
+        : 'gemini-2.5-flash-lite';
       setGeminiApiKey(unlocked.apiKey);
-      setGeminiModel(unlocked.defaultModel || 'gemini-3.5-flash-lite');
+      setGeminiModel(chosenModel);
       setVaultCode('');
       setLockFailCount(0);
       setLockUntil(0);
       setVaultMsg('');
-      notify(`Welcome to StrateGia! Gemini 3.5 AI (${unlocked.defaultModel}) is active.`);
+      notify(`Welcome to StrateGia! Live Gemini AI (${chosenModel}) is active.`);
     } catch (err) {
       const nextFails = lockFailCount + 1;
       setLockFailCount(nextFails);
@@ -1206,37 +1187,6 @@ export default function App() {
       }
     } finally {
       setVaultBusy(false);
-    }
-  };
-
-  const handleLockWorkspace = () => {
-    try {
-      sessionStorage.removeItem(SS_GEMINI_KEY);
-      localStorage.removeItem(SS_GEMINI_KEY);
-    } catch {}
-    setGeminiApiKey('');
-    setSettingsOpen(false);
-    setVaultCode('');
-    setVaultMsg('');
-  };
-
-  const handleRunFinalExecutiveAudit = async () => {
-    if (!activeJob || !activePacket) return;
-    setFinalAuditBusy(true);
-    try {
-      const crafted = recomputeAudit(
-        await runFinalExecutiveCraftPass(activePacket, activeJob, state.resume, effectiveGeminiKey, geminiModel),
-        state.resume
-      );
-      setState((prev) => ({ ...prev, packets: { ...prev.packets, [activeJob.id]: crafted } }));
-      const rep = crafted.finalCraftReport;
-      notify(
-        `Final Executive Craft Audit complete (${rep.mode}): ${rep.beforeGrade} (${rep.beforeScore}) → ${rep.afterGrade} (${rep.afterScore}/100)!`
-      );
-    } catch (err) {
-      notify(`Final audit error: ${err.message}`);
-    } finally {
-      setFinalAuditBusy(false);
     }
   };
 
@@ -1313,16 +1263,12 @@ export default function App() {
   const csJob = cheatSheetJobId ? state.jobs.find((j) => j.id === cheatSheetJobId) : null;
   const csData = csJob ? buildInterviewCheatSheet(csJob, getOrBuildPacket(csJob.id), state.resume) : null;
   const modalPacket = resumeModalJobId ? getOrBuildPacket(resumeModalJobId) : null;
-  const finalCraftAudit = useMemo(
-    () => (activePacket ? auditFinalResumeCraft(activePacket, state.resume) : null),
-    [activePacket, state.resume]
-  );
   const giaAutoCritique = useMemo(
     () => (activePacket ? buildGiaHonestResumeCritique(activePacket, state.resume, activeJob) : null),
     [activePacket, state.resume, activeJob]
   );
 
-  // PRIVATE FOUNDER COMMAND CENTER (/admin or #/admin)
+  // PRIVATE FOUNDER COMMAND CENTER (/admin or #/admin — accessible by direct URL, not exposed in public nav)
   if (adminMode) {
     return (
       <AdminCommandCenter
@@ -1416,17 +1362,6 @@ export default function App() {
             </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
-            </button>
-            <button
-              type="button"
-              className="btn btn-outline btn-sm"
-              title="Private Founder Command Center (/admin)"
-              onClick={() => {
-                if (typeof window !== 'undefined') window.location.hash = '#/admin';
-                setAdminMode(true);
-              }}
-            >
-              <Lock size={12} /> /admin
             </button>
           </div>
         </div>
@@ -2123,6 +2058,8 @@ export default function App() {
           <AskGiaStudio
             resume={state.resume}
             savedCards={state.savedStrategyCards || []}
+            persistedMessages={askGiaMessages}
+            onChangeMessages={setAskGiaMessages}
             onSaveCard={(card) =>
               setState((prev) => ({
                 ...prev,
@@ -2149,7 +2086,7 @@ export default function App() {
         {step === 3 && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Tab 3 · What Happens Here</div>
+              <div className="explain-kicker">Step 3 · Live Employer Matches &amp; Ratings</div>
               <p className="explain-text">
                 Real, verified job openings pulled directly from <strong>50+ reputable employer ATS portals (Greenhouse, Ashby, Lever &amp; SmartRecruiters)</strong> plus live public feeds—automatically matched against your resume and rated by company size, work-life balance, and stability. Click <strong>Run Batched AI Deep Match</strong> to score the top 16 jobs in one AI pass, or click <strong>Ask Gia: Why Am I Qualified?</strong> on any card.
               </p>
@@ -2828,7 +2765,7 @@ export default function App() {
                     <div className="diff-why">
                       <span>
                         <strong>Why adjusted:</strong> {b.reason}{' '}
-                        {/\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(b.useTailored ? b.tailored : b.original) ? (
+                        {/\d+%|\$\d|\b\d+\s*(?:hours?|hrs?|days?|weeks?|months?|years?|teams?|squads?|people|engineers?|clients?|customers?|projects?|products?|releases?|initiatives?|stakeholders?|departments?)\b|\b\d{2,}\b|\b\d+\+/i.test(b.useTailored ? b.tailored : b.original) ? (
                           <span className="badge badge-green" style={{ marginLeft: 5, fontSize: '0.67rem' }}>✓ Quantified Impact</span>
                         ) : (
                           <span className="badge badge-amber" style={{ marginLeft: 5, fontSize: '0.67rem' }}>Tip: Add Scale / Number</span>
@@ -2941,7 +2878,20 @@ export default function App() {
                   >
                     <Copy size={13} /> Copy Plain Text
                   </button>
-                  <button type="button" className="btn btn-primary" onClick={() => setStep(6)}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setState((prev) => ({
+                        ...prev,
+                        queuedJobIds: prev.queuedJobIds.includes(activeJob.id)
+                          ? prev.queuedJobIds
+                          : [activeJob.id, ...prev.queuedJobIds],
+                        tracker: upsertTrackerItem(prev, activeJob),
+                      }));
+                      setStep(6);
+                    }}
+                  >
                     Next: Approval &amp; Apply →
                   </button>
                 </div>
@@ -3012,6 +2962,7 @@ export default function App() {
                   const j = state.jobs.find((x) => x.id === id);
                   if (!j) return null;
                   const p = getOrBuildPacket(id);
+                  const trRow = state.tracker.find((t) => t.jobId === id);
                   const active = j.id === activeJob.id;
                   return (
                     <button
@@ -3033,7 +2984,13 @@ export default function App() {
                       </div>
                       <div style={{ fontSize: '0.77rem', color: 'var(--ink-2)', marginTop: 2 }}>{j.title}</div>
                       <div style={{ marginTop: 6 }}>
-                        {p?.approved ? <span className="badge badge-rose">Approved</span> : <span className="badge badge-gray">Needs Approval</span>}
+                        {trRow && ['Applied', 'Interviewing', 'Offer'].includes(trRow.status) ? (
+                          <span className="badge badge-green">✓ {trRow.status}</span>
+                        ) : p?.approved ? (
+                          <span className="badge badge-rose">Approved</span>
+                        ) : (
+                          <span className="badge badge-gray">Needs Approval</span>
+                        )}
                       </div>
                     </button>
                   );
@@ -3070,46 +3027,50 @@ export default function App() {
                         {activePacket.title} — {activePacket.company}
                       </h2>
                     </div>
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                      <label
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 7,
-                          fontSize: '0.86rem',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          padding: '8px 14px',
-                          borderRadius: 999,
-                          background: '#fff',
-                          border: '1px solid var(--border-strong)',
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={Boolean(activePacket.approved)}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            updatePacket(activeJob.id, (p) => ({ ...p, approved: checked }));
-                            setState((prev) => ({
-                              ...prev,
-                              tracker: upsertTrackerItem(prev, activeJob, checked ? 'Approved' : 'Queued'),
-                            }));
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+                      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 7,
+                            fontSize: '0.86rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            padding: '8px 14px',
+                            borderRadius: 999,
+                            background: '#fff',
+                            border: '1px solid var(--border-strong)',
                           }}
-                        />
-                        Approve Application
-                      </label>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={!activePacket.approved}
-                        onClick={() => {
-                          exportResumePdf(state.resume, activePacket);
-                          setApplyDrawerJobId(activeJob.id);
-                        }}
-                      >
-                        Launch &amp; Fast-Fill Apply Drawer →
-                      </button>
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(activePacket.approved)}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              updatePacket(activeJob.id, (p) => ({ ...p, approved: checked }));
+                              setState((prev) => ({
+                                ...prev,
+                                tracker: upsertTrackerItem(prev, activeJob, checked ? 'Approved' : 'Queued'),
+                              }));
+                            }}
+                          />
+                          Approve Application
+                        </label>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={!activePacket.approved}
+                          onClick={() => setApplyDrawerJobId(activeJob.id)}
+                        >
+                          Launch &amp; Fast-Fill Apply Drawer →
+                        </button>
+                      </div>
+                      {!activePacket.approved && (
+                        <span style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}>
+                          Check "Approve Application" first to unlock the Fast-Fill Drawer.
+                        </span>
+                      )}
                     </div>
                   </div>
 
@@ -3209,7 +3170,7 @@ export default function App() {
             <div className="explain-box">
               <div className="explain-kicker">Step 7 · Application Tracker, STAR Cheat Sheet &amp; Mock Interview</div>
               <p className="explain-text">
-                Keep every application organized in one calm dashboard, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> mapped to your verified facts, and practice <strong>3-Month Employment Gap Framing &amp; Harvard-PON Salary Negotiation Roleplay</strong> with 3D Gia below.
+                Keep every application organized in one calm dashboard, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> mapped to your verified facts, and practice <strong>Career Gap Framing &amp; Harvard-PON Salary Negotiation Roleplay</strong> with 3D Gia below.
               </p>
             </div>
 
@@ -3335,6 +3296,8 @@ export default function App() {
             <MockNegotiationStudio
               resume={state.resume}
               activeJob={activeJob}
+              jobs={state.jobs}
+              onSelectJob={(id) => setState((prev) => ({ ...prev, activeJobId: id }))}
               apiKey={effectiveGeminiKey}
               model={geminiModel}
               uid={activeUser.uid}
@@ -3477,13 +3440,13 @@ export default function App() {
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
               <div>
-                <span className="badge badge-green">PDF Auto-Downloaded</span>
+                <span className="badge badge-green">Ready to Apply</span>
                 <h2 style={{ fontSize: '1.22rem', marginTop: 6 }}>Launch &amp; Fast-Fill Apply Drawer</h2>
                 <p style={{ fontSize: '0.83rem', color: 'var(--ink-2)' }}>
                   {drawerJob.title} at <strong>{drawerJob.company}</strong>
                 </p>
               </div>
-              <button type="button" className="btn btn-outline btn-sm" aria-label="Close drawer" onClick={() => setApplyDrawerJobId(null)}>
+              <button type="button" className="btn btn-outline btn-sm" aria-label="Close apply drawer" onClick={() => setApplyDrawerJobId(null)}>
                 <X size={15} />
               </button>
             </div>
@@ -3503,9 +3466,18 @@ export default function App() {
               <span style={{ fontSize: '0.82rem', color: 'var(--ink-2)' }}>
                 Upload <strong>{buildExportData(state.resume, drawerPacket).pdfFileName}</strong> on the portal, then copy any field below:
               </span>
-              <a href={sanitizeUrl(drawerJob.applyUrl)} target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm">
-                Open Portal ↗
-              </a>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => notify(`Downloaded ${exportResumePdf(state.resume, drawerPacket)}`)}
+                >
+                  <Download size={12} /> Download PDF
+                </button>
+                <a href={sanitizeUrl(drawerJob.applyUrl)} target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm">
+                  Open Portal ↗
+                </a>
+              </div>
             </div>
             {[
               ['Full Name', state.resume.contact.fullName],
@@ -3668,13 +3640,13 @@ export default function App() {
               </button>
             </div>
 
-            {/* MULTI-USER ISOLATED WORKSPACE SWITCHER */}
+            {/* LOCAL BROWSER ISOLATED WORKSPACE SWITCHER */}
             <div style={{ padding: 14, borderRadius: 12, background: 'var(--green-bg)', border: '1px solid var(--green-border)' }}>
               <strong style={{ color: 'var(--green-text)', display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.86rem' }}>
-                <Users size={15} /> Isolated Multi-User Workspace ({activeUser.label})
+                <Users size={15} /> Isolated Local Browser Storage ({activeUser.label})
               </strong>
               <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 4, lineHeight: 1.45 }}>
-                Session UID: <code>{activeUser.uid}</code>. Every user's resume, jobs, tailored bullets, and personal keys are strictly partitioned so User A can never see User B's data.
+                Session UID: <code>{activeUser.uid}</code>. Each profile is partitioned locally on this browser so users stay separated on shared devices. Use <strong>Export Backup (.json)</strong> below to move to another device.
               </p>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                 {localUsers.map((u) => (
@@ -3744,7 +3716,7 @@ export default function App() {
                 style={{ padding: 14, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}
               >
                 <label className="label" htmlFor="settings-vault-code">
-                  Have Gia's Invite Code? (Optional Built-In Gemini 3.5 AI)
+                  Have Gia's Invite Code? (Optional Built-In Gemini AI)
                 </label>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
@@ -3766,9 +3738,9 @@ export default function App() {
             <div>
               <label className="label" htmlFor="gemini-model-select">Gemini Model</label>
               <select id="gemini-model-select" className="select" value={geminiModel} onChange={(e) => setGeminiModel(e.target.value)}>
-                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Recommended · Fast)</option>
-                <option value="gemini-3.5-flash">gemini-3.5-flash (Deeper Reasoning)</option>
-                <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite</option>
+                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Recommended · Fast)</option>
+                <option value="gemini-2.5-flash">gemini-2.5-flash (Deeper Reasoning)</option>
+                <option value="gemini-flash-lite-latest">gemini-flash-lite-latest</option>
                 <option value="gemini-flash-latest">gemini-flash-latest</option>
               </select>
             </div>
@@ -3784,19 +3756,7 @@ export default function App() {
               >
                 Save
               </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => {
-                  setSettingsOpen(false);
-                  if (typeof window !== 'undefined') window.location.hash = '#/admin';
-                  setAdminMode(true);
-                }}
-              >
-                <ShieldCheck size={13} /> Founder /admin Command Center
-              </button>
             </div>
-            {testMsg && <p role="status" style={{ fontSize: '0.8rem', color: 'var(--accent)' }}>{testMsg}</p>}
 
             <div style={{ borderTop: '1px solid var(--border)', paddingTop: 14, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-soft btn-sm" onClick={handleExportBackup}>

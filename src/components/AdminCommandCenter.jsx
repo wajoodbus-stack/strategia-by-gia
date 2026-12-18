@@ -45,13 +45,7 @@ export default function AdminCommandCenter({
   onUpdateCustomAvatarAssets,
   notify,
 }) {
-  const [authed, setAuthed] = useState(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [authed, setAuthed] = useState(false);
   const [passInput, setPassInput] = useState('');
   const [authErr, setAuthErr] = useState('');
 
@@ -65,15 +59,37 @@ export default function AdminCommandCenter({
   const handleAdminUnlock = async (e) => {
     e.preventDefault();
     setAuthErr('');
-    const hex = await sha256Hex(passInput.trim());
-    if (VALID_ADMIN_HASHES.has(hex)) {
+    const candidate = passInput.trim();
+    if (!candidate) return;
+
+    // 1. Prefer server-side constant-time verification when hosted on Vercel
+    if (serverProxyActive) {
       try {
-        sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
+        const res = await fetch('/api/admin-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: candidate }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (data?.configured) {
+          if (res.ok && data.ok) {
+            setAuthed(true);
+            setPassInput('');
+          } else {
+            setAuthErr('Invalid passcode.');
+          }
+          return;
+        }
       } catch {}
+    }
+
+    // 2. Static fallback (in-memory only — never persisted to sessionStorage!)
+    const hex = await sha256Hex(candidate);
+    if (VALID_ADMIN_HASHES.has(hex)) {
       setAuthed(true);
       setPassInput('');
     } else {
-      setAuthErr('Invalid Founder Command Center passcode.');
+      setAuthErr('Invalid passcode.');
     }
   };
 
@@ -121,7 +137,7 @@ export default function AdminCommandCenter({
 
   if (!authed) {
     return (
-      <main className="lock-shell" aria-label="Founder Command Center Access">
+      <main className="lock-shell" aria-label="Restricted Admin Access">
         <div className="lock-card stack" style={{ gap: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <StrateGiaLogo compact />
@@ -130,10 +146,10 @@ export default function AdminCommandCenter({
             </button>
           </div>
           <div>
-            <span className="badge badge-gold">Private Founder Portal · /admin</span>
-            <h1 style={{ fontSize: '1.35rem', marginTop: 8 }}>StrateGia Founder Command Center</h1>
+            <span className="badge badge-gold">Restricted Access</span>
+            <h1 style={{ fontSize: '1.3rem', marginTop: 8 }}>StrateGia Admin</h1>
             <p style={{ fontSize: '0.84rem', color: 'var(--ink-2)', marginTop: 4 }}>
-              Enter your Founder Passcode to inspect the 7 Ivy-League Agents, review the Brand Strategist × Site Manager Marketing Plan, run synthetic user QA, and manage 3D Gia's video/sprite frames.
+              Authorized personnel only. Enter your passcode to continue.
             </p>
           </div>
           <form onSubmit={handleAdminUnlock} className="stack" style={{ gap: 10 }}>

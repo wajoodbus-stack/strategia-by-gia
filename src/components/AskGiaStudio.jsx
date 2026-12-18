@@ -15,6 +15,8 @@ export default function AskGiaStudio({
   savedCards = [],
   onSaveCard,
   onDeleteCard,
+  persistedMessages = null,
+  onChangeMessages = null,
   apiKey,
   model,
   uid,
@@ -27,7 +29,7 @@ export default function AskGiaStudio({
   const domain = detectPrimaryDomain(resume);
   const resilience = getCareerAiResilience(domain.primary, meta.primaryRole);
 
-  const [messages, setMessages] = useState(() => [
+  const defaultWelcome = [
     {
       id: 'gia-welcome',
       role: 'gia',
@@ -35,7 +37,14 @@ export default function AskGiaStudio({
       grounded: false,
       sources: [],
     },
-  ]);
+  ];
+  const [localMessages, setLocalMessages] = useState(() => (persistedMessages?.length ? persistedMessages : defaultWelcome));
+  const messages = persistedMessages?.length ? persistedMessages : localMessages;
+  const setMessages = (updater) => {
+    const next = typeof updater === 'function' ? updater(messages) : updater;
+    setLocalMessages(next);
+    onChangeMessages?.(next);
+  };
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [giaState, setGiaState] = useState('idle'); // 'idle' | 'thinking' | 'talking' | 'celebrating'
@@ -210,9 +219,6 @@ export default function AskGiaStudio({
                 {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
                 {voiceEnabled ? 'Voice Audio On' : 'Silent Mode (3D Animated)'}
               </button>
-              <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                Hover or click 3D Gia to see her dance ✦
-              </span>
             </div>
 
             <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', marginTop: 14 }}>
@@ -300,7 +306,9 @@ export default function AskGiaStudio({
                   </div>
                 )}
 
-                {m.strategyCard && (
+                {m.strategyCard && (() => {
+                  const isSaved = savedCards.some((c) => c.id === m.strategyCard.id);
+                  return (
                   <div
                     style={{
                       marginTop: 12,
@@ -317,13 +325,14 @@ export default function AskGiaStudio({
                       </div>
                       <button
                         type="button"
-                        className="btn btn-sm btn-primary"
+                        className={`btn btn-sm ${isSaved ? 'btn-green' : 'btn-primary'}`}
+                        disabled={isSaved}
                         onClick={() => {
                           onSaveCard?.(m.strategyCard);
                           notify?.(`Saved "${m.strategyCard.title}" to your Strategy Shelf.`);
                         }}
                       >
-                        <BookmarkCheck size={13} /> Save Card
+                        <BookmarkCheck size={13} /> {isSaved ? 'Saved ✓' : 'Save Card'}
                       </button>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
@@ -334,7 +343,8 @@ export default function AskGiaStudio({
                       ))}
                     </div>
                   </div>
-                )}
+                  );
+                })()}
               </div>
             ))}
           </div>
@@ -353,7 +363,7 @@ export default function AskGiaStudio({
               onChange={(e) => setInput(e.target.value)}
               disabled={busy}
             />
-            <button type="submit" className="btn btn-primary" disabled={busy || !input.trim()}>
+            <button type="submit" className="btn btn-primary" style={{ whiteSpace: 'nowrap', flexShrink: 0 }} disabled={busy || !input.trim()}>
               <Send size={14} /> Ask Gia
             </button>
           </form>

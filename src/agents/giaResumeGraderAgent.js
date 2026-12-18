@@ -25,17 +25,20 @@ export const TAILORING_MODES = [
   },
 ];
 
+const METRIC_REGEX = /\d+%|\$\d|\b\d+\s*(?:hours?|hrs?|days?|weeks?|months?|years?|teams?|squads?|people|engineers?|clients?|customers?|projects?|products?|releases?|initiatives?|stakeholders?|departments?|markets?|regions?|sites?|vendors?)\b|\b\d{2,}\b|\b\d+\+/i;
+
 // Applies an instant deterministic tailoring-mode reframe (zero fabrication, zero AI trace)
 export function applyTailoringModeToPacket(packet, job, resume, modeId = 'balanced') {
   if (!packet || !job) return packet;
   const matched = (job.matchedSkills || []).slice(0, 5);
   const topRole = resume?.experience?.[0]?.role || 'Professional';
-  let nextSummary = packet.tailoredSummary || resume?.summary || '';
+  const baseSummary = packet.baseBalancedSummary || resume?.summary || packet.tailoredSummary || '';
+  let nextSummary = baseSummary;
 
   if (modeId === 'metrics') {
     const metricFacts = (resume?.experience || [])
       .flatMap((r) => r.facts || [])
-      .filter((f) => /\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(f.text));
+      .filter((f) => METRIC_REGEX.test(f.text));
     if (metricFacts.length && !/\d/.test(nextSummary)) {
       const snippet = metricFacts[0].text.replace(/\.$/, '');
       nextSummary = scrubAiGiveaways(
@@ -64,13 +67,19 @@ export function applyTailoringModeToPacket(packet, job, resume, modeId = 'balanc
     const isCurr = isCurrentRole(role.dates, role.isCurrent);
     const rankedBullets = (role.bullets || []).map((b, idx) => {
       const txt = b.useTailored ? b.tailored : b.original;
-      const hasMetric = /\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(txt);
+      const hasMetric = METRIC_REGEX.test(txt);
       const kwHits = [...jdWords].filter((w) => txt.toLowerCase().includes(w)).length;
       const priority = (modeId === 'metrics' ? (hasMetric ? 20 : 0) : hasMetric ? 10 : 0) + kwHits * 5;
       const normObj = normalizeBulletEditorial(scrubAiGiveaways(b.tailored, true), role.dates, isCurr);
       const cleaned = typeof normObj === 'string' ? normObj : normObj?.text || b.tailored;
+      const baseReason = b.baseReason || (
+        /^Prioritized for XYZ Impact|^Highlighted for Career Pivot/i.test(String(b.reason || ''))
+          ? `Aligned verified experience to ${job.title} with natural executive phrasing.`
+          : b.reason
+      );
       return {
         ...b,
+        baseReason,
         tailored: cleaned,
         _priority: priority,
         _idx: idx,
@@ -79,7 +88,7 @@ export function applyTailoringModeToPacket(packet, job, resume, modeId = 'balanc
             ? `Prioritized for XYZ Impact mode (carries verified metric + ${kwHits} JD keyword match${kwHits === 1 ? '' : 'es'}).`
             : modeId === 'pivot' && kwHits > 0
               ? `Highlighted for Career Pivot framing (${kwHits} transferable keyword match${kwHits === 1 ? '' : 'es'} for ${job.title}).`
-              : b.reason,
+              : baseReason,
       };
     });
 
@@ -92,6 +101,7 @@ export function applyTailoringModeToPacket(packet, job, resume, modeId = 'balanc
 
   return {
     ...packet,
+    baseBalancedSummary: packet.baseBalancedSummary || packet.tailoredSummary || resume?.summary || '',
     tailoringMode: modeId,
     tailoredSummary: nextSummary,
     tailoredRoles: nextRoles,
@@ -103,17 +113,30 @@ export function tightenSingleBullet(text, roleDates = '', isCurr = false) {
   let s = String(text || '')
     .replace(/\bin order to\b/gi, 'to')
     .replace(/\bfor the purpose of\b/gi, 'to')
+    .replace(/\bon a (?:daily|weekly|monthly|regular) basis\b/gi, (m) =>
+      m.includes('daily') ? 'daily' : m.includes('weekly') ? 'weekly' : m.includes('monthly') ? 'monthly' : 'regularly'
+    )
     .replace(/\bsuccessfully\s+/gi, '')
     .replace(/\beffectively\s+/gi, '')
     .replace(/\bwith a focus on\b/gi, 'focusing on')
     .replace(/\ba wide range of\b/gi, 'diverse')
+    .replace(/\bacross a variety of\b/gi, 'across')
+    .replace(/\bto ensure that\b/gi, 'ensuring')
     .replace(/\s+/g, ' ')
     .trim();
 
-  if (s.length > 130) {
+  if (s.length > 108) {
     const parts = s.split(/,\s+/);
-    if (parts.length >= 3 && !/\d+%|\$\d|\b\d{2,}\b/.test(parts[parts.length - 1])) {
-      s = parts.slice(0, -1).join(', ').replace(/[,;:\s]+$/, '') + '.';
+    if (parts.length >= 2 && !METRIC_REGEX.test(parts[parts.length - 1])) {
+      const candidate = parts.slice(0, -1).join(', ').replace(/[,;:\s]+$/, '') + '.';
+      if (candidate.length >= 52) s = candidate;
+    }
+  }
+  if (s.length > 118) {
+    // Trim redundant trailing participial/purpose clause if it contains no verified numbers
+    const clauseMatch = s.match(/^(.{58,}?)\s+(?:ensuring|while maintaining|supporting|enabling|to drive|to support|that helped)\s+([^.]+)\.?$/i);
+    if (clauseMatch && !/\d/.test(clauseMatch[2])) {
+      s = `${clauseMatch[1].replace(/[,;:\s]+$/, '')}.`;
     }
   }
   const normObj = normalizeBulletEditorial(scrubAiGiveaways(s, true), roleDates, isCurr);
@@ -135,7 +158,7 @@ export function buildGiaHonestResumeCritique(packet, resume, job = null) {
     }))
   );
 
-  const metricBullets = activeBullets.filter((b) => /\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(b.text));
+  const metricBullets = activeBullets.filter((b) => METRIC_REGEX.test(b.text));
   const metricRatio = activeBullets.length ? Math.round((metricBullets.length / activeBullets.length) * 100) : 0;
   const atsPct = Number(packet.atsCoveragePct || 0);
   const bannedFound = packet.toneAudit?.bannedFound || [];

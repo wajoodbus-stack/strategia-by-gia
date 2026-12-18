@@ -12,14 +12,22 @@ export function buildEmploymentGapFraming(resume) {
   return {
     principle: 'Acknowledge cleanly in 1 sentence, pivot to what you stayed sharp on, and anchor back to value for their team—never apologize or over-explain.',
     shortScript: scrubAiGiveaways(
-      `My previous role wrapped up during an organizational restructuring a few months ago. Since then, I have been very intentional about finding a high-impact team where my ${meta.yearsLabel} background in ${topSkill} can solve real problems on day one, while staying sharp on AI-assisted workflow practices. That is why this opening caught my eye right away.`,
+      `Since wrapping up my last role, I have been very intentional about finding a high-impact team where my ${meta.yearsLabel} background in ${topSkill} can solve real problems on day one, while staying sharp on modern workflow practices. That is why this opening caught my eye right away.`,
       false
     ),
     salaryAnchorScript: scrubAiGiveaways(
-      `Based on my ${meta.yearsLabel} track record delivering measurable results as ${meta.primaryRole}${meta.certShort ? ` alongside ${meta.certShort}` : ''}, I am targeting total compensation in the upper half of the posted band. Once we confirm mutual fit on the 90-day priorities for this role, I am glad to walk through the full package together.`,
+      `Based on my ${meta.yearsLabel} track record delivering measurable results as ${meta.primaryRole}${meta.certShort ? ` alongside ${meta.certShort}` : ''}, I am targeting total compensation in the upper half of the market band for this scope. Once we confirm mutual fit on the 90-day priorities for this role, I am glad to walk through the full package together.`,
       false
     ),
   };
+}
+
+function sanitizeSalaryBand(raw) {
+  const s = String(raw || '').trim();
+  if (!s || /listed on employer|see posting|check posting|competitive\s*\/\s*tbd|not listed|n\/a/i.test(s)) {
+    return 'the target market range for this role';
+  }
+  return s;
 }
 
 export async function runMockNegotiationTurn({
@@ -29,13 +37,13 @@ export async function runMockNegotiationTurn({
   resume = null,
   history = [],
   apiKey = '',
-  model = 'gemini-3.5-flash-lite',
+  model = 'gemini-2.5-flash-lite',
   uid = '',
 }) {
   const meta = getProfileMeta(resume);
   const roleTitle = job?.title || meta.primaryRole;
   const company = job?.company || 'the hiring company';
-  const salaryBand = job?.salary || 'the posted compensation band';
+  const salaryBand = sanitizeSalaryBand(job?.salary);
   const cleanMsg = sanitizePromptInput(userMessage).slice(0, 1200);
 
   const deterministicFallback = () => {
@@ -43,7 +51,7 @@ export async function runMockNegotiationTurn({
       const turnNum = history.filter((m) => m.role === 'user').length;
       if (!cleanMsg || turnNum === 0) {
         return {
-          interviewerLine: `Recruiter at ${company}: "We are excited to extend an offer for ${roleTitle}! Given current budgets, we are starting at the lower third of the band (${salaryBand}). Does that work for you?"`,
+          interviewerLine: `Recruiter at ${company}: "We are excited to extend an offer for ${roleTitle}! Given current budgets, we are starting toward the lower third of ${salaryBand}. Does that work for you?"`,
           giaCoachingTip: `Harvard PON Tip: Pause warmly, express genuine enthusiasm, never accept or reject on the spot, and anchor on objective market value + your ${meta.yearsLabel} proven scope.`,
           suggestedResponse: `Thank you so much, I am genuinely excited about joining ${company} and tackling the ${roleTitle} priorities. Based on my ${meta.yearsLabel} experience in ${meta.topSkills.slice(0, 3).join(', ') || 'this domain'} and the scope we discussed, I was hoping to land closer to the upper half of ${salaryBand}. Could we explore bridging that gap through base salary or a sign-on bonus?`,
           mode: 'Harvard PON Roleplay Engine',
