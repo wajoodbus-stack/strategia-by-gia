@@ -1,33 +1,30 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AVATAR_ASSET_PATHS } from '../brand/brandSystem.js';
 
-// Interactive 3D Pixar-Style Gia Video-Like Avatar Rig (Zero-Glitch Edition)
-// - Stable Dual-Camera Viewport: BOTH Full-Body 5'10" & Close-Up Portrait layers stay mounted
-//   and cross-fade smoothly (zero DOM unmount flicker, zero talking glitch!).
-// - Interactive Dance Mode: Hovering or clicking over 3D Gia makes her break into a smooth,
-//   joyful 5'10" full-body 3D dance groove with floating champagne sparkles & music notes!
-// - Smooth Glitch-Free Speaking Mode: When directly coaching/talking, camera eases into her
-//   close-up portrait with a calm, organic expression cadence (no jittery strobe frames!).
-// - Natural Human Idle Movements Even When Muted: Gentle weight sway, waving, listening hands,
-//   organic blinking every ~3.4s, and responsive 3D cursor/touch parallax depth tilt.
+// Interactive 2.5D Layered 3D Parallax Tilt Card for Gia
+// Uses the exact existing isolated transparent PNG cutout (zero extra emotion sprites)
+// stacked across 4 genuine CSS 3D Z-depth layers (perspective: 1000px, preserve-3d):
+//   - Base Card Layer (translateZ(0px)): Frosted glass card + dynamic opposing ambient drop shadow
+//   - Mid-Background Accent Layer (translateZ(20px)): Minimal floating geometric accents & radial glow
+//   - Main Avatar Layer (translateZ(55px)): Isolated cutout popping out above top card frame + 4s float
+//   - Foreground Specular Glare Layer (translateZ(75px)): Cursor-tracked diagonal sheen + 1px inner border
+// Physics: Smooth 60fps requestAnimationFrame lerp spring capped at +/-12deg on desktop mousemove,
+// mobile touch drag, and gentle deviceorientation, easing softly back to center on release.
 
-const CLOSEUP_SIZE_MAP = {
-  xs: { w: 48, h: 48, round: true },
-  sm: { w: 66, h: 66, round: true },
-  md: { w: 108, h: 108, round: true },
-  lg: { w: 186, h: 268, round: false },
-  hero: { w: 236, h: 330, round: false },
-  stage: { w: 252, h: 354, round: false },
+const MAX_TILT_DEG = 12;
+
+const SIZE_SPEC = {
+  xs: { w: 48, h: 48, radius: 14, popTop: 8, zMid: 8, zAvatar: 20, zGlare: 28, compact: true, portraitWidthPct: 122 },
+  sm: { w: 66, h: 64, radius: 18, popTop: 14, zMid: 10, zAvatar: 26, zGlare: 36, compact: true, portraitWidthPct: 124 },
+  md: { w: 108, h: 104, radius: 22, popTop: 22, zMid: 14, zAvatar: 38, zGlare: 52, compact: true, portraitWidthPct: 124 },
+  lg: { w: 196, h: 204, radius: 24, popTop: 34, zMid: 20, zAvatar: 55, zGlare: 75, compact: false, portraitWidthPct: 124 },
+  hero: { w: 236, h: 242, radius: 26, popTop: 42, zMid: 20, zAvatar: 55, zGlare: 75, compact: false, portraitWidthPct: 126 },
+  stage: { w: 248, h: 254, radius: 26, popTop: 44, zMid: 20, zAvatar: 55, zGlare: 75, compact: false, portraitWidthPct: 126 },
 };
 
-const DANCE_QUIPS = [
-  'Dance break! Let me carry the job search while you breathe.',
-  'Look at you showing up today — you are already ahead.',
-  'Shake off the stress! Your next great role is closer than you think.',
-  'You rest your mind — I will sort the top employers for you.',
-];
-
-const DANCE_SEQUENCE = ['fullbodyDance1', 'fullbodyDance2', 'fullbodyCelebrating', 'fullbodyDance1', 'fullbodyDance2', 'fullbodyWave'];
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
 
 export default function GiaCartoonAvatar({
   state = 'idle', // 'idle' | 'thinking' | 'talking' | 'celebrating'
@@ -42,262 +39,221 @@ export default function GiaCartoonAvatar({
   className = '',
   onClick = null,
 }) {
-  const [isBlinking, setIsBlinking] = useState(false);
-  const [idlePoseIdx, setIdlePoseIdx] = useState(0); // 0 = relaxed, 1 = warm wave, 2 = calm listen
-  const [talkBeat, setTalkBeat] = useState(0); // smooth glitch-free talking beat (0..3)
-  const [isHovering, setIsHovering] = useState(false);
-  const [isDancing, setIsDancing] = useState(false);
-  const [danceStep, setDanceStep] = useState(0);
-  const [danceQuip, setDanceQuip] = useState('');
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 28 });
-  const [cameraOverride, setCameraOverride] = useState(null); // null | 'fullbody' | 'closeup'
+  const [viewMode, setViewMode] = useState(framing === 'fullbody' ? 'fullbody' : 'portrait');
+  const cardRef = useRef(null);
+  const rafRef = useRef(null);
+  const pointerActiveRef = useRef(false);
+  const gyroOriginRef = useRef(null);
 
-  const stageRef = useRef(null);
-  const danceTimerRef = useRef(null);
-  const quipIdxRef = useRef(0);
+  // Smooth spring/lerp physics refs (zero React re-renders per mousemove frame!)
+  const targetRef = useRef({ rx: 0, ry: 0, gx: 32, gy: 22, glareOp: 0.24 });
+  const currentRef = useRef({ rx: 0, ry: 0, gx: 32, gy: 22, glareOp: 0.24 });
+
+  const spec = useMemo(() => {
+    if (typeof size === 'number') {
+      return {
+        w: size,
+        h: size,
+        radius: Math.round(size * 0.26),
+        popTop: Math.round(size * 0.14),
+        zMid: 10,
+        zAvatar: 28,
+        zGlare: 38,
+        compact: size < 140,
+        portraitWidthPct: 122,
+      };
+    }
+    return SIZE_SPEC[size] || SIZE_SPEC.md;
+  }, [size]);
 
   const assets = useMemo(
     () => ({
-      idle: customAssets?.idle || AVATAR_ASSET_PATHS.idle,
-      idle2: customAssets?.idle2 || AVATAR_ASSET_PATHS.idle2,
-      idle3: customAssets?.idle3 || AVATAR_ASSET_PATHS.idle3,
-      blink: customAssets?.blink || AVATAR_ASSET_PATHS.blink,
-      visemeA: customAssets?.visemeA || customAssets?.talking1 || AVATAR_ASSET_PATHS.visemeA,
-      visemeO: customAssets?.visemeO || customAssets?.talking2 || AVATAR_ASSET_PATHS.visemeO,
-      visemeM: customAssets?.visemeM || AVATAR_ASSET_PATHS.visemeM,
-      thinking: customAssets?.thinking || AVATAR_ASSET_PATHS.thinking,
-      celebrating: customAssets?.celebrating || AVATAR_ASSET_PATHS.celebrating,
-      fullbodyIdle: customAssets?.fullbodyIdle || AVATAR_ASSET_PATHS.fullbodyIdle,
-      fullbodyWave: customAssets?.fullbodyWave || AVATAR_ASSET_PATHS.fullbodyWave,
-      fullbodyListen: customAssets?.fullbodyListen || AVATAR_ASSET_PATHS.fullbodyListen,
-      fullbodyBlink: customAssets?.fullbodyBlink || AVATAR_ASSET_PATHS.fullbodyBlink,
-      fullbodyCelebrating: customAssets?.fullbodyCelebrating || AVATAR_ASSET_PATHS.fullbodyCelebrating,
-      fullbodyDance1: customAssets?.fullbodyDance1 || AVATAR_ASSET_PATHS.fullbodyDance1,
-      fullbodyDance2: customAssets?.fullbodyDance2 || AVATAR_ASSET_PATHS.fullbodyDance2,
+      portrait: customAssets?.idle || AVATAR_ASSET_PATHS.idle,
+      fullbody: customAssets?.fullbodyIdle || AVATAR_ASSET_PATHS.fullbodyIdle,
       idleVideo: customAssets?.idleVideo || '',
       talkingVideo: customAssets?.talkingVideo || '',
     }),
     [customAssets]
   );
 
-  // Preload all 16 3D PNGs once so every transition is 100% instant & zero-glitch
-  useEffect(() => {
-    [
-      assets.idle,
-      assets.idle2,
-      assets.idle3,
-      assets.blink,
-      assets.visemeA,
-      assets.visemeM,
-      assets.thinking,
-      assets.celebrating,
-      assets.fullbodyIdle,
-      assets.fullbodyWave,
-      assets.fullbodyListen,
-      assets.fullbodyBlink,
-      assets.fullbodyCelebrating,
-      assets.fullbodyDance1,
-      assets.fullbodyDance2,
-    ].forEach((src) => {
-      if (!src) return;
-      const img = new Image();
-      img.src = src;
-    });
-  }, [assets]);
-
-  useEffect(() => {
-    return () => {
-      if (danceTimerRef.current) clearTimeout(danceTimerRef.current);
-    };
-  }, []);
-
-  const supportsFullBody = size === 'lg' || size === 'hero' || size === 'stage';
-  const activelyTalking = (isSpeaking || state === 'talking') && !isDancing;
-  const danceActive = supportsFullBody && interactive && (isDancing || (isHovering && !activelyTalking && state !== 'thinking'));
-
-  // Stable viewport size (NEVER resizes width/height abruptly when talking starts -> zero layout shift/glitch!)
-  const dims = useMemo(() => {
-    if (typeof size === 'number') return { w: size, h: size, round: true };
-    return CLOSEUP_SIZE_MAP[size] || CLOSEUP_SIZE_MAP.md;
-  }, [size]);
-
-  // Smooth camera mode:
-  // - Dance mode ALWAYS shows her full 5'10" dancing body!
-  // - Talking or Thinking smoothly zooms into Close-Up portrait!
-  // - Otherwise shows Full-Body standing (or user's manual camera toggle).
-  const showCloseUp = useMemo(() => {
-    if (!supportsFullBody) return true;
-    if (danceActive) return false;
-    if (cameraOverride === 'closeup') return true;
-    if (cameraOverride === 'fullbody') return false;
-    if (framing === 'closeup') return true;
-    return activelyTalking || state === 'thinking';
-  }, [supportsFullBody, danceActive, cameraOverride, framing, activelyTalking, state]);
-
-  // Organic natural blinking every ~3.4s
-  useEffect(() => {
-    if (state === 'thinking' || state === 'celebrating' || danceActive) {
-      setIsBlinking(false);
-      return undefined;
-    }
-    let blinkTimeout;
-    const interval = setInterval(() => {
-      setIsBlinking(true);
-      blinkTimeout = setTimeout(() => setIsBlinking(false), 150);
-    }, 3400);
-    return () => {
-      clearInterval(interval);
-      clearTimeout(blinkTimeout);
-    };
-  }, [state, danceActive]);
-
-  // Natural human standing body/arm movement cycle when idle (even when audio is muted)
-  useEffect(() => {
-    if (activelyTalking || danceActive || state === 'thinking' || state === 'celebrating') {
-      return undefined;
-    }
-    const poses = [0, 1, 0, 2, 0, 1, 2];
-    let idx = 0;
-    const timer = setInterval(() => {
-      idx = (idx + 1) % poses.length;
-      setIdlePoseIdx(poses[idx]);
-    }, 4200);
-    return () => clearInterval(timer);
-  }, [activelyTalking, danceActive, state]);
-
-  // Smooth, buttery, ZERO-GLITCH speaking cadence (only cycles pixel-aligned close-up speech frames at calm 300ms rhythm)
-  useEffect(() => {
-    if (!activelyTalking) {
-      setTalkBeat(0);
-      return undefined;
-    }
-    const beats = [1, 2, 1, 0, 2, 1];
-    let idx = 0;
-    setTalkBeat(1);
-    const timer = setInterval(() => {
-      idx = (idx + 1) % beats.length;
-      setTalkBeat(beats[idx]);
-    }, 310);
-    return () => clearInterval(timer);
-  }, [activelyTalking]);
-
-  // Joyful rhythmic 3D dance loop when clicked or hovered!
-  useEffect(() => {
-    if (!danceActive) {
-      setDanceStep(0);
-      return undefined;
-    }
-    let idx = 0;
-    setDanceStep(0);
-    const timer = setInterval(() => {
-      idx = (idx + 1) % DANCE_SEQUENCE.length;
-      setDanceStep(idx);
-    }, 430);
-    return () => clearInterval(timer);
-  }, [danceActive]);
-
-  const activeFullbodyKey = useMemo(() => {
-    if (danceActive) return DANCE_SEQUENCE[danceStep] || 'fullbodyDance1';
-    if (state === 'celebrating') return 'fullbodyCelebrating';
-    if (idlePoseIdx === 1) return 'fullbodyWave';
-    if (idlePoseIdx === 2) return 'fullbodyListen';
-    return isBlinking ? 'fullbodyBlink' : 'fullbodyIdle';
-  }, [danceActive, danceStep, state, idlePoseIdx, isBlinking]);
-
-  // Close-up layer uses ONLY cleanly aligned facial frames when talking so arms/shoulders NEVER jump or glitch!
-  const activeCloseupKey = useMemo(() => {
-    if (state === 'thinking') return 'thinking';
-    if (state === 'celebrating') return 'celebrating';
-    if (activelyTalking) {
-      if (talkBeat === 1) return 'visemeA';
-      if (talkBeat === 2) return 'visemeM';
-      return isBlinking ? 'blink' : 'idle';
-    }
-    if (idlePoseIdx === 1) return 'idle2';
-    if (idlePoseIdx === 2) return 'idle3';
-    return isBlinking ? 'blink' : 'idle';
-  }, [state, activelyTalking, talkBeat, idlePoseIdx, isBlinking]);
-
+  // Single exact character cutout (portrait pop-out by default; optional full-body toggle on showcase cards)
+  const useFullBody = !spec.compact && viewMode === 'fullbody';
+  const avatarSrc = useFullBody ? assets.fullbody : assets.portrait;
+  const activelyTalking = Boolean(isSpeaking || state === 'talking');
   const activeVideo = activelyTalking
     ? assets.talkingVideo || assets.idleVideo
     : state === 'idle'
       ? assets.idleVideo
       : '';
 
-  const triggerDanceBreak = (durationMs = 5200) => {
-    if (!supportsFullBody) return;
-    setCameraOverride(null);
-    setIsDancing(true);
-    const quip = DANCE_QUIPS[quipIdxRef.current % DANCE_QUIPS.length];
-    quipIdxRef.current += 1;
-    setDanceQuip(quip);
-    if (danceTimerRef.current) clearTimeout(danceTimerRef.current);
-    danceTimerRef.current = setTimeout(() => {
-      setIsDancing(false);
-      setDanceQuip('');
-    }, durationMs);
+  // Apply interpolated 3D CSS variables directly to DOM at 60fps
+  const applyCssVars = (cur) => {
+    const el = cardRef.current;
+    if (!el) return;
+    const shadowScale = spec.compact ? 0.65 : 1;
+    const sx = (-cur.ry * 1.9 * shadowScale).toFixed(2);
+    const sy = ((spec.compact ? 11 : 22) + cur.rx * 1.5 * shadowScale).toFixed(2);
+    const sx2 = (-cur.ry * 0.9 * shadowScale).toFixed(2);
+    const sy2 = ((spec.compact ? 5 : 10) + cur.rx * 0.8 * shadowScale).toFixed(2);
+    const avSx = (-cur.ry * 1.05 * shadowScale).toFixed(2);
+    const avSy = ((spec.compact ? 8 : 14) + cur.rx * 0.75 * shadowScale).toFixed(2);
+
+    el.style.setProperty('--rx', `${cur.rx.toFixed(3)}deg`);
+    el.style.setProperty('--ry', `${cur.ry.toFixed(3)}deg`);
+    el.style.setProperty('--gx', `${cur.gx.toFixed(1)}%`);
+    el.style.setProperty('--gy', `${cur.gy.toFixed(1)}%`);
+    el.style.setProperty('--glare-op', cur.glareOp.toFixed(3));
+    el.style.setProperty('--sx', `${sx}px`);
+    el.style.setProperty('--sy', `${sy}px`);
+    el.style.setProperty('--sx2', `${sx2}px`);
+    el.style.setProperty('--sy2', `${sy2}px`);
+    el.style.setProperty('--av-sx', `${avSx}px`);
+    el.style.setProperty('--av-sy', `${avSy}px`);
   };
 
-  const handlePointerMove = (e) => {
-    if (!interactive || !stageRef.current || dims.round) return;
-    const rect = stageRef.current.getBoundingClientRect();
-    const x = (e.clientX - rect.left) / rect.width;
-    const y = (e.clientY - rect.top) / rect.height;
-    const ry = (x - 0.5) * 11;
-    const rx = (0.5 - y) * 7;
-    setTilt({
-      rx: Math.max(-7, Math.min(7, rx)),
-      ry: Math.max(-10, Math.min(10, ry)),
-      gx: Math.round(x * 100),
-      gy: Math.round(y * 100),
-    });
+  const startLoop = () => {
+    if (rafRef.current !== null) return;
+    const tick = () => {
+      const t = targetRef.current;
+      const c = currentRef.current;
+      const ease = pointerActiveRef.current ? 0.12 : 0.075;
+
+      c.rx += (t.rx - c.rx) * ease;
+      c.ry += (t.ry - c.ry) * ease;
+      c.gx += (t.gx - c.gx) * ease;
+      c.gy += (t.gy - c.gy) * ease;
+      c.glareOp += (t.glareOp - c.glareOp) * ease;
+
+      applyCssVars(c);
+
+      const settled =
+        Math.abs(t.rx - c.rx) < 0.02 &&
+        Math.abs(t.ry - c.ry) < 0.02 &&
+        Math.abs(t.gx - c.gx) < 0.15 &&
+        Math.abs(t.gy - c.gy) < 0.15 &&
+        Math.abs(t.glareOp - c.glareOp) < 0.004;
+
+      if (settled && !pointerActiveRef.current) {
+        c.rx = t.rx;
+        c.ry = t.ry;
+        c.gx = t.gx;
+        c.gy = t.gy;
+        c.glareOp = t.glareOp;
+        applyCssVars(c);
+        rafRef.current = null;
+        return;
+      }
+      rafRef.current = window.requestAnimationFrame(tick);
+    };
+    rafRef.current = window.requestAnimationFrame(tick);
   };
 
-  const handlePointerEnter = () => {
-    if (interactive && supportsFullBody) setIsHovering(true);
+  // Cleanup RAF on unmount
+  useEffect(() => {
+    applyCssVars(currentRef.current);
+    return () => {
+      if (rafRef.current !== null) {
+        window.cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+    };
+  }, [spec.compact]);
+
+  // Gentle mobile deviceorientation parallax on showcase cards (capped cleanly at +/-12deg)
+  useEffect(() => {
+    if (!interactive || spec.compact || typeof window === 'undefined') return undefined;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return undefined;
+
+    const onOrientation = (e) => {
+      if (pointerActiveRef.current) return;
+      if (typeof e.beta !== 'number' || typeof e.gamma !== 'number') return;
+      if (!gyroOriginRef.current) {
+        gyroOriginRef.current = { beta: e.beta, gamma: e.gamma };
+      }
+      const dBeta = e.beta - gyroOriginRef.current.beta;
+      const dGamma = e.gamma - gyroOriginRef.current.gamma;
+      const rx = clamp(-dBeta * 0.35, -MAX_TILT_DEG, MAX_TILT_DEG);
+      const ry = clamp(dGamma * 0.4, -MAX_TILT_DEG, MAX_TILT_DEG);
+      targetRef.current = {
+        rx,
+        ry,
+        gx: clamp(50 + (ry / MAX_TILT_DEG) * 35, 10, 90),
+        gy: clamp(35 - (rx / MAX_TILT_DEG) * 30, 10, 90),
+        glareOp: 0.38,
+      };
+      startLoop();
+    };
+
+    window.addEventListener('deviceorientation', onOrientation, { passive: true });
+    return () => window.removeEventListener('deviceorientation', onOrientation);
+  }, [interactive, spec.compact]);
+
+  const updateTargetFromClientPoint = (clientX, clientY) => {
+    if (!interactive || !cardRef.current) return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+
+    const rect = cardRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const x = clamp((clientX - rect.left) / rect.width, 0, 1);
+    const y = clamp((clientY - rect.top) / rect.height, 0, 1);
+
+    // Normalized [-1, 1] -> capped strictly at +/-12 degrees
+    const nx = (x - 0.5) * 2;
+    const ny = (y - 0.5) * 2;
+    const maxDeg = spec.compact ? 9 : MAX_TILT_DEG;
+
+    pointerActiveRef.current = true;
+    targetRef.current = {
+      rx: clamp(-ny * maxDeg, -maxDeg, maxDeg),
+      ry: clamp(nx * maxDeg, -maxDeg, maxDeg),
+      gx: x * 100,
+      gy: y * 100,
+      glareOp: 0.58,
+    };
+    startLoop();
   };
 
-  const handlePointerLeave = () => {
-    setIsHovering(false);
-    setTilt({ rx: 0, ry: 0, gx: 50, gy: 28 });
+  const resetTiltToCenter = () => {
+    pointerActiveRef.current = false;
+    targetRef.current = { rx: 0, ry: 0, gx: 32, gy: 22, glareOp: 0.24 };
+    startLoop();
   };
 
-  const handleStageClick = () => {
-    if (onClick) {
-      onClick();
-      return;
-    }
-    if (!interactive || dims.round) return;
-    if (isDancing) {
-      setIsDancing(false);
-      setDanceQuip('');
-      if (danceTimerRef.current) clearTimeout(danceTimerRef.current);
-    } else {
-      triggerDanceBreak(5400);
-    }
+  const handleMouseMove = (e) => {
+    updateTargetFromClientPoint(e.clientX, e.clientY);
   };
 
-  const stateLabel = danceActive
-    ? 'Gia is dancing with you!'
-    : state === 'thinking'
-      ? 'Gia is thinking...'
+  const handleTouchMove = (e) => {
+    const touch = e.touches?.[0];
+    if (touch) updateTargetFromClientPoint(touch.clientX, touch.clientY);
+  };
+
+  const stateLabel =
+    state === 'thinking'
+      ? 'Gia is analyzing...'
       : state === 'celebrating'
-        ? 'Strong Match!'
+        ? 'Strong Match'
         : activelyTalking
           ? 'Gia is coaching'
-          : 'Click or hover to see Gia dance';
+          : '3D Parallax Card';
 
-  const ringColor = danceActive
-    ? 'rgba(200, 155, 84, 0.55)'
-    : state === 'celebrating'
-      ? 'rgba(45, 106, 79, 0.34)'
+  const statusAccent =
+    state === 'celebrating'
+      ? { color: '#2D6A4F', bg: '#EDF6F1', border: '#C7E3D4', dot: '#2D6A4F' }
       : state === 'thinking'
-        ? 'rgba(200, 155, 84, 0.45)'
-        : activelyTalking
-          ? 'rgba(143, 61, 86, 0.42)'
-          : 'rgba(143, 61, 86, 0.18)';
+        ? { color: '#845A1A', bg: '#FAF4E8', border: '#E8D6B5', dot: '#C89B54' }
+        : { color: '#8F3D56', bg: '#F8EEF2', border: '#E3CCD5', dot: '#8F3D56' };
 
-  const isClickable = Boolean(onClick || (interactive && !dims.round));
+  const cardStyle = {
+    width: spec.w,
+    height: spec.h,
+    '--card-radius': `${spec.radius}px`,
+    '--z-mid': `${spec.zMid}px`,
+    '--z-avatar': `${spec.zAvatar}px`,
+    '--z-glare': `${spec.zGlare}px`,
+    cursor: onClick ? 'pointer' : interactive ? 'grab' : 'default',
+  };
 
   return (
     <div
@@ -306,269 +262,148 @@ export default function GiaCartoonAvatar({
         display: 'inline-flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: 8,
+        gap: spec.compact ? 6 : 12,
         flexShrink: 0,
         position: 'relative',
       }}
     >
-      {/* Interactive 3D Stage (Constant dimensions -> ZERO layout jump or flicker!) */}
+      {/* Perspective 1000px Stage with generous top breathing room for out-of-bounds 3D pop-out */}
       <div
-        ref={stageRef}
-        role={isClickable ? 'button' : undefined}
-        tabIndex={isClickable ? 0 : undefined}
-        aria-label={isClickable ? 'Click or hover over 3D Gia to see her dance' : undefined}
-        onClick={isClickable ? handleStageClick : undefined}
-        onKeyDown={
-          isClickable
-            ? (e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  handleStageClick();
-                }
-              }
-            : undefined
-        }
-        onPointerEnter={handlePointerEnter}
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
-        className={`gia-avatar-stage ${activelyTalking ? 'gia-speaking' : ''} ${danceActive ? 'gia-dancing-stage' : ''} ${state === 'thinking' ? 'gia-thinking' : ''} ${state === 'celebrating' ? 'gia-celebrating' : ''}`}
+        className="gia-parallax-scene"
         style={{
-          position: 'relative',
-          width: dims.w,
-          height: dims.h,
-          borderRadius: dims.round ? '50%' : 24,
-          background: dims.round
-            ? 'radial-gradient(circle at 50% 30%, #FFFDFB 0%, #F7EFEA 62%, #EFE2DC 100%)'
-            : 'linear-gradient(165deg, #FFFDFB 0%, #F7F1EB 52%, #EFE5DC 100%)',
-          boxShadow: dims.round
-            ? `0 0 0 2px #FFFFFF, 0 0 0 4px ${ringColor}, 0 10px 24px rgba(28, 36, 33, 0.12)`
-            : `0 0 0 1.5px ${danceActive ? 'rgba(200, 155, 84, 0.7)' : 'rgba(200, 155, 84, 0.35)'}, 0 18px 40px rgba(28, 36, 33, 0.10), inset 0 1px 0 rgba(255,255,255,0.9)`,
-          overflow: 'hidden',
-          cursor: isClickable ? 'pointer' : 'default',
-          transform: dims.round
-            ? undefined
-            : `perspective(950px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-          transition: 'transform 0.22s ease-out, box-shadow 0.3s ease',
-          transformStyle: 'preserve-3d',
+          paddingTop: spec.popTop,
+          paddingLeft: spec.compact ? 4 : 10,
+          paddingRight: spec.compact ? 4 : 10,
+          paddingBottom: spec.compact ? 4 : 8,
         }}
       >
-        {/* Dynamic Studio Ambient Backdrop Glow Behind 3D Gia */}
-        {!dims.round && (
-          <span
-            aria-hidden="true"
-            style={{
-              position: 'absolute',
-              inset: 0,
-              background: danceActive
-                ? `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(250, 244, 232, 0.95) 0%, rgba(200, 155, 84, 0.22) 48%, rgba(143, 61, 86, 0.08) 78%)`
-                : `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, rgba(255, 255, 255, 0.85) 0%, rgba(200, 155, 84, 0.14) 45%, transparent 74%)`,
-              pointerEvents: 'none',
-              zIndex: 1,
-              transition: 'background 0.3s ease',
-            }}
-          />
-        )}
+        <div
+          ref={cardRef}
+          className={`gia-tilt-card ${activelyTalking ? 'gia-speaking' : ''}`}
+          style={cardStyle}
+          role={onClick ? 'button' : undefined}
+          tabIndex={onClick ? 0 : undefined}
+          aria-label={onClick ? 'Interact with Gia 3D card' : 'Interactive 3D Gia Career Strategist Card'}
+          onClick={onClick || undefined}
+          onKeyDown={
+            onClick
+              ? (e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onClick();
+                  }
+                }
+              : undefined
+          }
+          onMouseMove={handleMouseMove}
+          onMouseLeave={resetTiltToCenter}
+          onTouchStart={handleTouchMove}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={resetTiltToCenter}
+          onTouchCancel={resetTiltToCenter}
+        >
+          {/* LAYER 1: Base Card Layer (translateZ(0px)) — Frosted Glass + Dynamic Opposing Drop Shadow */}
+          <div className="gia-layer-base" aria-hidden="true" />
 
-        {/* Warm Sanctuary Floor Shadow for Full-Body 5'10" Grounding */}
-        {supportsFullBody && !showCloseUp && !dims.round && (
-          <span
-            aria-hidden="true"
-            className={danceActive ? 'gia-shadow-bounce' : ''}
-            style={{
-              position: 'absolute',
-              bottom: 10,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              width: '50%',
-              height: 14,
-              borderRadius: '50%',
-              background: 'radial-gradient(ellipse at center, rgba(28, 36, 33, 0.20) 0%, rgba(28, 36, 33, 0) 72%)',
-              pointerEvents: 'none',
-              zIndex: 2,
-            }}
-          />
-        )}
-
-        {/* Floating Champagne Music Notes & Sparkles When Dancing */}
-        {danceActive && !dims.round && (
-          <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 6 }}>
-            <span className="gia-dance-note gia-note-1">♪</span>
-            <span className="gia-dance-note gia-note-2">✦</span>
-            <span className="gia-dance-note gia-note-3">♫</span>
-          </div>
-        )}
-
-        {/* Subtle Champagne-Gold Aura Ring */}
-        <span
-          aria-hidden="true"
-          className={activelyTalking || danceActive || state === 'thinking' || state === 'celebrating' ? 'gia-aura-pulse' : ''}
-          style={{
-            position: 'absolute',
-            inset: 0,
-            borderRadius: dims.round ? '50%' : 24,
-            border: `1.5px solid ${danceActive ? 'rgba(200, 155, 84, 0.65)' : activelyTalking ? 'rgba(143, 61, 86, 0.42)' : 'rgba(200, 155, 84, 0.35)'}`,
-            pointerEvents: 'none',
-            zIndex: 5,
-          }}
-        />
-
-        {activeVideo ? (
-          <video
-            src={activeVideo}
-            autoPlay
-            loop
-            muted
-            playsInline
-            style={{
-              position: 'relative',
-              zIndex: 3,
-              width: '100%',
-              height: '100%',
-              objectFit: 'cover',
-              objectPosition: 'center 12%',
-              display: 'block',
-            }}
-          />
-        ) : (
-          <>
-            {/* LAYER A: 5'10" FULL-BODY 3D GIA (Preloaded PNGs -> zero flicker, zero hidden DOM bloat, zero ghost overlap) */}
-            {supportsFullBody && (
-              <div
-                className={danceActive ? 'gia-dance-groove' : 'gia-fullbody-breathe'}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  zIndex: 3,
-                  opacity: showCloseUp ? 0 : 1,
-                  visibility: showCloseUp ? 'hidden' : 'visible',
-                  transform: showCloseUp ? 'scale(1.12) translateY(6%)' : 'scale(1) translateY(0)',
-                  transition: 'opacity 0.28s ease-out, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s',
-                  userSelect: 'none',
-                  pointerEvents: 'none',
-                }}
-              >
-                {assets[activeFullbodyKey] && (
-                  <img
-                    src={assets[activeFullbodyKey]}
-                    alt={!showCloseUp ? '3D Full-Body Gia Career Strategist' : ''}
-                    aria-hidden={showCloseUp}
-                    draggable={false}
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: '100%',
-                      height: '100%',
-                      objectFit: 'contain',
-                      objectPosition: 'center bottom',
-                      filter: 'drop-shadow(0 8px 14px rgba(28, 36, 33, 0.12))',
-                    }}
-                  />
-                )}
-              </div>
+          {/* LAYER 2: Mid-Background Accent Layer (translateZ(20px)) — Radial Glow & Minimal Geometric Accents */}
+          <div className="gia-layer-mid" aria-hidden="true">
+            <div className="gia-mid-glow" />
+            <div className="gia-mid-ring" />
+            {!spec.compact && (
+              <>
+                <div className="gia-mid-arc" />
+                <div className="gia-mid-diamond" />
+                <div className="gia-mid-dot" />
+              </>
             )}
+          </div>
 
-            {/* LAYER B: CLOSE-UP 3D GIA (Preloaded PNGs -> crisp zero-ghost portrait when coaching) */}
-            <div
-              className={activelyTalking ? 'gia-closeup-talk-motion' : 'gia-sprite-float'}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                zIndex: 4,
-                opacity: showCloseUp ? 1 : 0,
-                visibility: showCloseUp ? 'visible' : 'hidden',
-                transform: showCloseUp ? 'scale(1)' : 'scale(0.94)',
-                transition: 'opacity 0.28s ease-out, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.28s',
-                userSelect: 'none',
-                pointerEvents: 'none',
-              }}
-            >
-              {assets[activeCloseupKey] && (
-                <img
-                  src={assets[activeCloseupKey]}
-                  alt={showCloseUp ? '3D Close-Up Gia Career Strategist' : ''}
-                  aria-hidden={!showCloseUp}
-                  draggable={false}
+          {/* LAYER 3: Main Avatar Layer (translateZ(55px)) — Out-of-Bounds Top Pop-Out + 4s Idle Float */}
+          <div className="gia-layer-avatar">
+            <div className="gia-avatar-float">
+              {activeVideo ? (
+                <video
+                  src={activeVideo}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
                   style={{
-                    position: 'absolute',
-                    inset: 0,
-                    width: dims.round ? '106%' : '108%',
-                    height: dims.round ? '106%' : '108%',
-                    left: dims.round ? '-3%' : '-4%',
-                    top: dims.round ? '1%' : '-2%',
-                    objectFit: 'contain',
-                    objectPosition: 'center bottom',
-                    filter: 'drop-shadow(0 8px 14px rgba(28, 36, 33, 0.12))',
+                    width: '100%',
+                    height: '100%',
+                    objectFit: 'cover',
+                    objectPosition: 'center 12%',
+                    borderRadius: spec.radius,
+                    display: 'block',
                   }}
+                />
+              ) : (
+                <img
+                  src={avatarSrc}
+                  alt="Gia Career Strategist"
+                  draggable={false}
+                  className="gia-avatar-cutout"
+                  style={
+                    useFullBody
+                      ? { width: 'auto', height: '122%', maxWidth: 'none' }
+                      : { width: `${spec.portraitWidthPct || 124}%`, height: 'auto', maxWidth: 'none' }
+                  }
                 />
               )}
             </div>
-          </>
-        )}
+          </div>
 
-        {/* Subtle Speaking Pulse Dots */}
-        {activelyTalking && !dims.round && (
+          {/* LAYER 4: Foreground Specular Glare Layer (translateZ(75px)) — Diagonal Sheen + Crisp 1px Inner Border */}
           <div
+            className={`gia-layer-glare ${activelyTalking || state === 'thinking' ? 'gia-aura-pulse' : ''}`}
             aria-hidden="true"
-            className="gia-sound-bars"
-            style={{
-              position: 'absolute',
-              bottom: 10,
-              right: 12,
-              zIndex: 7,
-              display: 'flex',
-              alignItems: 'flex-end',
-              gap: 3,
-              padding: '5px 8px',
-              borderRadius: 999,
-              background: 'rgba(255, 253, 251, 0.92)',
-              border: '1px solid rgba(143, 61, 86, 0.25)',
-            }}
           >
-            <span className="gia-bar gia-bar-1" />
-            <span className="gia-bar gia-bar-2" />
-            <span className="gia-bar gia-bar-3" />
+            <div className="gia-glare-sheen" />
           </div>
-        )}
 
-        {/* Encouraging Dance-Break Micro-Bubble */}
-        {danceQuip && !dims.round && (
-          <div
-            style={{
-              position: 'absolute',
-              bottom: 10,
-              left: 10,
-              right: 10,
-              zIndex: 8,
-              padding: '7px 10px',
-              borderRadius: 12,
-              background: 'rgba(28, 36, 33, 0.92)',
-              color: '#FAF6F2',
-              fontSize: '0.72rem',
-              lineHeight: 1.35,
-              textAlign: 'center',
-              boxShadow: '0 8px 18px rgba(0,0,0,0.18)',
-            }}
-          >
-            {danceQuip}
-          </div>
-        )}
+          {/* Subtle Speaking Audio-Pulse Indicator when Coaching */}
+          {activelyTalking && !spec.compact && (
+            <div
+              aria-hidden="true"
+              style={{
+                position: 'absolute',
+                bottom: 12,
+                right: 12,
+                transform: `translateZ(${spec.zGlare + 6}px)`,
+                display: 'flex',
+                alignItems: 'flex-end',
+                gap: 3,
+                padding: '5px 8px',
+                borderRadius: 999,
+                background: 'rgba(255, 253, 251, 0.92)',
+                border: '1px solid rgba(143, 61, 86, 0.24)',
+                boxShadow: '0 4px 12px rgba(28, 36, 33, 0.08)',
+                pointerEvents: 'none',
+              }}
+            >
+              <span className="gia-bar gia-bar-1" />
+              <span className="gia-bar gia-bar-2" />
+              <span className="gia-bar gia-bar-3" />
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Status Badge & Interactive Controls (Dance Break + Camera Toggle) */}
-      {(showBadge || caption || (allowCameraToggle && supportsFullBody)) && (
+      {/* Minimal, Uncluttered Footer Pill & Optional Framing Switch */}
+      {(showBadge || caption || (allowCameraToggle && !spec.compact)) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
           {(showBadge || caption) && (
             <span
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: 5,
+                gap: 6,
                 fontSize: '0.72rem',
                 fontWeight: 700,
-                color: danceActive ? '#845A1A' : state === 'celebrating' ? '#2D6A4F' : '#8F3D56',
-                background: danceActive ? '#FAF4E8' : state === 'celebrating' ? '#EDF6F1' : '#F8EEF2',
-                border: `1px solid ${danceActive ? '#E8D6B5' : state === 'celebrating' ? '#C7E3D4' : '#E3CCD5'}`,
-                padding: '3px 10px',
+                color: statusAccent.color,
+                background: statusAccent.bg,
+                border: `1px solid ${statusAccent.border}`,
+                padding: '4px 11px',
                 borderRadius: 999,
                 whiteSpace: 'nowrap',
               }}
@@ -579,55 +414,31 @@ export default function GiaCartoonAvatar({
                   width: 6,
                   height: 6,
                   borderRadius: '50%',
-                  background: danceActive ? '#C89B54' : state === 'celebrating' ? '#2D6A4F' : state === 'thinking' ? '#C89B54' : '#8F3D56',
+                  background: statusAccent.dot,
                   display: 'inline-block',
                 }}
               />
-              {danceActive ? stateLabel : caption || stateLabel}
+              {caption || stateLabel}
             </span>
           )}
-          {allowCameraToggle && supportsFullBody && (
-            <>
-              <button
-                type="button"
-                onClick={() => triggerDanceBreak(5400)}
-                style={{
-                  fontSize: '0.68rem',
-                  fontWeight: 700,
-                  color: '#845A1A',
-                  background: '#FAF4E8',
-                  border: '1px solid #E8D6B5',
-                  borderRadius: 999,
-                  padding: '3px 9px',
-                  cursor: 'pointer',
-                }}
-              >
-                ✦ Dance
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsDancing(false);
-                  setDanceQuip('');
-                  setCameraOverride((prev) =>
-                    prev === 'closeup' ? 'fullbody' : prev === 'fullbody' ? null : 'closeup'
-                  );
-                }}
-                style={{
-                  fontSize: '0.68rem',
-                  fontWeight: 600,
-                  color: 'var(--ink-2)',
-                  background: '#FFFFFF',
-                  border: '1px solid var(--border)',
-                  borderRadius: 999,
-                  padding: '3px 9px',
-                  cursor: 'pointer',
-                }}
-                title="Switch between Full-Body Standing and Close-Up Portrait"
-              >
-                {showCloseUp ? 'Full-Body View' : 'Close-Up'}
-              </button>
-            </>
+          {allowCameraToggle && !spec.compact && (
+            <button
+              type="button"
+              onClick={() => setViewMode((v) => (v === 'portrait' ? 'fullbody' : 'portrait'))}
+              style={{
+                fontSize: '0.68rem',
+                fontWeight: 600,
+                color: 'var(--ink-2)',
+                background: '#FFFFFF',
+                border: '1px solid var(--border)',
+                borderRadius: 999,
+                padding: '4px 10px',
+                cursor: 'pointer',
+              }}
+              title="Toggle between Portrait Pop-Out and Full-Body Card"
+            >
+              {useFullBody ? 'Portrait Pop-Out' : 'Full-Body'}
+            </button>
           )}
         </div>
       )}

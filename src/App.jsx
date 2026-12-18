@@ -1439,7 +1439,7 @@ export default function App() {
                   customAssets={customAvatarAssets}
                   showBadge
                   allowCameraToggle
-                  caption={uploadBusy ? 'Reading your resume calmly...' : 'Hover or click Gia to dance ✦'}
+                  caption={uploadBusy ? 'Reading your resume calmly...' : 'Tilt card in 3D ✦'}
                 />
                 <div style={{ flex: '1 1 360px', minWidth: 0 }}>
                   <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 9 }}>
@@ -1466,8 +1466,8 @@ export default function App() {
                   </h1>
                   <p style={{ fontSize: '0.92rem', color: 'var(--ink-2)', marginTop: 9, lineHeight: 1.6 }}>
                     {state.resume.isSample
-                      ? 'Built for the nights you are mentally too drained to format another bullet or sift through 200 noisy listings. Upload your PDF, Word (.docx), or TXT resume once — StrateGia rates reputable employers, tailors truthful human resumes, and coaches you forward at $0.'
-                      : 'Parsed locally into your isolated workspace. Let StrateGia carry the matching, company research, and resume tailoring while you protect your energy — or ask 3D Gia any career question.'}
+                      ? 'Built for the nights you are mentally too drained to format another bullet or sift through 200 noisy listings. Upload your PDF, Word (.docx), or TXT resume once — StrateGia rates reputable employers, tailors truthful human resumes, and coaches you forward calmly.'
+                      : 'Parsed locally into your isolated workspace. Let StrateGia carry the matching, company research, and resume tailoring while you protect your energy — or ask Gia any career question.'}
                   </p>
                   <div style={{ display: 'flex', gap: 9, flexWrap: 'wrap', alignItems: 'center', marginTop: 16 }}>
                     <button

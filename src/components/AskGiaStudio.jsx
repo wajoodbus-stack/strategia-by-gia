@@ -161,7 +161,7 @@ export default function AskGiaStudio({
       <div className="explain-box">
         <div className="explain-kicker">Step 2 · Calm Career Clarity</div>
         <p className="explain-text">
-          Ask <strong>3D Gia</strong> any career question — whether it is a broad question like <em>"What other careers should I consider transitioning to if AI automates parts of my work?"</em> or a tailored roadmap grounded in your verified resume ({domain.label}). Hover or click over Gia for an interactive dance break; when answering, she smoothly zooms into her close-up portrait.
+          Ask <strong>Gia</strong> any career question — whether it is a broad question like <em>"What other careers should I consider transitioning to if AI automates parts of my work?"</em> or a tailored roadmap grounded in your verified resume ({domain.label}). Glide your cursor over Gia's 3D parallax card for interactive depth as she coaches you step by step.
         </p>
       </div>
 
