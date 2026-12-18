@@ -67,12 +67,16 @@ function pdfSafe(s) {
     .trim();
 }
 
-export function exportResumePdf(resume, packet, layoutOverride = null) {
+export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
   const d = buildExportData(resume, packet, layoutOverride);
   const spec = d.templateSpec;
-  const font = spec.pdfFont || 'helvetica';
+
+  const headingFont = spec.fontFamily === 'serif' || spec.fontFamily === 'mixed' ? 'times' : 'helvetica';
+  const bodyFont = spec.fontFamily === 'serif' ? 'times' : 'helvetica';
+  const metaFont = spec.fontFamily === 'monoAccent' ? 'courier' : bodyFont;
   const isCentered = spec.headerAlign === 'center';
   const [ar, ag, ab] = spec.accentRgb || [26, 31, 44];
+  const [tr, tg, tb] = spec.tintRgb || [243, 244, 246];
   const compact = Boolean(spec.compact);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter', compress: true });
@@ -80,83 +84,157 @@ export function exportResumePdf(resume, packet, layoutOverride = null) {
 
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
-  const mX = compact ? 36 : 44;
+  const mX = compact ? 38 : 46;
   const maxW = pageW - mX * 2;
-  const lineH = compact ? 11.1 : 12.2;
-  let y = compact ? 36 : 46;
+  const lineH = compact ? 11.2 : 12.4;
+  const bottomMargin = compact ? 38 : 46;
+  let y = compact ? 38 : 46;
 
   const ensure = (h) => {
-    if (y + h > pageH - (compact ? 34 : 44)) {
+    if (y + h > pageH - bottomMargin) {
       doc.addPage();
-      y = compact ? 36 : 46;
+      y = compact ? 38 : 46;
     }
   };
 
-  // Optional clean top architectural band for executive/modern boardroom templates
+  // Top full-bleed architectural stripe for topBand templates
   if (spec.ruleStyle === 'topBand') {
     doc.setFillColor(ar, ag, ab);
     doc.rect(0, 0, pageW, 7, 'F');
+    y += 4;
   }
 
-  // Header
-  doc.setFont(font, 'bold');
-  doc.setFontSize(compact ? 18 : 20);
-  doc.setTextColor(ar, ag, ab);
-  if (isCentered) doc.text(pdfSafe(d.fullName), pageW / 2, y, { align: 'center' });
-  else doc.text(pdfSafe(d.fullName), mX, y);
-  y += compact ? 13 : 15;
+  // Optional soft tinted header banner for headerTint templates
+  const headerStartY = y;
+  const nameText = spec.headerStyle === 'uppercaseTrack' ? pdfSafe(d.fullName).toUpperCase() : pdfSafe(d.fullName);
+  const contactLines = doc.splitTextToSize(pdfSafe(d.contactLine), maxW - (spec.ruleStyle === 'headerTint' ? 20 : 0));
+  const headerEstH =
+    (compact ? 16 : 19) +
+    (d.headline ? (compact ? 13 : 14) : 0) +
+    contactLines.length * (compact ? 10 : 11) +
+    14;
 
+  if (spec.ruleStyle === 'headerTint') {
+    doc.setFillColor(tr, tg, tb);
+    doc.roundedRect(mX - 10, headerStartY - 16, maxW + 20, headerEstH + 8, 4, 4, 'F');
+    doc.setDrawColor(ar, ag, ab);
+    doc.setLineWidth(1.2);
+    doc.line(mX - 10, headerStartY - 16 + headerEstH + 8, pageW - mX + 10, headerStartY - 16 + headerEstH + 8);
+    y += 2;
+  } else if (spec.headerStyle === 'framed') {
+    doc.setDrawColor(ar, ag, ab);
+    doc.setLineWidth(0.9);
+    doc.line(mX, headerStartY - 15, pageW - mX, headerStartY - 15);
+    y += 2;
+  }
+
+  // Candidate Name
+  doc.setFont(headingFont, 'bold');
+  doc.setFontSize(compact ? 17.5 : 19.5);
+  doc.setTextColor(ar, ag, ab);
+  const nameOpts = {
+    ...(isCentered ? { align: 'center' } : {}),
+    ...(spec.headerStyle === 'uppercaseTrack' ? { charSpace: 1.1 } : {}),
+  };
+  doc.text(nameText, isCentered ? pageW / 2 : mX, y, nameOpts);
+  y += compact ? 13.5 : 15.5;
+
+  // Verified Headline
   if (d.headline) {
-    doc.setFont(font, 'normal');
-    doc.setFontSize(compact ? 9.4 : 10);
-    doc.setTextColor(62, 68, 78);
-    if (isCentered) doc.text(pdfSafe(d.headline), pageW / 2, y, { align: 'center' });
-    else doc.text(pdfSafe(d.headline), mX, y);
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(compact ? 9.4 : 10.1);
+    doc.setTextColor(58, 65, 76);
+    doc.text(pdfSafe(d.headline), isCentered ? pageW / 2 : mX, y, isCentered ? { align: 'center' } : undefined);
     y += compact ? 11.5 : 13;
   }
 
-  doc.setFont(font, 'normal');
-  doc.setFontSize(compact ? 8.3 : 8.8);
-  doc.setTextColor(75, 82, 92);
-  if (isCentered) doc.text(pdfSafe(d.contactLine), pageW / 2, y, { align: 'center' });
-  else doc.text(pdfSafe(d.contactLine), mX, y);
-  y += compact ? 8 : 10;
+  // Contact Info Line(s)
+  doc.setFont(metaFont, 'normal');
+  doc.setFontSize(compact ? 8.1 : 8.6);
+  doc.setTextColor(76, 84, 96);
+  doc.text(contactLines, isCentered ? pageW / 2 : mX, y, isCentered ? { align: 'center' } : undefined);
+  y += contactLines.length * (compact ? 9.8 : 10.8) + (compact ? 4 : 6);
 
-  doc.setDrawColor(ar, ag, ab);
-  doc.setLineWidth(spec.ruleStyle === 'double' ? 1.4 : spec.ruleStyle === 'subtle' ? 0.6 : 1.0);
-  doc.line(mX, y, pageW - mX, y);
-  if (spec.ruleStyle === 'double') {
-    doc.setLineWidth(0.5);
-    doc.line(mX, y + 2.5, pageW - mX, y + 2.5);
+  // Header bottom rule (when not headerTint)
+  if (spec.ruleStyle !== 'headerTint' && spec.ruleStyle !== 'minimalNoRule') {
+    doc.setDrawColor(ar, ag, ab);
+    doc.setLineWidth(spec.ruleStyle === 'double' ? 1.35 : spec.ruleStyle === 'subtle' ? 0.55 : 1.0);
+    doc.line(mX, y, pageW - mX, y);
+    if (spec.ruleStyle === 'double') {
+      doc.setLineWidth(0.5);
+      doc.line(mX, y + 2.6, pageW - mX, y + 2.6);
+      y += 2.6;
+    }
+  } else if (spec.ruleStyle === 'headerTint') {
+    y += 4;
   }
   y += compact ? 13 : 16;
 
+  // Section heading renderer supporting all 8 layout styles + orphan protection
   const drawSection = (title) => {
-    ensure(36);
-    doc.setFont(font, 'bold');
-    doc.setFontSize(compact ? 8.9 : 9.4);
+    ensure(54);
+    const label = pdfSafe(title).toUpperCase();
+    doc.setFont(headingFont, 'bold');
+    doc.setFontSize(compact ? 8.8 : 9.4);
     doc.setTextColor(ar, ag, ab);
-    if (spec.ruleStyle === 'leftBar') {
+
+    if (spec.ruleStyle === 'shadedBand') {
+      doc.setFillColor(tr, tg, tb);
+      doc.rect(mX, y - 10, maxW, 14.5, 'F');
       doc.setFillColor(ar, ag, ab);
-      doc.rect(mX, y - 8, 2.8, 10, 'F');
-      doc.text(title.toUpperCase(), mX + 7, y);
-      doc.setDrawColor(210, 214, 220);
+      doc.rect(mX, y - 10, 2.8, 14.5, 'F');
+      doc.text(label, mX + 7, y, { charSpace: 0.5 });
+      y += compact ? 15 : 17;
+    } else if (spec.ruleStyle === 'leftBar') {
+      doc.setFillColor(ar, ag, ab);
+      doc.rect(mX, y - 8.2, 2.8, 10.2, 'F');
+      doc.text(label, mX + 7.5, y, { charSpace: 0.4 });
+      doc.setDrawColor(214, 218, 224);
       doc.setLineWidth(0.5);
-      doc.line(mX, y + 3.5, pageW - mX, y + 3.5);
+      doc.line(mX, y + 3.8, pageW - mX, y + 3.8);
+      y += compact ? 13.5 : 15.5;
+    } else if (spec.ruleStyle === 'minimalNoRule') {
+      doc.text(label, mX, y, { charSpace: 0.9 });
+      y += compact ? 12 : 14;
     } else {
-      doc.text(title.toUpperCase(), mX, y);
-      doc.setDrawColor(spec.ruleStyle === 'subtle' ? 195 : ar, spec.ruleStyle === 'subtle' ? 195 : ag, spec.ruleStyle === 'subtle' ? 195 : ab);
-      doc.setLineWidth(spec.ruleStyle === 'subtle' ? 0.55 : 0.85);
+      doc.text(label, mX, y, { charSpace: 0.5 });
+      doc.setDrawColor(
+        spec.ruleStyle === 'subtle' ? 196 : ar,
+        spec.ruleStyle === 'subtle' ? 200 : ag,
+        spec.ruleStyle === 'subtle' ? 206 : ab
+      );
+      doc.setLineWidth(spec.ruleStyle === 'double' ? 1.15 : spec.ruleStyle === 'subtle' ? 0.55 : 0.85);
       doc.line(mX, y + 3.5, pageW - mX, y + 3.5);
+      if (spec.ruleStyle === 'double') {
+        doc.setLineWidth(0.45);
+        doc.line(mX, y + 5.7, pageW - mX, y + 5.7);
+      }
+      y += compact ? 13.5 : 15.5;
     }
-    y += compact ? 13 : 15;
+  };
+
+  // Vector bullet helper (clean round dot or modern square dot — zero crude ASCII dashes!)
+  const drawBulletLine = (text) => {
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(compact ? 8.5 : 9.1);
+    doc.setTextColor(30, 34, 42);
+    const ls = doc.splitTextToSize(pdfSafe(text), maxW - 13);
+    ensure(ls.length * lineH + 3.5);
+    doc.setFillColor(ar, ag, ab);
+    if (spec.bulletStyle === 'square') {
+      doc.rect(mX + 2, y - 4.4, 2.7, 2.7, 'F');
+    } else {
+      doc.circle(mX + 3.2, y - 3.0, 1.45, 'F');
+    }
+    doc.text(ls, mX + 12, y);
+    y += ls.length * lineH + (compact ? 2.2 : 3.2);
   };
 
   const renderEducation = () => {
     if (!d.education) return;
     drawSection('Education');
-    doc.setFont(font, 'normal');
-    doc.setFontSize(compact ? 8.7 : 9.1);
+    doc.setFont(bodyFont, 'normal');
+    doc.setFontSize(compact ? 8.7 : 9.2);
     doc.setTextColor(32, 36, 44);
     const lines = doc.splitTextToSize(pdfSafe(d.education), maxW);
     ensure(lines.length * lineH + 6);
@@ -167,7 +245,7 @@ export function exportResumePdf(resume, packet, layoutOverride = null) {
   const renderSkills = () => {
     if (d.coreCompetencies.length) {
       drawSection('Core Competencies');
-      doc.setFont(font, 'normal');
+      doc.setFont(bodyFont, 'normal');
       doc.setFontSize(compact ? 8.6 : 9.1);
       doc.setTextColor(32, 36, 44);
       const lines = doc.splitTextToSize(pdfSafe(d.coreCompetencies.join('  |  ')), maxW);
@@ -177,10 +255,10 @@ export function exportResumePdf(resume, packet, layoutOverride = null) {
     }
     if (d.technicalProficiencies.length) {
       drawSection('Technical Proficiencies');
-      doc.setFont(font, 'normal');
-      doc.setFontSize(compact ? 8.6 : 9);
+      doc.setFont(bodyFont, 'normal');
+      doc.setFontSize(compact ? 8.5 : 9.0);
       doc.setTextColor(32, 36, 44);
-      const lines = doc.splitTextToSize(pdfSafe(d.technicalProficiencies.join(' | ')), maxW);
+      const lines = doc.splitTextToSize(pdfSafe(d.technicalProficiencies.join('  |  ')), maxW);
       ensure(lines.length * lineH + 6);
       doc.text(lines, mX, y);
       y += lines.length * lineH + (compact ? 6 : 9);
@@ -189,26 +267,18 @@ export function exportResumePdf(resume, packet, layoutOverride = null) {
 
   if (d.summary) {
     drawSection(spec.summaryTitle || 'Professional Summary');
-    doc.setFont(font, 'normal');
+    doc.setFont(bodyFont, 'normal');
     doc.setFontSize(compact ? 8.8 : 9.3);
     doc.setTextColor(32, 36, 44);
     const lines = doc.splitTextToSize(pdfSafe(d.summary), maxW);
+    ensure(lines.length * lineH + 6);
     doc.text(lines, mX, y);
     y += lines.length * lineH + (compact ? 7 : 10);
   }
 
   if (spec.showHighlights && d.keyHighlights.length) {
     drawSection('Selected Impact Highlights');
-    doc.setFont(font, 'normal');
-    doc.setFontSize(compact ? 8.6 : 9.1);
-    doc.setTextColor(30, 34, 42);
-    for (const h of d.keyHighlights) {
-      const ls = doc.splitTextToSize(pdfSafe(h), maxW - 12);
-      ensure(ls.length * lineH + 4);
-      doc.text('-', mX + 1, y);
-      doc.text(ls, mX + 11, y);
-      y += ls.length * lineH + 2.5;
-    }
+    for (const h of d.keyHighlights) drawBulletLine(h);
     y += compact ? 4 : 7;
   }
 
@@ -216,8 +286,8 @@ export function exportResumePdf(resume, packet, layoutOverride = null) {
 
   if (d.certifications.length) {
     drawSection('Certifications & Credentials');
-    doc.setFont(font, 'bold');
-    doc.setFontSize(compact ? 8.7 : 9.1);
+    doc.setFont(bodyFont, 'bold');
+    doc.setFontSize(compact ? 8.6 : 9.1);
     doc.setTextColor(32, 36, 44);
     const lines = doc.splitTextToSize(pdfSafe(d.certifications.join('   |   ')), maxW);
     ensure(lines.length * lineH + 6);
@@ -231,43 +301,60 @@ export function exportResumePdf(resume, packet, layoutOverride = null) {
     drawSection(spec.experienceTitle || 'Work Experience');
     for (const r of d.roles) {
       ensure(48);
-      doc.setFont(font, 'bold');
-      doc.setFontSize(compact ? 9.5 : 10);
-      doc.setTextColor(18, 22, 29);
-      doc.text(pdfSafe(r.role), mX, y);
-      if (r.dates) {
-        doc.setFont(font, 'normal');
-        doc.setFontSize(compact ? 8.4 : 8.9);
-        doc.setTextColor(72, 78, 88);
-        doc.text(pdfSafe(r.dates), pageW - mX, y, { align: 'right' });
-      }
-      y += compact ? 11 : 12.5;
 
-      doc.setFont(font, spec.fontFamily === 'serif' ? 'italic' : 'bold');
+      // Measure dates width so a long job title NEVER collides with right-aligned dates
+      const cleanDates = pdfSafe(r.dates || '');
+      doc.setFont(metaFont, 'normal');
+      doc.setFontSize(compact ? 8.2 : 8.7);
+      const dateW = cleanDates ? doc.getTextWidth(cleanDates) + 14 : 0;
+
+      doc.setFont(bodyFont, 'bold');
+      doc.setFontSize(compact ? 9.5 : 10.1);
+      doc.setTextColor(18, 22, 29);
+      const roleLines = doc.splitTextToSize(pdfSafe(r.role), Math.max(180, maxW - dateW));
+      doc.text(roleLines, mX, y);
+
+      if (cleanDates) {
+        doc.setFont(metaFont, 'normal');
+        doc.setFontSize(compact ? 8.2 : 8.7);
+        doc.setTextColor(76, 84, 96);
+        doc.text(cleanDates, pageW - mX, y, { align: 'right' });
+      }
+      y += roleLines.length * (compact ? 11 : 12.4);
+
+      doc.setFont(bodyFont, spec.fontFamily === 'serif' ? 'italic' : 'bold');
       doc.setFontSize(compact ? 8.8 : 9.2);
       doc.setTextColor(ar, ag, ab);
       doc.text(pdfSafe([r.company, r.location].filter(Boolean).join(', ')), mX, y);
-      y += compact ? 11 : 12.5;
+      y += compact ? 11.2 : 12.6;
 
-      doc.setFont(font, 'normal');
-      doc.setFontSize(compact ? 8.5 : 9);
-      doc.setTextColor(30, 34, 42);
-      for (const b of r.bullets || []) {
-        const ls = doc.splitTextToSize(pdfSafe(b), maxW - 12);
-        ensure(ls.length * lineH + 3);
-        doc.text('-', mX + 1, y);
-        doc.text(ls, mX + 11, y);
-        y += ls.length * lineH + (compact ? 2 : 3);
-      }
-      y += compact ? 5 : 7;
+      for (const b of r.bullets || []) drawBulletLine(b);
+      y += compact ? 5 : 7.5;
     }
   }
 
   if (!spec.skillsTop) renderSkills();
   if (!spec.educationTop) renderEducation();
 
-  triggerBlobDownload(doc.output('blob'), d.pdfFileName);
-  return d.pdfFileName;
+  // Add subtle, polished page numbering ONLY if the resume spans 2+ pages
+  const totalPages = doc.getNumberOfPages();
+  if (totalPages > 1) {
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      doc.setFont(metaFont, 'normal');
+      doc.setFontSize(7.8);
+      doc.setTextColor(125, 132, 142);
+      doc.text(`${pdfSafe(d.fullName)}  |  Page ${p} of ${totalPages}`, pageW - mX, pageH - 20, { align: 'right' });
+    }
+  }
+
+  return { doc, exportData: d };
+}
+
+export function exportResumePdf(resume, packet, layoutOverride = null) {
+  const { doc, exportData } = buildResumePdfDoc(resume, packet, layoutOverride);
+  triggerBlobDownload(doc.output('blob'), exportData.pdfFileName);
+  return exportData.pdfFileName;
 }
 
 export function triggerBlobDownload(blob, filename) {
@@ -304,7 +391,7 @@ function crc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
-function buildZipStore(files) {
+function buildZipBytes(files) {
   const enc = new TextEncoder();
   const local = [];
   const central = [];
@@ -346,9 +433,16 @@ function buildZipStore(files) {
   ev.setUint16(10, files.length, true);
   ev.setUint32(12, csz, true);
   ev.setUint32(16, off, true);
-  return new Blob([...local, ...central, eocd], {
-    type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  });
+
+  const chunks = [...local, ...central, eocd];
+  const totalLen = chunks.reduce((sum, u) => sum + u.length, 0);
+  const out = new Uint8Array(totalLen);
+  let cursor = 0;
+  for (const ch of chunks) {
+    out.set(ch, cursor);
+    cursor += ch.length;
+  }
+  return out;
 }
 
 function xmlEsc(s) {
@@ -360,27 +454,150 @@ function xmlEsc(s) {
     .replace(/'/g, '&apos;');
 }
 
-export function exportResumeDocx(resume, packet, layoutOverride = null) {
+export function buildResumeDocxPackage(resume, packet, layoutOverride = null) {
   const d = buildExportData(resume, packet, layoutOverride);
   const spec = d.templateSpec;
+
   const isSerif = spec.fontFamily === 'serif';
-  const font = isSerif ? 'Georgia' : 'Calibri';
+  const isMixed = spec.fontFamily === 'mixed';
+  const isMonoAccent = spec.fontFamily === 'monoAccent';
+
+  const headingFont = isSerif || isMixed ? 'Georgia' : 'Calibri';
+  const bodyFont = isSerif ? 'Georgia' : 'Calibri';
+  const metaFont = isMonoAccent ? 'Consolas' : bodyFont;
+
   const accentClean = String(spec.accentHex || '#1A1F2C').replace('#', '').toUpperCase();
-  const bodySize = spec.compact ? 18 : 19;
+  const tintClean = String(spec.tintHex || '#F3F4F6').replace('#', '').toUpperCase();
+  const bodySize = spec.compact ? 18 : 20; // half-points (18 = 9pt, 20 = 10pt)
+  const bulletGlyph = spec.bulletStyle === 'square' ? '▪' : '•';
 
-  const run = (text, { bold = false, italic = false, size = bodySize, color = '1F242D' } = {}) =>
-    `<w:r><w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/><w:sz w:val="${size}"/><w:color w:val="${color}"/>${bold ? '<w:b/>' : ''}${italic ? '<w:i/>' : ''}</w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r>`;
+  // US Letter width = 12240 twips; margins left/right = marX -> exact right tab-stop position!
+  const marTop = spec.compact ? 640 : 780;
+  const marX = spec.compact ? 720 : 860;
+  const usableWidthTwips = 12240 - marX * 2;
 
-  const para = (inner, { align = 'left', before = 0, after = spec.compact ? 55 : 75, borderBottom = false, indent = false } = {}) =>
-    `<w:p><w:pPr>${align !== 'left' ? `<w:jc w:val="${align}"/>` : ''}<w:spacing w:before="${before}" w:after="${after}" w:line="${spec.compact ? 232 : 250}" w:lineRule="auto"/>${indent ? '<w:ind w:left="300" w:hanging="160"/>' : ''}${borderBottom ? `<w:pBdr><w:bottom w:val="${spec.ruleStyle === 'double' ? 'double' : 'single'}" w:sz="6" w:space="3" w:color="${accentClean}"/></w:pBdr>` : ''}</w:pPr>${inner}</w:p>`;
+  const run = (text, { bold = false, italic = false, size = bodySize, color = '1F242D', fontName = bodyFont, spacing = 0 } = {}) =>
+    `<w:r><w:rPr><w:rFonts w:ascii="${fontName}" w:hAnsi="${fontName}" w:cs="${fontName}"/><w:sz w:val="${size}"/><w:szCs w:val="${size}"/><w:color w:val="${color}"/>${bold ? '<w:b/>' : ''}${italic ? '<w:i/>' : ''}${spacing ? `<w:spacing w:val="${spacing}"/>` : ''}</w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r>`;
 
-  const sec = (t) => para(run(t.toUpperCase(), { bold: true, size: spec.compact ? 19 : 20, color: accentClean }), { before: spec.compact ? 140 : 180, after: 65, borderBottom: true });
+  const para = (
+    inner,
+    {
+      align = 'left',
+      before = 0,
+      after = spec.compact ? 50 : 72,
+      borderBottom = null,
+      borderTop = null,
+      borderLeft = null,
+      shading = null,
+      indent = false,
+      keepNext = false,
+      rightTab = false,
+    } = {}
+  ) => {
+    const bdrParts = [];
+    if (borderTop) bdrParts.push(`<w:top w:val="${borderTop.val || 'single'}" w:sz="${borderTop.sz || 8}" w:space="${borderTop.space || 4}" w:color="${borderTop.color || accentClean}"/>`);
+    if (borderBottom) bdrParts.push(`<w:bottom w:val="${borderBottom.val || 'single'}" w:sz="${borderBottom.sz || 6}" w:space="${borderBottom.space || 3}" w:color="${borderBottom.color || accentClean}"/>`);
+    if (borderLeft) bdrParts.push(`<w:left w:val="single" w:sz="${borderLeft.sz || 18}" w:space="${borderLeft.space || 6}" w:color="${borderLeft.color || accentClean}"/>`);
+    const pBdr = bdrParts.length ? `<w:pBdr>${bdrParts.join('')}</w:pBdr>` : '';
+    const shd = shading ? `<w:shd w:val="clear" w:color="auto" w:fill="${shading}"/>` : '';
+    const tabs = rightTab ? `<w:tabs><w:tab w:val="right" w:pos="${usableWidthTwips}"/></w:tabs>` : '';
+    return `<w:p><w:pPr>${keepNext ? '<w:keepNext/><w:keepLines/>' : ''}${align !== 'left' ? `<w:jc w:val="${align}"/>` : ''}${tabs}${pBdr}${shd}<w:spacing w:before="${before}" w:after="${after}" w:line="${spec.compact ? 236 : 254}" w:lineRule="auto"/>${indent ? '<w:ind w:left="280" w:hanging="160"/>' : ''}</w:pPr>${inner}</w:p>`;
+  };
+
+  const sec = (t) => {
+    const label = t.toUpperCase();
+    if (spec.ruleStyle === 'shadedBand') {
+      return para(run(` ${label}`, { bold: true, size: spec.compact ? 19 : 20, color: accentClean, fontName: headingFont, spacing: 14 }), {
+        before: spec.compact ? 145 : 185,
+        after: 70,
+        shading: tintClean,
+        borderLeft: { sz: 18, space: 6, color: accentClean },
+        keepNext: true,
+      });
+    }
+    if (spec.ruleStyle === 'leftBar') {
+      return para(run(label, { bold: true, size: spec.compact ? 19 : 20, color: accentClean, fontName: headingFont, spacing: 12 }), {
+        before: spec.compact ? 145 : 185,
+        after: 70,
+        borderLeft: { sz: 18, space: 6, color: accentClean },
+        borderBottom: { val: 'single', sz: 4, space: 3, color: 'D1D5DB' },
+        keepNext: true,
+      });
+    }
+    if (spec.ruleStyle === 'minimalNoRule') {
+      return para(run(label, { bold: true, size: spec.compact ? 18 : 19, color: accentClean, fontName: headingFont, spacing: 20 }), {
+        before: spec.compact ? 150 : 195,
+        after: 60,
+        keepNext: true,
+      });
+    }
+    return para(run(label, { bold: true, size: spec.compact ? 19 : 20, color: accentClean, fontName: headingFont, spacing: 14 }), {
+      before: spec.compact ? 145 : 185,
+      after: 65,
+      borderBottom: {
+        val: spec.ruleStyle === 'double' ? 'double' : 'single',
+        sz: spec.ruleStyle === 'subtle' ? 4 : 6,
+        space: 3,
+        color: spec.ruleStyle === 'subtle' ? 'CBD5E1' : accentClean,
+      },
+      keepNext: true,
+    });
+  };
 
   const parts = [];
   const ha = spec.headerAlign === 'center' ? 'center' : 'left';
-  parts.push(para(run(d.fullName, { bold: true, size: spec.compact ? 33 : 36, color: accentClean }), { align: ha, after: 35 }));
-  if (d.headline) parts.push(para(run(d.headline, { size: 20, color: '4A5260' }), { align: ha, after: 35 }));
-  parts.push(para(run(d.contactLine, { size: 17, color: '555D6B' }), { align: ha, after: 110, borderBottom: true }));
+  const hdrShade = spec.ruleStyle === 'headerTint' ? tintClean : null;
+  const displayName = spec.headerStyle === 'uppercaseTrack' ? d.fullName.toUpperCase() : d.fullName;
+
+  parts.push(
+    para(
+      run(displayName, {
+        bold: true,
+        size: spec.compact ? 34 : 38,
+        color: accentClean,
+        fontName: headingFont,
+        spacing: spec.headerStyle === 'uppercaseTrack' ? 28 : 0,
+      }),
+      {
+        align: ha,
+        after: 30,
+        shading: hdrShade,
+        borderTop:
+          spec.ruleStyle === 'topBand'
+            ? { val: 'single', sz: 24, space: 6, color: accentClean }
+            : spec.headerStyle === 'framed'
+              ? { val: 'single', sz: 6, space: 6, color: accentClean }
+              : null,
+        keepNext: true,
+      }
+    )
+  );
+  if (d.headline) {
+    parts.push(
+      para(run(d.headline, { size: 20, color: '4A5260', fontName: bodyFont }), {
+        align: ha,
+        after: 30,
+        shading: hdrShade,
+        keepNext: true,
+      })
+    );
+  }
+  parts.push(
+    para(run(d.contactLine, { size: 17, color: '555D6B', fontName: metaFont }), {
+      align: ha,
+      after: 105,
+      shading: hdrShade,
+      borderBottom:
+        spec.ruleStyle === 'minimalNoRule'
+          ? null
+          : {
+              val: spec.ruleStyle === 'double' ? 'double' : 'single',
+              sz: spec.ruleStyle === 'subtle' ? 4 : 8,
+              space: 5,
+              color: spec.ruleStyle === 'subtle' ? 'CBD5E1' : accentClean,
+            },
+    })
+  );
 
   const pushEdu = () => {
     if (!d.education) return;
@@ -394,7 +611,7 @@ export function exportResumeDocx(resume, packet, layoutOverride = null) {
     }
     if (d.technicalProficiencies.length) {
       parts.push(sec('Technical Proficiencies'));
-      parts.push(para(run(d.technicalProficiencies.join(' | '), { size: bodySize - 1 })));
+      parts.push(para(run(d.technicalProficiencies.join('  |  '), { size: bodySize - 1 })));
     }
   };
 
@@ -404,7 +621,14 @@ export function exportResumeDocx(resume, packet, layoutOverride = null) {
   }
   if (spec.showHighlights && d.keyHighlights.length) {
     parts.push(sec('Selected Impact Highlights'));
-    for (const h of d.keyHighlights) parts.push(para(run('•  ' + h, { size: bodySize }), { indent: true, after: 40 }));
+    for (const h of d.keyHighlights) {
+      parts.push(
+        para(run(`${bulletGlyph}  `, { bold: true, size: bodySize - 1, color: accentClean }) + run(h, { size: bodySize }), {
+          indent: true,
+          after: 40,
+        })
+      );
+    }
   }
   if (spec.educationTop) pushEdu();
   if (d.certifications.length) {
@@ -416,29 +640,68 @@ export function exportResumeDocx(resume, packet, layoutOverride = null) {
   if (d.roles.length) {
     parts.push(sec(spec.experienceTitle || 'Work Experience'));
     for (const r of d.roles) {
-      parts.push(para(run(r.role, { bold: true, size: bodySize + 1, color: '14181F' }) + run(`   |   ${r.dates || ''}`, { size: bodySize - 1, color: '555D6B' }), { before: 95, after: 18 }));
-      parts.push(para(run([r.company, r.location].filter(Boolean).join(', '), { italic: isSerif, bold: !isSerif, size: bodySize, color: accentClean }), { after: 45 }));
-      for (const b of r.bullets || []) parts.push(para(run('•  ' + b, { size: bodySize - 1 }), { indent: true, after: 36 }));
+      // True flush-right tab stop puts Job Title on left and Dates flush-right on the exact same line!
+      const titleAndDates =
+        run(r.role, { bold: true, size: bodySize + 1, color: '14181F', fontName: bodyFont }) +
+        (r.dates
+          ? `<w:r><w:tab/></w:r>` + run(r.dates, { size: bodySize - 2, color: '555D6B', fontName: metaFont })
+          : '');
+      parts.push(para(titleAndDates, { before: 100, after: 18, rightTab: true, keepNext: true }));
+      parts.push(
+        para(
+          run([r.company, r.location].filter(Boolean).join(', '), {
+            italic: isSerif,
+            bold: !isSerif,
+            size: bodySize - 1,
+            color: accentClean,
+            fontName: bodyFont,
+          }),
+          { after: 45, keepNext: true }
+        )
+      );
+      for (const b of r.bullets || []) {
+        parts.push(
+          para(run(`${bulletGlyph}  `, { bold: true, size: bodySize - 2, color: accentClean }) + run(b, { size: bodySize - 1 }), {
+            indent: true,
+            after: 38,
+          })
+        );
+      }
     }
   }
   if (!spec.skillsTop) pushSkills();
   if (!spec.educationTop) pushEdu();
 
-  const mar = spec.compact ? 620 : 760;
-  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${parts.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="${mar}" w:right="${mar + 80}" w:bottom="${mar}" w:left="${mar + 80}"/></w:sectPr></w:body></w:document>`;
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
+  const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${parts.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="${marTop}" w:right="${marX}" w:bottom="${marTop}" w:left="${marX}"/></w:sectPr></w:body></w:document>`;
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${bodyFont}" w:hAnsi="${bodyFont}" w:cs="${bodyFont}"/><w:sz w:val="${bodySize}"/><w:szCs w:val="${bodySize}"/><w:color w:val="1F242D"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style></w:styles>`;
+  const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`;
   const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${xmlEsc(d.documentTitle)}</dc:title><dc:creator>${xmlEsc(d.fullName)}</dc:creator></cp:coreProperties>`;
 
-  const blob = buildZipStore([
+  const bytes = buildZipBytes([
     { name: '[Content_Types].xml', content: contentTypes },
     { name: '_rels/.rels', content: rels },
     { name: 'docProps/core.xml', content: coreXml },
     { name: 'word/document.xml', content: docXml },
+    { name: 'word/styles.xml', content: stylesXml },
+    { name: 'word/_rels/document.xml.rels', content: docRelsXml },
   ]);
 
-  triggerBlobDownload(blob, d.docxFileName);
-  return d.docxFileName;
+  return {
+    bytes,
+    blob: new Blob([bytes], {
+      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }),
+    exportData: d,
+    docXml,
+  };
+}
+
+export function exportResumeDocx(resume, packet, layoutOverride = null) {
+  const { blob, exportData } = buildResumeDocxPackage(resume, packet, layoutOverride);
+  triggerBlobDownload(blob, exportData.docxFileName);
+  return exportData.docxFileName;
 }
 
 export function buildPlainAtsText(resume, packet, layoutOverride = null) {
@@ -457,18 +720,16 @@ export function buildPlainAtsText(resume, packet, layoutOverride = null) {
     if (d.coreCompetencies.length) lines.push('CORE COMPETENCIES', d.coreCompetencies.join(' | '), '');
     if (d.technicalProficiencies.length) lines.push('TECHNICAL PROFICIENCIES', d.technicalProficiencies.join(' | '), '');
   }
-  if (d.roles.length) {
-    lines.push((spec.experienceTitle || 'WORK EXPERIENCE').toUpperCase());
-    for (const r of d.roles) {
-      lines.push(`${r.role} | ${[r.company, r.location].filter(Boolean).join(', ')} | ${r.dates || ''}`);
-      for (const b of r.bullets || []) lines.push(`- ${b}`);
-      lines.push('');
-    }
-  }
+  lines.push((spec.experienceTitle || 'WORK EXPERIENCE').toUpperCase());
+  d.roles.forEach((r) => {
+    lines.push(`${r.role} | ${[r.company, r.location].filter(Boolean).join(', ')} | ${r.dates}`);
+    (r.bullets || []).forEach((b) => lines.push(`- ${b}`));
+    lines.push('');
+  });
   if (!spec.skillsTop) {
     if (d.coreCompetencies.length) lines.push('CORE COMPETENCIES', d.coreCompetencies.join(' | '), '');
     if (d.technicalProficiencies.length) lines.push('TECHNICAL PROFICIENCIES', d.technicalProficiencies.join(' | '), '');
   }
-  if (!spec.educationTop && d.education) lines.push('EDUCATION', d.education);
-  return lines.join('\n').trim();
+  if (!spec.educationTop && d.education) lines.push('EDUCATION', d.education, '');
+  return lines.filter((x) => x !== undefined && x !== null).join('\n').trim();
 }

@@ -54,7 +54,7 @@ export const STRATEGIA_MARKETING_PLAN = {
     {
       pillar: '4. Executive Polish & Honest Grading',
       headline: 'Every final resume is graded, formatted, and interview-ready.',
-      proof: '20 recruiter-approved ATS templates, unified Gia Resume Score, live 1-page trimming, and clean PDF/Word exports.',
+      proof: '40 recruiter-approved ATS templates, unified Gia Resume Score, live 1-page trimming, and clean PDF/Word exports.',
     },
   ],
   uiRedesignDirective: {
@@ -168,12 +168,12 @@ export const LAUNCH_CAMPAIGNS = [
   {
     channel: 'LinkedIn Empathy Launch Post',
     hook: 'The hardest part of losing a job isn\'t writing a resume. It\'s having zero mental energy left to think about it.',
-    body: `When you are laid off or quietly burning out, staring at 40 open job tabs and trying to rewrite every bullet point feels impossible.\n\nThat is why StrateGia exists: a calm, quiet-luxury career sanctuary built to carry the heavy mental lifting for you.\n\n1. Upload your resume once — StrateGia maps your real strengths, 5-year AI resilience, and hidden career pivots in seconds.\n2. Ask 3D Gia any career question (from "what careers are safe from AI?" to a 90-day recovery plan) without judgment or noise.\n3. Scan 30–75+ real live roles across rated, reputable employers, tailor truth-locked human resumes with zero AI clichés, and export crisp ATS-safe PDF/Word packets.\n4. Pick from 20 recruiter-approved templates with automatic Gia quality grading and live 1-page trimming.\n\nIf a friend in your life is mentally exhausted from job searching right now, send them StrateGia so they can finally exhale.`,
+    body: `When you are laid off or quietly burning out, staring at 40 open job tabs and trying to rewrite every bullet point feels impossible.\n\nThat is why StrateGia exists: a calm, quiet-luxury career sanctuary built to carry the heavy mental lifting for you.\n\n1. Upload your resume once — StrateGia maps your real strengths, 5-year AI resilience, and hidden career pivots in seconds.\n2. Ask 3D Gia any career question (from "what careers are safe from AI?" to a 90-day recovery plan) without judgment or noise.\n3. Scan 30–75+ real live roles across rated, reputable employers, tailor truth-locked human resumes with zero AI clichés, and export crisp ATS-safe PDF/Word packets.\n4. Pick from 40 recruiter-approved styles with automatic Gia quality grading and live 1-page trimming.\n\nIf a friend in your life is mentally exhausted from job searching right now, send them StrateGia so they can finally exhale.`,
   },
   {
     channel: 'TikTok / Instagram Reels 30-Second Relief Script',
     hook: 'POV: You are too mentally drained to rewrite one more resume tonight — so you let StrateGia carry the search.',
-    body: `[0-5s · Show full-body 3D Gia standing warmly on calm linen screen] "If job searching has completely fried your brain this week, breathe. Meet StrateGia."\n[6-14s · Drag-and-drop PDF -> instant calm blueprint + 3D Gia zooms in to speak] "Drop your resume once. Ask Gia any career or AI-transition question, and she talks you through real options without corporate fluff."\n[15-23s · Tab 3 + Tab 4 side-by-side human bullets] "It finds real 80%+ matches across rated employers and tailors your resume using ONLY your real facts — zero robotic AI buzzwords."\n[24-30s · Clean PDF export + Share Relief button] "20 recruiter-approved templates, graded in seconds. Send this to a friend who needs a breather tonight."`,
+    body: `[0-5s · Show full-body 3D Gia standing warmly on calm linen screen] "If job searching has completely fried your brain this week, breathe. Meet StrateGia."\n[6-14s · Drag-and-drop PDF -> instant calm blueprint + 3D Gia zooms in to speak] "Drop your resume once. Ask Gia any career or AI-transition question, and she talks you through real options without corporate fluff."\n[15-23s · Tab 3 + Tab 4 side-by-side human bullets] "It finds real 80%+ matches across rated employers and tailors your resume using ONLY your real facts — zero robotic AI buzzwords."\n[24-30s · Clean PDF export + Share Relief button] "40 recruiter-approved styles, graded in seconds. Send this to a friend who needs a breather tonight."`,
   },
   {
     channel: 'Instagram / LinkedIn 5-Slide Relief Carousel',

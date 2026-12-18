@@ -25,6 +25,8 @@ import {
   Link2,
   Plus,
   Trash2,
+  RotateCcw,
+  GitMerge,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
@@ -197,39 +199,53 @@ function AtsResumePreview({ resume, packet, layoutOverride = null }) {
   const spec = d.templateSpec;
   const isSerif = spec.fontFamily === 'serif';
   const isMixed = spec.fontFamily === 'mixed';
+  const isMonoAccent = spec.fontFamily === 'monoAccent';
   const bodyFont = isSerif
     ? "Georgia, 'Times New Roman', serif"
     : "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
   const headingFont = isSerif || isMixed
     ? "Georgia, 'Times New Roman', serif"
     : "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const metaFont = isMonoAccent
+    ? "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
+    : bodyFont;
   const accent = spec.accentHex || '#1A1F2C';
+  const tint = spec.tintHex || '#F5F7FA';
   const compact = Boolean(spec.compact);
+  const rule = spec.ruleStyle || 'solid';
+  const headerStyle = spec.headerStyle || 'classic';
+  const isHeaderTint = rule === 'headerTint';
+  const isShadedBand = rule === 'shadedBand';
+  const isMinimalNoRule = rule === 'minimalNoRule';
+  const bulletListType = spec.bulletStyle === 'square' ? 'square' : 'disc';
 
   const secStyle = {
     fontFamily: headingFont,
-    fontSize: compact ? '8.7pt' : '9.2pt',
+    fontSize: compact ? '8.6pt' : '9.1pt',
     fontWeight: 700,
     textTransform: 'uppercase',
-    letterSpacing: '0.08em',
+    letterSpacing: isMinimalNoRule ? '0.12em' : '0.08em',
     color: accent,
     margin: compact ? '11px 0 5px' : '15px 0 7px',
-    paddingBottom: 3,
-    paddingLeft: spec.ruleStyle === 'leftBar' ? 8 : 0,
-    borderLeft: spec.ruleStyle === 'leftBar' ? `3px solid ${accent}` : 'none',
+    padding: isShadedBand ? '4px 9px' : rule === 'leftBar' ? '1px 0 3px 8px' : '0 0 3px 0',
+    background: isShadedBand ? tint : 'transparent',
+    borderRadius: isShadedBand ? 2 : 0,
+    borderLeft: rule === 'leftBar' || isShadedBand ? `3px solid ${accent}` : 'none',
     borderBottom:
-      spec.ruleStyle === 'double'
-        ? `2.5px double ${accent}`
-        : spec.ruleStyle === 'subtle'
-          ? '1px solid #CBD5E1'
-          : `1.25px solid ${accent}`,
+      isShadedBand || isMinimalNoRule
+        ? 'none'
+        : rule === 'double'
+          ? `3px double ${accent}`
+          : rule === 'subtle' || rule === 'headerTint'
+            ? '1px solid #CBD5E1'
+            : `1.25px solid ${accent}`,
   };
 
   const renderEducation = () =>
     d.education ? (
       <section>
         <h3 style={secStyle}>Education</h3>
-        <p>{d.education}</p>
+        <p style={{ margin: '0 0 4px' }}>{d.education}</p>
       </section>
     ) : null;
 
@@ -238,68 +254,107 @@ function AtsResumePreview({ resume, packet, layoutOverride = null }) {
       {d.coreCompetencies.length > 0 && (
         <section>
           <h3 style={secStyle}>Core Competencies</h3>
-          <p>{d.coreCompetencies.join('  |  ')}</p>
+          <p style={{ margin: '0 0 4px' }}>{d.coreCompetencies.join('  |  ')}</p>
         </section>
       )}
       {d.technicalProficiencies.length > 0 && (
         <section>
           <h3 style={secStyle}>Technical Proficiencies</h3>
-          <p>{d.technicalProficiencies.join(' | ')}</p>
+          <p style={{ margin: '0 0 4px' }}>{d.technicalProficiencies.join(' | ')}</p>
         </section>
       )}
     </>
   );
+
+  const headerBorderBottom =
+    isMinimalNoRule
+      ? '1px solid #E2E8F0'
+      : rule === 'double'
+        ? `3px double ${accent}`
+        : rule === 'subtle'
+          ? '1px solid #CBD5E1'
+          : headerStyle === 'framed'
+            ? `1.25px solid ${accent}`
+            : `1.6px solid ${accent}`;
 
   return (
     <article
       className="ats-paper"
       style={{
         fontFamily: bodyFont,
-        fontSize: compact ? '9.1pt' : '9.8pt',
-        lineHeight: compact ? 1.35 : 1.44,
+        fontSize: compact ? '9.1pt' : '9.75pt',
+        lineHeight: compact ? 1.36 : 1.44,
         padding: compact ? '28px 34px' : '38px 44px',
-        borderTop: spec.ruleStyle === 'topBand' ? `7px solid ${accent}` : '1px solid #d7dce3',
+        borderTop: rule === 'topBand' ? `8px solid ${accent}` : '1px solid #d7dce3',
+        color: '#181C24',
       }}
     >
       <header
         style={{
           textAlign: spec.headerAlign === 'center' ? 'center' : 'left',
-          paddingBottom: compact ? 8 : 10,
-          marginBottom: compact ? 9 : 12,
-          borderBottom:
-            spec.ruleStyle === 'double'
-              ? `2.5px double ${accent}`
-              : spec.ruleStyle === 'subtle'
-                ? '1px solid #cbd5e1'
-                : `1.6px solid ${accent}`,
+          background: isHeaderTint ? tint : 'transparent',
+          margin: isHeaderTint
+            ? compact
+              ? '-28px -34px 12px'
+              : '-38px -44px 14px'
+            : compact
+              ? '0 0 9px'
+              : '0 0 12px',
+          padding: isHeaderTint
+            ? compact
+              ? '22px 34px 14px'
+              : '28px 44px 16px'
+            : headerStyle === 'framed'
+              ? compact
+                ? '10px 0'
+                : '12px 0'
+              : compact
+                ? '0 0 8px'
+                : '0 0 10px',
+          borderTop: headerStyle === 'framed' ? `1.25px solid ${accent}` : 'none',
+          borderBottom: headerBorderBottom,
         }}
       >
         <h2
           style={{
             fontFamily: headingFont,
-            fontSize: compact ? '17pt' : '18.5pt',
+            fontSize: compact ? '16.5pt' : '18.5pt',
             fontWeight: 700,
             color: accent,
+            textTransform: headerStyle === 'uppercaseTrack' ? 'uppercase' : 'none',
+            letterSpacing: headerStyle === 'uppercaseTrack' ? '0.07em' : '0.01em',
             margin: '0 0 3px',
           }}
         >
           {d.fullName}
         </h2>
-        {d.headline && <div style={{ fontSize: compact ? '9.4pt' : '10pt', color: '#374151', marginBottom: 4 }}>{d.headline}</div>}
-        <div style={{ fontSize: compact ? '8.3pt' : '8.8pt', color: '#4b5563' }}>{d.contactLine}</div>
+        {d.headline && (
+          <div style={{ fontSize: compact ? '9.3pt' : '9.9pt', color: '#374151', fontWeight: 500, marginBottom: 4 }}>
+            {d.headline}
+          </div>
+        )}
+        <div
+          style={{
+            fontFamily: metaFont,
+            fontSize: isMonoAccent ? (compact ? '7.8pt' : '8.2pt') : compact ? '8.3pt' : '8.8pt',
+            color: '#4b5563',
+          }}
+        >
+          {d.contactLine}
+        </div>
       </header>
 
       {d.summary && (
         <section>
           <h3 style={secStyle}>{spec.summaryTitle || 'Professional Summary'}</h3>
-          <p>{d.summary}</p>
+          <p style={{ margin: '0 0 4px' }}>{d.summary}</p>
         </section>
       )}
 
       {spec.showHighlights && d.keyHighlights.length > 0 && (
         <section>
           <h3 style={secStyle}>Selected Impact Highlights</h3>
-          <ul style={{ margin: 0, paddingLeft: 18 }}>
+          <ul style={{ margin: 0, paddingLeft: 18, listStyleType: bulletListType }}>
             {d.keyHighlights.map((h, i) => (
               <li key={i} style={{ marginBottom: compact ? 2 : 3 }}>
                 {h}
@@ -314,7 +369,7 @@ function AtsResumePreview({ resume, packet, layoutOverride = null }) {
       {d.certifications.length > 0 && (
         <section>
           <h3 style={secStyle}>Certifications &amp; Credentials</h3>
-          <p>
+          <p style={{ margin: '0 0 4px' }}>
             <strong>{d.certifications.join('   |   ')}</strong>
           </p>
         </section>
@@ -326,9 +381,19 @@ function AtsResumePreview({ resume, packet, layoutOverride = null }) {
         <h3 style={secStyle}>{spec.experienceTitle || 'Work Experience'}</h3>
         {d.roles.map((r, i) => (
           <div key={i} style={{ marginBottom: compact ? 8 : 11 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
-              <strong>{r.role}</strong>
-              <span style={{ fontSize: compact ? '8.4pt' : '8.9pt', color: '#4b5563' }}>{r.dates}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
+              <strong style={{ color: '#111827' }}>{r.role}</strong>
+              <span
+                style={{
+                  fontFamily: metaFont,
+                  fontSize: isMonoAccent ? (compact ? '7.8pt' : '8.2pt') : compact ? '8.4pt' : '8.9pt',
+                  color: '#4b5563',
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                {r.dates}
+              </span>
             </div>
             <div
               style={{
@@ -341,7 +406,7 @@ function AtsResumePreview({ resume, packet, layoutOverride = null }) {
             >
               {[r.company, r.location].filter(Boolean).join(', ')}
             </div>
-            <ul style={{ margin: 0, paddingLeft: 18 }}>
+            <ul style={{ margin: 0, paddingLeft: 18, listStyleType: bulletListType }}>
               {r.bullets.map((b, bi) => (
                 <li key={bi} style={{ marginBottom: compact ? 1.8 : 2.8 }}>
                   {b}
@@ -459,6 +524,7 @@ export default function App() {
     isCurrent: false,
     bulletsText: '',
   });
+  const [resumeUndoStack, setResumeUndoStack] = useState([]);
 
   // Resume Upload & Paste Modal state
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -876,6 +942,95 @@ export default function App() {
     return maxN + 1;
   };
 
+  const pushResumeUndo = (snapshot) => {
+    if (!snapshot) return;
+    setResumeUndoStack((prev) => [snapshot, ...prev].slice(0, 10));
+  };
+
+  const handleUndoResumeEdit = () => {
+    if (!resumeUndoStack.length) return;
+    const [lastResume, ...rest] = resumeUndoStack;
+    setResumeUndoStack(rest);
+    setState((prev) => ({
+      ...prev,
+      resume: lastResume,
+      packets: {},
+      jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, lastResume)).sort((a, b) => b.score - a.score),
+    }));
+    notify('Undid last Master Profile change.');
+  };
+
+  const duplicateCompanyGroups = useMemo(() => {
+    const byCo = new Map();
+    for (const r of state.resume?.experience || []) {
+      const key = String(r.company || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim();
+      if (!key || key.length < 2) continue;
+      if (!byCo.has(key)) byCo.set(key, []);
+      byCo.get(key).push(r);
+    }
+    return [...byCo.entries()]
+      .filter(([, roles]) => roles.length >= 2)
+      .map(([key, roles]) => ({ key, company: roles[0].company, roles }));
+  }, [state.resume?.experience]);
+
+  const handleMergeDuplicateCompany = (companyKey) => {
+    setState((prev) => {
+      const roles = prev.resume?.experience || [];
+      const matching = [];
+      const others = [];
+      let firstIdx = -1;
+      roles.forEach((r, idx) => {
+        const key = String(r.company || '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, ' ')
+          .trim();
+        if (key === companyKey) {
+          if (firstIdx === -1) firstIdx = idx;
+          matching.push(r);
+        } else {
+          others.push(r);
+        }
+      });
+      if (matching.length < 2) return prev;
+      pushResumeUndo(prev.resume);
+      const seen = new Set();
+      const mergedFacts = [];
+      for (const r of matching) {
+        for (const f of r.facts || []) {
+          const k = String(f.text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+          if (k && !seen.has(k)) {
+            seen.add(k);
+            mergedFacts.push(f);
+          }
+        }
+      }
+      const primary = matching[0];
+      const mergedRole = {
+        ...primary,
+        role: primary.role || matching.find((m) => m.role)?.role || 'Role',
+        dates: primary.dates || matching.find((m) => m.dates)?.dates || '',
+        isCurrent: matching.some((m) => m.isCurrent || isCurrentRole(m.dates)),
+        facts: mergedFacts,
+      };
+      const nextExp = [...others];
+      nextExp.splice(Math.min(firstIdx, nextExp.length), 0, mergedRole);
+      const nextResume = normalizeResumeRolesTense({
+        ...prev.resume,
+        experience: nextExp,
+      });
+      return {
+        ...prev,
+        resume: nextResume,
+        packets: {},
+        jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
+      };
+    });
+    notify('Combined duplicate roles into one clean entry (Undo available anytime).');
+  };
+
   const handleAddManualRole = (e) => {
     if (e?.preventDefault) e.preventDefault();
     const roleTitle = newRoleDraft.role.trim();
@@ -891,6 +1046,7 @@ export default function App() {
       .filter(Boolean);
 
     setState((prev) => {
+      pushResumeUndo(prev.resume);
       const startIdx = getNextFactNum(prev.resume);
       const facts = (rawLines.length ? rawLines : [`Owned core ${roleTitle} deliverables and cross-functional coordination at ${companyName}.`]).map(
         (txt, i) => ({
@@ -928,6 +1084,7 @@ export default function App() {
     const txt = String(manualBulletInputs[roleId] || '').trim();
     if (!txt) return notify('Type a bullet point first, then click + Add Bullet.');
     setState((prev) => {
+      pushResumeUndo(prev.resume);
       const nextId = `FACT-${String(getNextFactNum(prev.resume)).padStart(2, '0')}`;
       const nextResume = normalizeResumeRolesTense({
         ...prev.resume,
@@ -959,6 +1116,14 @@ export default function App() {
         ),
       };
     });
+  };
+
+  const handleAddCustomScreeningQuestion = (jobId, newItem) => {
+    if (!newItem?.question) return;
+    updatePacket(jobId, (p) => ({
+      ...p,
+      screeningAnswers: [...(p.screeningAnswers || []), newItem],
+    }));
   };
 
   // Hard free-tier safety shutoff: returns '' while AI session is in cooldown so zero paid calls can ever fire
@@ -1644,7 +1809,7 @@ export default function App() {
                 },
                 {
                   badge: '04 · Executive Polish',
-                  title: '20 Recruiter-Approved Templates',
+                  title: '40 Recruiter-Approved Styles',
                   desc: 'Unified Gia quality grading, live 1-page trimming, and crisp ATS PDF & Word exports ready in minutes.',
                   tone: 'badge-green',
                 },
@@ -1801,12 +1966,15 @@ export default function App() {
             <GiaResumeEditor
               resume={state.resume}
               onUpdateResume={(nextResume) =>
-                setState((prev) => ({
-                  ...prev,
-                  resume: nextResume,
-                  packets: {},
-                  jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
-                }))
+                setState((prev) => {
+                  pushResumeUndo(prev.resume);
+                  return {
+                    ...prev,
+                    resume: nextResume,
+                    packets: {},
+                    jobs: prev.jobs.map((j) => scoreJobAgainstResume(j, nextResume)).sort((a, b) => b.score - a.score),
+                  };
+                })
               }
               onOpenFinalResumes={() => setStep(5)}
               apiKey={effectiveGeminiKey}
@@ -1827,6 +1995,16 @@ export default function App() {
                   </p>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {resumeUndoStack.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      onClick={handleUndoResumeEdit}
+                      title="Revert your last Master Profile or Gia edit"
+                    >
+                      <RotateCcw size={13} /> Undo Last Edit ({resumeUndoStack.length})
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -1839,6 +2017,40 @@ export default function App() {
                   </button>
                 </div>
               </div>
+              {duplicateCompanyGroups.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    padding: '10px 14px',
+                    borderRadius: 12,
+                    background: 'var(--amber-bg)',
+                    border: '1px solid var(--amber-border)',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <div>
+                    <strong style={{ color: 'var(--amber-text)' }}>Duplicate Company Detected:</strong>{' '}
+                    You have multiple entries under{' '}
+                    <strong>{duplicateCompanyGroups.map((g) => `${g.company} (${g.roles.length})`).join(', ')}</strong>. Want to merge their bullets into one clean entry?
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {duplicateCompanyGroups.map((g) => (
+                      <button
+                        key={g.key}
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => handleMergeDuplicateCompany(g.key)}
+                      >
+                        <GitMerge size={12} /> Combine {g.company}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
               <div className="grid-3">
                 {[
                   ['fullName', 'Full Name'],
@@ -3190,13 +3402,13 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: DEDICATED FINAL RESUMES STUDIO (20 ATS TEMPLATES, UNIFIED GIA SCORE & LIVE PAGE TRIMMER) */}
+        {/* TAB 5: DEDICATED FINAL RESUMES STUDIO (40 ATS STYLES, UNIFIED GIA SCORE & LIVE PAGE TRIMMER) */}
         {step === 5 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 5 · Final Resumes, 20 Templates &amp; Live Page-Length Trimmer</div>
+              <div className="explain-kicker">Step 5 · Final Resumes, 40 Styles &amp; Live Page-Length Trimmer</div>
               <p className="explain-text">
-                Inspect your finished resume for <strong>{activeJob.title} at {activeJob.company}</strong>, switch across <strong>20 recruiter-approved ATS templates</strong>, and trim this version cleanly to <strong>1 or 2 pages</strong> right beside the live preview (your Master Profile in Step 1 stays 100% untouched). Download crisp selectable <strong>PDF</strong>, editable <strong>Word (.docx)</strong>, or <strong>ATS Plain Text</strong> anytime.
+                Inspect your finished resume for <strong>{activeJob.title} at {activeJob.company}</strong>, switch across <strong>40 recruiter-approved ATS styles</strong>, and trim this version cleanly to <strong>1 or 2 pages</strong> right beside the live preview (your Master Profile in Step 1 stays 100% untouched). Download crisp selectable <strong>PDF</strong>, editable <strong>Word (.docx)</strong>, or <strong>ATS Plain Text</strong> anytime.
               </p>
             </div>
 
@@ -3538,6 +3750,7 @@ export default function App() {
                   activeJob={activeJob}
                   activePacket={activePacket}
                   onUpdatePacketResponse={handleUpdatePacketResponse}
+                  onAddCustomQuestion={handleAddCustomScreeningQuestion}
                   apiKey={effectiveGeminiKey}
                   model={geminiModel}
                   uid={activeUser.uid}
@@ -3689,6 +3902,7 @@ export default function App() {
               jobs={state.jobs}
               onSelectJob={(id) => setState((prev) => ({ ...prev, activeJobId: id }))}
               onUpdatePacketResponse={handleUpdatePacketResponse}
+              onAddCustomQuestion={handleAddCustomScreeningQuestion}
               apiKey={effectiveGeminiKey}
               model={geminiModel}
               uid={activeUser.uid}

@@ -115,7 +115,7 @@ export default function ShareJobModal({
                 Share or Paste Any Job Link to Tailor Everything
               </h2>
               <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 2, lineHeight: 1.48 }}>
-                Paste a link from LinkedIn or any job site. Gia reads the posting, scores your match, and builds your tailored resume, 20-template exports, Warm Door note, screening answers, and interview prep in one click.
+                Paste a link from LinkedIn or any job site. Gia reads the posting, scores your match, and builds your tailored resume, 40-style PDF &amp; Word exports, Warm Door note, screening answers, and interview prep in one click.
               </p>
             </div>
           </div>

@@ -88,6 +88,9 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'sr', slug: 'BoschGroup', name: 'Bosch' },
   ],
   healthcare: [
+    { ats: 'sr', slug: 'Eurofins', name: 'Eurofins Scientific' },
+    { ats: 'sr', slug: 'AbbVie', name: 'AbbVie' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
     { ats: 'gh', slug: 'flatironhealth', name: 'Flatiron Health' },
     { ats: 'gh', slug: 'natera', name: 'Natera' },
     { ats: 'gh', slug: 'mavenclinic', name: 'Maven Clinic' },
@@ -95,13 +98,19 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'twistbioscience', name: 'Twist Bioscience' },
     { ats: 'gh', slug: 'omadahealth', name: 'Omada Health' },
     { ats: 'gh', slug: 'parsleyhealth', name: 'Parsley Health' },
+    { ats: 'gh', slug: 'zocdoc', name: 'Zocdoc' },
+    { ats: 'gh', slug: 'talkspace', name: 'Talkspace' },
+    { ats: 'gh', slug: 'modernhealth', name: 'Modern Health' },
     { ats: 'lever', slug: 'veeva', name: 'Veeva Systems' },
     { ats: 'lever', slug: 'includedhealth', name: 'Included Health' },
     { ats: 'lever', slug: 'ro', name: 'Ro' },
-    { ats: 'ashby', slug: 'benchling', name: 'Benchling' },
+    { ats: 'ashby', slug: 'headway', name: 'Headway' },
     { ats: 'ashby', slug: 'commure', name: 'Commure' },
     { ats: 'ashby', slug: 'abridge', name: 'Abridge' },
-    { ats: 'sr', slug: 'AbbVie', name: 'AbbVie' },
+    { ats: 'ashby', slug: 'alma', name: 'Alma' },
+    { ats: 'ashby', slug: 'rula', name: 'Rula Health' },
+    { ats: 'ashby', slug: 'virtahealth', name: 'Virta Health' },
+    { ats: 'ashby', slug: 'benchling', name: 'Benchling' },
   ],
   cybersecurity: [
     { ats: 'gh', slug: 'zscaler', name: 'Zscaler' },
@@ -113,6 +122,7 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'netskope', name: 'Netskope' },
     { ats: 'gh', slug: 'chainguard', name: 'Chainguard' },
     { ats: 'gh', slug: 'andurilindustries', name: 'Anduril Industries' },
+    { ats: 'gh', slug: 'verkada', name: 'Verkada' },
     { ats: 'gh', slug: 'gitlab', name: 'GitLab' },
     { ats: 'gh', slug: 'fastly', name: 'Fastly' },
     { ats: 'ashby', slug: 'vanta', name: 'Vanta' },
@@ -124,6 +134,14 @@ export const VERIFIED_ATS_BOARDS = {
   ],
   legal: [
     { ats: 'ashby', slug: 'harvey', name: 'Harvey' },
+    { ats: 'gh', slug: 'aclu', name: 'ACLU' },
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'sr', slug: 'Experian', name: 'Experian' },
+    { ats: 'sr', slug: 'AbbVie', name: 'AbbVie' },
+    { ats: 'sr', slug: 'Colliers', name: 'Colliers' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
+    { ats: 'gh', slug: 'point72', name: 'Point72' },
+    { ats: 'gh', slug: 'janestreet', name: 'Jane Street' },
     { ats: 'gh', slug: 'appian', name: 'Appian' },
     { ats: 'gh', slug: 'purestorage', name: 'Pure Storage' },
     { ats: 'gh', slug: 'vannevarlabs', name: 'Vannevar Labs' },
@@ -137,13 +155,20 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'block', name: 'Block' },
     { ats: 'gh', slug: 'carta', name: 'Carta' },
     { ats: 'gh', slug: 'checkr', name: 'Checkr' },
-    { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
-    { ats: 'sr', slug: 'Experian', name: 'Experian' },
   ],
   finance: [
+    { ats: 'gh', slug: 'janestreet', name: 'Jane Street' },
+    { ats: 'gh', slug: 'point72', name: 'Point72' },
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
+    { ats: 'sr', slug: 'Experian', name: 'Experian' },
+    { ats: 'sr', slug: 'Colliers', name: 'Colliers' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
+    { ats: 'gh', slug: 'altruist', name: 'Altruist' },
+    { ats: 'gh', slug: 'betterment', name: 'Betterment' },
+    { ats: 'gh', slug: 'mercury', name: 'Mercury' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'coinbase', name: 'Coinbase' },
     { ats: 'gh', slug: 'robinhood', name: 'Robinhood' },
@@ -154,16 +179,23 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'sofi', name: 'SoFi' },
     { ats: 'gh', slug: 'carta', name: 'Carta' },
     { ats: 'gh', slug: 'gusto', name: 'Gusto' },
-    { ats: 'gh', slug: 'databricks', name: 'Databricks' },
+    { ats: 'sr', slug: 'AveryDennison', name: 'Avery Dennison' },
     { ats: 'ashby', slug: 'plaid', name: 'Plaid' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'ashby', slug: 'zip', name: 'Zip' },
-    { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'lever', slug: 'coupa', name: 'Coupa' },
-    { ats: 'sr', slug: 'Experian', name: 'Experian' },
   ],
   productOps: [
     { ats: 'gh', slug: 'asana', name: 'Asana' },
+    { ats: 'gh', slug: 'toast', name: 'Toast' },
+    { ats: 'gh', slug: 'sweetgreen', name: 'sweetgreen' },
+    { ats: 'gh', slug: 'peloton', name: 'Peloton' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
+    { ats: 'sr', slug: 'BoschGroup', name: 'Bosch' },
+    { ats: 'sr', slug: 'AveryDennison', name: 'Avery Dennison' },
+    { ats: 'gh', slug: 'lucidmotors', name: 'Lucid Motors' },
+    { ats: 'ashby', slug: 'formenergy', name: 'Form Energy' },
     { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
@@ -172,21 +204,12 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'waymo', name: 'Waymo' },
     { ats: 'gh', slug: 'doordashusa', name: 'DoorDash' },
     { ats: 'gh', slug: 'block', name: 'Block' },
-    { ats: 'gh', slug: 'mongodb', name: 'MongoDB' },
-    { ats: 'gh', slug: 'smartsheet', name: 'Smartsheet' },
-    { ats: 'gh', slug: 'gitlab', name: 'GitLab' },
-    { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
-    { ats: 'gh', slug: 'datadog', name: 'Datadog' },
-    { ats: 'gh', slug: 'dropbox', name: 'Dropbox' },
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
-    { ats: 'gh', slug: 'samsara', name: 'Samsara' },
     { ats: 'ashby', slug: 'snowflake', name: 'Snowflake' },
     { ats: 'ashby', slug: 'notion', name: 'Notion' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
-    { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
-    { ats: 'lever', slug: 'zoox', name: 'Zoox' },
   ],
   engineering: [
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
@@ -199,14 +222,22 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'elastic', name: 'Elastic' },
     { ats: 'gh', slug: 'mongodb', name: 'MongoDB' },
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
-    { ats: 'gh', slug: 'reddit', name: 'Reddit' },
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'gh', slug: 'toast', name: 'Toast' },
+    { ats: 'gh', slug: 'lucidmotors', name: 'Lucid Motors' },
+    { ats: 'sr', slug: 'WesternDigital', name: 'Western Digital' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'ashby', slug: 'linear', name: 'Linear' },
     { ats: 'ashby', slug: 'supabase', name: 'Supabase' },
     { ats: 'ashby', slug: 'temporal', name: 'Temporal' },
-    { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
+    { ats: 'ashby', slug: 'crusoe', name: 'Crusoe' },
   ],
   data: [
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
+    { ats: 'sr', slug: 'Experian', name: 'Experian' },
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'gh', slug: 'point72', name: 'Point72' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
     { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
@@ -215,47 +246,56 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
     { ats: 'gh', slug: 'instacart', name: 'Instacart' },
     { ats: 'gh', slug: 'reddit', name: 'Reddit' },
-    { ats: 'gh', slug: 'coinbase', name: 'Coinbase' },
     { ats: 'gh', slug: 'collibra', name: 'Collibra' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'ashby', slug: 'hex', name: 'Hex' },
-    { ats: 'ashby', slug: 'omni', name: 'Omni' },
-    { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
+    { ats: 'ashby', slug: 'watershed', name: 'Watershed' },
   ],
   marketing: [
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'gh', slug: 'sweetgreen', name: 'sweetgreen' },
+    { ats: 'gh', slug: 'glossier', name: 'Glossier' },
+    { ats: 'gh', slug: 'everlane', name: 'Everlane' },
+    { ats: 'gh', slug: 'peloton', name: 'Peloton' },
+    { ats: 'gh', slug: 'seatgeek', name: 'SeatGeek' },
+    { ats: 'gh', slug: 'axios', name: 'Axios' },
+    { ats: 'gh', slug: 'toast', name: 'Toast' },
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
     { ats: 'gh', slug: 'figma', name: 'Figma' },
     { ats: 'gh', slug: 'asana', name: 'Asana' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
-    { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
     { ats: 'gh', slug: 'duolingo', name: 'Duolingo' },
-    { ats: 'gh', slug: 'reddit', name: 'Reddit' },
     { ats: 'gh', slug: 'pinterest', name: 'Pinterest' },
-    { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
-    { ats: 'gh', slug: 'datadog', name: 'Datadog' },
-    { ats: 'gh', slug: 'gusto', name: 'Gusto' },
     { ats: 'ashby', slug: 'notion', name: 'Notion' },
     { ats: 'ashby', slug: 'writer', name: 'Writer' },
-    { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
-    { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
   ],
   comms: [
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'gh', slug: 'axios', name: 'Axios' },
+    { ats: 'gh', slug: 'voxmedia', name: 'Vox Media' },
+    { ats: 'gh', slug: 'buzzfeed', name: 'BuzzFeed' },
+    { ats: 'gh', slug: 'aclu', name: 'ACLU' },
+    { ats: 'gh', slug: 'glossier', name: 'Glossier' },
+    { ats: 'gh', slug: 'sweetgreen', name: 'sweetgreen' },
+    { ats: 'gh', slug: 'peloton', name: 'Peloton' },
+    { ats: 'gh', slug: 'air', name: 'American Institutes for Research (AIR)' },
+    { ats: 'gh', slug: 'rti', name: 'RTI International' },
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
     { ats: 'gh', slug: 'figma', name: 'Figma' },
-    { ats: 'gh', slug: 'voxmedia', name: 'Vox Media' },
-    { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
-    { ats: 'gh', slug: 'databricks', name: 'Databricks' },
-    { ats: 'gh', slug: 'asana', name: 'Asana' },
-    { ats: 'gh', slug: 'air', name: 'American Institutes for Research (AIR)' },
     { ats: 'gh', slug: 'esri', name: 'Esri' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
     { ats: 'ashby', slug: 'notion', name: 'Notion' },
     { ats: 'ashby', slug: 'writer', name: 'Writer' },
-    { ats: 'ashby', slug: 'elevenlabs', name: 'ElevenLabs' },
   ],
   design: [
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'gh', slug: 'glossier', name: 'Glossier' },
+    { ats: 'gh', slug: 'everlane', name: 'Everlane' },
+    { ats: 'gh', slug: 'peloton', name: 'Peloton' },
+    { ats: 'gh', slug: 'sweetgreen', name: 'sweetgreen' },
     { ats: 'gh', slug: 'figma', name: 'Figma' },
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
@@ -263,103 +303,121 @@ export const VERIFIED_ATS_BOARDS = {
     { ats: 'gh', slug: 'asana', name: 'Asana' },
     { ats: 'gh', slug: 'duolingo', name: 'Duolingo' },
     { ats: 'gh', slug: 'pinterest', name: 'Pinterest' },
-    { ats: 'gh', slug: 'reddit', name: 'Reddit' },
-    { ats: 'gh', slug: 'dropbox', name: 'Dropbox' },
     { ats: 'gh', slug: 'flatironhealth', name: 'Flatiron Health' },
     { ats: 'ashby', slug: 'notion', name: 'Notion' },
     { ats: 'ashby', slug: 'linear', name: 'Linear' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
-    { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
   ],
   hr: [
+    { ats: 'sr', slug: 'AveryDennison', name: 'Avery Dennison' },
+    { ats: 'sr', slug: 'Eurofins', name: 'Eurofins Scientific' },
+    { ats: 'sr', slug: 'AbbVie', name: 'AbbVie' },
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
+    { ats: 'sr', slug: 'Colliers', name: 'Colliers' },
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'gh', slug: 'sweetgreen', name: 'sweetgreen' },
+    { ats: 'gh', slug: 'toast', name: 'Toast' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
     { ats: 'gh', slug: 'gusto', name: 'Gusto' },
     { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
-    { ats: 'gh', slug: 'andurilindustries', name: 'Anduril Industries' },
-    { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
-    { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
-    { ats: 'gh', slug: 'datadog', name: 'Datadog' },
     { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
     { ats: 'gh', slug: 'asana', name: 'Asana' },
-    { ats: 'gh', slug: 'checkr', name: 'Checkr' },
+    { ats: 'ashby', slug: 'handshake', name: 'Handshake' },
     { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
-    { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
     { ats: 'lever', slug: 'palantir', name: 'Palantir' },
   ],
   sales: [
+    { ats: 'gh', slug: 'toast', name: 'Toast' },
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
+    { ats: 'sr', slug: 'Colliers', name: 'Colliers' },
+    { ats: 'sr', slug: 'AveryDennison', name: 'Avery Dennison' },
+    { ats: 'gh', slug: 'verkada', name: 'Verkada' },
+    { ats: 'gh', slug: 'seatgeek', name: 'SeatGeek' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
     { ats: 'gh', slug: 'datadog', name: 'Datadog' },
     { ats: 'gh', slug: 'okta', name: 'Okta' },
-    { ats: 'gh', slug: 'elastic', name: 'Elastic' },
     { ats: 'gh', slug: 'samsara', name: 'Samsara' },
-    { ats: 'gh', slug: 'celonis', name: 'Celonis' },
-    { ats: 'gh', slug: 'zscaler', name: 'Zscaler' },
-    { ats: 'gh', slug: 'rubrik', name: 'Rubrik' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
-    { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
     { ats: 'ashby', slug: 'vanta', name: 'Vanta' },
     { ats: 'ashby', slug: 'harvey', name: 'Harvey' },
   ],
   client: [
+    { ats: 'gh', slug: 'toast', name: 'Toast' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
+    { ats: 'sr', slug: 'Colliers', name: 'Colliers' },
+    { ats: 'ashby', slug: 'handshake', name: 'Handshake' },
+    { ats: 'ashby', slug: 'headway', name: 'Headway' },
     { ats: 'gh', slug: 'asana', name: 'Asana' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'smartsheet', name: 'Smartsheet' },
-    { ats: 'gh', slug: 'figma', name: 'Figma' },
     { ats: 'gh', slug: 'gusto', name: 'Gusto' },
-    { ats: 'gh', slug: 'gitlab', name: 'GitLab' },
     { ats: 'gh', slug: 'samsara', name: 'Samsara' },
-    { ats: 'gh', slug: 'celonis', name: 'Celonis' },
     { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
-    { ats: 'ashby', slug: 'sierra', name: 'Sierra' },
     { ats: 'ashby', slug: 'vanta', name: 'Vanta' },
-    { ats: 'ashby', slug: 'zip', name: 'Zip' },
     { ats: 'lever', slug: 'veeva', name: 'Veeva Systems' },
   ],
   supplyChain: [
+    { ats: 'sr', slug: 'AveryDennison', name: 'Avery Dennison' },
+    { ats: 'sr', slug: 'BoschGroup', name: 'Bosch' },
+    { ats: 'sr', slug: 'WesternDigital', name: 'Western Digital' },
+    { ats: 'gh', slug: 'lucidmotors', name: 'Lucid Motors' },
+    { ats: 'ashby', slug: 'formenergy', name: 'Form Energy' },
+    { ats: 'gh', slug: 'redwoodmaterials', name: 'Redwood Materials' },
+    { ats: 'gh', slug: 'fervoenergy', name: 'Fervo Energy' },
+    { ats: 'ashby', slug: 'helion', name: 'Helion Energy' },
+    { ats: 'ashby', slug: 'crusoe', name: 'Crusoe' },
+    { ats: 'gh', slug: 'sweetgreen', name: 'sweetgreen' },
+    { ats: 'gh', slug: 'everlane', name: 'Everlane' },
     { ats: 'gh', slug: 'flexport', name: 'Flexport' },
     { ats: 'gh', slug: 'project44', name: 'project44' },
     { ats: 'gh', slug: 'samsara', name: 'Samsara' },
     { ats: 'gh', slug: 'andurilindustries', name: 'Anduril Industries' },
     { ats: 'gh', slug: 'spacex', name: 'SpaceX' },
     { ats: 'gh', slug: 'rocketlab', name: 'Rocket Lab' },
-    { ats: 'gh', slug: 'astranis', name: 'Astranis' },
-    { ats: 'gh', slug: 'planetlabs', name: 'Planet Labs' },
-    { ats: 'gh', slug: 'axon', name: 'Axon' },
-    { ats: 'ashby', slug: 'saronic', name: 'Saronic' },
     { ats: 'ashby', slug: 'zip', name: 'Zip' },
     { ats: 'lever', slug: 'zoox', name: 'Zoox' },
   ],
   education: [
+    { ats: 'ashby', slug: 'handshake', name: 'Handshake' },
     { ats: 'gh', slug: 'coursera', name: 'Coursera' },
     { ats: 'gh', slug: 'duolingo', name: 'Duolingo' },
     { ats: 'gh', slug: 'khanacademy', name: 'Khan Academy' },
+    { ats: 'ashby', slug: 'classdojo', name: 'ClassDojo' },
+    { ats: 'gh', slug: 'newsela', name: 'Newsela' },
+    { ats: 'gh', slug: 'clever', name: 'Clever' },
     { ats: 'gh', slug: 'air', name: 'American Institutes for Research (AIR)' },
     { ats: 'gh', slug: 'rti', name: 'RTI International' },
+    { ats: 'gh', slug: 'aclu', name: 'ACLU' },
+    { ats: 'gh', slug: 'codeforamerica', name: 'Code for America' },
     { ats: 'gh', slug: 'navapbc', name: 'Nava Public Benefit Corp' },
-    { ats: 'gh', slug: 'oddball', name: 'Oddball' },
-    { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
-    { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
-    { ats: 'ashby', slug: 'notion', name: 'Notion' },
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'ashby', slug: 'watershed', name: 'Watershed' },
   ],
   general: [
+    { ats: 'sr', slug: 'Eurofins', name: 'Eurofins Scientific' },
+    { ats: 'sr', slug: 'AveryDennison', name: 'Avery Dennison' },
+    { ats: 'sr', slug: 'NielsenIQ', name: 'NielsenIQ' },
+    { ats: 'sr', slug: 'BoschGroup', name: 'Bosch' },
+    { ats: 'sr', slug: 'Colliers', name: 'Colliers' },
+    { ats: 'gh', slug: 'thenewyorktimes', name: 'The New York Times' },
+    { ats: 'gh', slug: 'oscar', name: 'Oscar Health' },
+    { ats: 'gh', slug: 'toast', name: 'Toast' },
+    { ats: 'gh', slug: 'sweetgreen', name: 'sweetgreen' },
+    { ats: 'gh', slug: 'lucidmotors', name: 'Lucid Motors' },
     { ats: 'gh', slug: 'asana', name: 'Asana' },
     { ats: 'gh', slug: 'stripe', name: 'Stripe' },
     { ats: 'gh', slug: 'databricks', name: 'Databricks' },
-    { ats: 'gh', slug: 'anthropic', name: 'Anthropic' },
-    { ats: 'gh', slug: 'scaleai', name: 'Scale AI' },
-    { ats: 'gh', slug: 'cloudflare', name: 'Cloudflare' },
-    { ats: 'gh', slug: 'datadog', name: 'Datadog' },
-    { ats: 'gh', slug: 'airbnb', name: 'Airbnb' },
     { ats: 'gh', slug: 'esri', name: 'Esri' },
     { ats: 'gh', slug: 'axon', name: 'Axon' },
-    { ats: 'ashby', slug: 'openai', name: 'OpenAI' },
+    { ats: 'ashby', slug: 'formenergy', name: 'Form Energy' },
+    { ats: 'ashby', slug: 'handshake', name: 'Handshake' },
     { ats: 'ashby', slug: 'notion', name: 'Notion' },
-    { ats: 'ashby', slug: 'ramp', name: 'Ramp' },
-    { ats: 'lever', slug: 'palantir', name: 'Palantir' },
   ],
 };
 
@@ -373,7 +431,7 @@ const DOMAIN_TITLE_FILTERS = {
   },
   healthcare: {
     includeRx:
-      /\b(clinical|trial|regulatory|healthcare|medical|patient|biotech|pharma|oncology|lab|etmf|edc|ctms|pharmacovigilance|study\s+startup|irb|health\s+operations|care\s+coord|nurse|provider|quality\s+assurance|compliance)\b/i,
+      /\b(clinical|trial|regulatory|healthcare|medical|patient|biotech|pharma|oncology|lab|laboratory|scientist|chemist|biologist|microbiolog|assay|diagnostic|etmf|edc|ctms|pharmacovigilance|study\s+startup|irb|health\s+operations|health\s+plan|care\s+coord|care\s+manager|nurse|therapist|clinician|provider|quality\s+(assurance|control)|gmp|gcp|glp|compliance)\b/i,
     excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b|recruiter)\b/i,
   },
   cybersecurity: {
@@ -383,67 +441,67 @@ const DOMAIN_TITLE_FILTERS = {
   },
   legal: {
     includeRx:
-      /\b(legal|counsel|attorney|paralegal|contracts?\s+(manager|specialist|administrator|counsel)|compliance|privacy|regulatory|governance|policy|ethics|procurement)\b/i,
+      /\b(legal|counsel|attorney|paralegal|litigation|contracts?\s+(manager|specialist|administrator|counsel)|compliance|privacy|regulatory|governance|policy|ethics|procurement|advocacy)\b/i,
     excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b)\b/i,
   },
   finance: {
     includeRx:
-      /\b(finance|financial|fp&a|accounting|accountant|controller|audit|treasury|tax|payroll|billing|revenue\s+operations|risk|underwriting|procurement|deal\s+desk|pricing)\b/i,
+      /\b(finance|financial|fp&a|accounting|accountant|controller|audit|treasury|tax|payroll|billing|revenue\s+operations|risk|underwriting|procurement|deal\s+desk|pricing|investment|portfolio|analyst|asset\s+management|actuar|real\s+estate|valuation|brokerage)\b/i,
     excludeRx: /\b(intern\b|software engineer|recruiter)\b/i,
   },
   productOps: {
     includeRx:
-      /\b(product\s+operations|program\s+manager|project\s+manager|technical\s+program|product\s+manager|business\s+operations|bizops|chief\s+of\s+staff|strategy\s*&\s*ops|operations\s+manager|launch|release\s+manager|agile|scrum|pmo)\b/i,
+      /\b(product\s+operations|program\s+manager|project\s+manager|technical\s+program|product\s+manager|business\s+operations|bizops|chief\s+of\s+staff|strategy\s*&\s*ops|operations\s+manager|regional\s+operations|store\s+operations|field\s+operations|launch|release\s+manager|agile|scrum|pmo)\b/i,
     excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|software engineer|recruiter)\b/i,
   },
   engineering: {
     includeRx:
-      /\b(software\s+engineer|frontend|backend|full[- ]?stack|platform\s+engineer|infrastructure|devops|sre|site\s+reliability|cloud\s+engineer|systems\s+engineer|developer|architect|mobile\s+engineer|ios|android)\b/i,
+      /\b(software\s+engineer|frontend|backend|full[- ]?stack|platform\s+engineer|infrastructure|devops|sre|site\s+reliability|cloud\s+engineer|systems\s+engineer|developer|architect|mobile\s+engineer|ios|android|mechanical\s+engineer|electrical\s+engineer|firmware|embedded)\b/i,
     excludeRx: /\b(intern\b|sales\s+engineer|solutions\s+engineer|account executive|recruiter)\b/i,
   },
   data: {
     includeRx:
-      /\b(data\s+(scientist|analyst|engineer)|analytics|business\s+intelligence|bi\s+engineer|machine\s+learning|quantitative|insights|decision\s+science|statistician)\b/i,
+      /\b(data\s+(scientist|analyst|engineer)|analytics|business\s+intelligence|bi\s+engineer|machine\s+learning|quantitative|insights|market\s+research|consumer\s+insights|decision\s+science|statistician)\b/i,
     excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|recruiter)\b/i,
   },
   marketing: {
     includeRx:
-      /\b(marketing|brand|growth|demand\s+gen|seo|content|copywriter|social\s+media|lifecycle|campaign|events?|communications|creative)\b/i,
+      /\b(marketing|brand|growth|demand\s+gen|seo|content|copywriter|social\s+media|lifecycle|campaign|events?|communications|creative|merchandising|retail\s+marketing|partnerships)\b/i,
     excludeRx: /\b(intern\b|software engineer|recruiter)\b/i,
   },
   comms: {
     includeRx:
-      /\b(communications|public\s+relations|pr\b|editorial|editor|technical\s+writer|writer|content|copywriter|media|press|publications|events?|brand|internal\s+comms)\b/i,
+      /\b(communications|public\s+relations|pr\b|editorial|editor|journalist|reporter|producer|technical\s+writer|writer|content|copywriter|media|press|publications|events?|brand|internal\s+comms|public\s+affairs|advocacy)\b/i,
     excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b)\b/i,
   },
   design: {
     includeRx:
-      /\b(design|designer|ux\b|ui\b|user\s+research|ux\s+research|brand\s+design|creative|design\s+systems|visual|interaction)\b/i,
+      /\b(design|designer|ux\b|ui\b|user\s+research|ux\s+research|brand\s+design|creative|art\s+director|design\s+systems|visual|interaction|packaging|industrial\s+design)\b/i,
     excludeRx: /\b(intern\b|mechanical\s+design|hardware\s+design|chip\s+design|pcb)\b/i,
   },
   hr: {
     includeRx:
-      /\b(people|human\s+resources|hr\b|hrbp|recruit|talent|compensation|benefits|onboarding|learning\s*&\s*development|enablement|workforce|employee\s+relations|hris)\b/i,
+      /\b(people|human\s+resources|hr\b|hrbp|recruit|talent|compensation|benefits|onboarding|learning\s*&\s*development|l&d\b|training|enablement|workforce|employee\s+relations|hris|organizational\s+development)\b/i,
     excludeRx: /\b(intern\b|software engineer)\b/i,
   },
   sales: {
     includeRx:
-      /\b(account\s+executive|sales|business\s+development|partnerships|alliances|revenue|bdr\b|sdr\b|territory|enterprise\s+account|commercial\s+account|deal\s+desk)\b/i,
+      /\b(account\s+executive|sales|business\s+development|partnerships|alliances|revenue|bdr\b|sdr\b|territory|enterprise\s+account|commercial\s+account|deal\s+desk|brokerage|leasing)\b/i,
     excludeRx: /\b(intern\b|software engineer)\b/i,
   },
   client: {
     includeRx:
-      /\b(customer\s+success|client\s+success|implementation|onboarding|account\s+manager|solutions\s+consultant|client\s+services|customer\s+operations|technical\s+account|enablement|deployment\s+strategist)\b/i,
+      /\b(customer\s+success|client\s+success|implementation|onboarding|account\s+manager|solutions\s+consultant|client\s+services|customer\s+operations|technical\s+account|enablement|deployment\s+strategist|member\s+experience|partner\s+success)\b/i,
     excludeRx: /\b(intern\b|software engineer)\b/i,
   },
   supplyChain: {
     includeRx:
-      /\b(supply\s+chain|logistics|procurement|sourcing|buyer|purchasing|inventory|demand\s+planning|operations\s+planner|fulfillment|manufacturing|warehouse|materials|freight)\b/i,
+      /\b(supply\s+chain|logistics|procurement|sourcing|buyer|purchasing|inventory|demand\s+planning|operations\s+planner|fulfillment|manufacturing|plant\s+manager|production\s+(manager|supervisor|planner)|warehouse|materials|freight|quality\s+engineer|ehs|environmental\s+health)\b/i,
     excludeRx: /\b(intern\b|software engineer|account executive)\b/i,
   },
   education: {
     includeRx:
-      /\b(curriculum|instructional|learning|education|research|program\s+(coordinator|manager|officer)|evaluation|community|nonprofit|grant|public\s+sector|policy|training|enablement)\b/i,
+      /\b(curriculum|instructional|learning|education|educator|academic|school|student\s+success|university|campus|research|program\s+(coordinator|manager|officer|director)|evaluation|community|nonprofit|grant|public\s+sector|policy|advocacy|training|enablement)\b/i,
     excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b)\b/i,
   },
   general: {
@@ -673,6 +731,7 @@ export async function fetchDirectAtsJobs({
             id: `sr-${board.slug}-${j.id}`,
             ats: 'SmartRecruiters',
             boardSlug: board.slug,
+            srJobId: j.id,
             source: 'Verified Direct ATS · SmartRecruiters',
             verifiedDirect: true,
             company: j.company?.name || board.name,
@@ -683,7 +742,8 @@ export async function fetchDirectAtsJobs({
             hiringContact: `Hiring Team at ${j.company?.name || board.name}`,
             postedAt: new Date(pubMs).toISOString(),
             daysAgo: Math.max(0, Math.floor((now - pubMs) / 86400000)),
-            description: `${title} at ${j.company?.name || board.name} (${location}). ${j.department?.label ? `Department: ${j.department.label}. ` : ''}Direct employer opening verified on SmartRecruiters.`,
+            description: '',
+            _srStub: `${title} at ${j.company?.name || board.name} (${location}). ${j.department?.label ? `Department: ${j.department.label}. ` : ''}Direct employer opening verified on SmartRecruiters.`,
           });
         }
         return out;
@@ -773,8 +833,8 @@ export async function fetchDirectAtsJobs({
 
   uniqueJobs.sort((a, b) => preRank(b) - preRank(a));
 
-  // Company-diversified shortlist BEFORE Greenhouse hydration so one small board
-  // can NEVER monopolize the top 16 hydrated roles!
+  // Company-diversified shortlist BEFORE Greenhouse/SmartRecruiters hydration so one small board
+  // can NEVER monopolize the top hydrated roles!
   const targetLen = Math.max(limit, 24);
   const shortlist = [];
   const perCompany = new Map();
@@ -796,11 +856,13 @@ export async function fetchDirectAtsJobs({
     shortlist.push(job);
   }
 
-  // Phase B: Hydrate full job descriptions for top 16 diverse Greenhouse shortlist jobs in parallel (~350ms)
+  // Phase B: Hydrate full job descriptions for top diverse Greenhouse & SmartRecruiters shortlist jobs in parallel
   if (hydrateGreenhouseDescriptions) {
-    const ghToHydrate = shortlist.filter((j) => j.ats === 'Greenhouse' && j.ghJobId && !j.description).slice(0, 16);
-    await Promise.allSettled(
-      ghToHydrate.map(async (job) => {
+    const ghToHydrate = shortlist.filter((j) => j.ats === 'Greenhouse' && j.ghJobId && !j.description).slice(0, 14);
+    const srToHydrate = shortlist.filter((j) => j.ats === 'SmartRecruiters' && j.srJobId && !j.description).slice(0, 10);
+
+    await Promise.allSettled([
+      ...ghToHydrate.map(async (job) => {
         try {
           const detail = await fetchJsonWithTimeout(
             `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(job.boardSlug)}/jobs/${job.ghJobId}`,
@@ -809,16 +871,40 @@ export async function fetchDirectAtsJobs({
           if (detail?.content) {
             job.description = cleanAtsHtml(detail.content).slice(0, 2800);
           }
-          // Try extracting posted salary band if included in employer JD
           const salMatch = job.description.match(/\$[\d,]{5,7}\s*(?:-|to|–)\s*\$[\d,]{5,7}/i);
           if (salMatch) {
             job.salary = salMatch[0];
           }
         } catch {
-          // Leave description empty; fallback summary below handles it cleanly
+          // Fallback summary below handles it cleanly
         }
-      })
-    );
+      }),
+      ...srToHydrate.map(async (job) => {
+        try {
+          const detail = await fetchJsonWithTimeout(
+            `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(job.boardSlug)}/postings/${encodeURIComponent(job.srJobId)}`,
+            4500
+          );
+          const sections = detail?.jobAd?.sections || {};
+          const combinedHtml = [
+            sections.jobDescription?.text,
+            sections.qualifications?.text,
+            sections.additionalInformation?.text,
+          ]
+            .filter(Boolean)
+            .join('\n');
+          if (combinedHtml) {
+            job.description = cleanAtsHtml(combinedHtml).slice(0, 2800);
+          }
+          const salMatch = job.description.match(/\$[\d,]{5,7}\s*(?:-|to|–)\s*\$[\d,]{5,7}/i);
+          if (salMatch) {
+            job.salary = salMatch[0];
+          }
+        } catch {
+          // Fallback stub below handles it cleanly
+        }
+      }),
+    ]);
   }
 
   // Extract posted salary band from Ashby/Lever descriptions too when present
@@ -828,10 +914,14 @@ export async function fetchDirectAtsJobs({
       if (salMatch) job.salary = salMatch[0];
     }
     if (!job.description) {
-      job.description = `${job.title} at ${job.company} (${job.location}). Direct employer opening verified on ${job.ats}. Click the direct employer link to view the full posting and apply.`;
+      job.description =
+        job._srStub ||
+        `${job.title} at ${job.company} (${job.location}). Direct employer opening verified on ${job.ats}. Click the direct employer link to view the full posting and apply.`;
     }
     // Strip internal helper keys
     delete job.ghJobId;
+    delete job.srJobId;
+    delete job._srStub;
     delete job.boardSlug;
   }
 

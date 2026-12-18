@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Check, CheckCircle2, Copy, MessageSquare, Send, ShieldAlert, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, CheckCircle2, Copy, MessageSquare, Plus, Send, ShieldAlert, Sparkles } from 'lucide-react';
 import GiaCartoonAvatar from './GiaCartoonAvatar.jsx';
-import { coachAndTailorResponse } from '../agents/responseCoachAgent.js';
+import { coachAndTailorResponse, draftCustomQuestionAnswer } from '../agents/responseCoachAgent.js';
 
 export default function ResponseCoachStudio({
   resume,
@@ -10,6 +10,7 @@ export default function ResponseCoachStudio({
   jobs = [],
   onSelectJob,
   onUpdatePacketResponse,
+  onAddCustomQuestion,
   apiKey,
   model,
   uid,
@@ -25,6 +26,8 @@ export default function ResponseCoachStudio({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [appliedWhich, setAppliedWhich] = useState('');
+  const [customQOpen, setCustomQOpen] = useState(false);
+  const [customQText, setCustomQText] = useState('');
 
   const targetOptions = useMemo(() => {
     const opts = [{ id: 'warmDoor', label: 'Warm Door Note (Hiring Manager / Team Outreach)' }];
@@ -47,6 +50,20 @@ export default function ResponseCoachStudio({
   }, [activePacket, selectedTarget]);
 
   if (!activeJob || !activePacket) return null;
+
+  const handleAddCustomPortalQuestion = () => {
+    const q = customQText.trim();
+    if (!q) return notify?.('Paste an application portal question first.');
+    const newId = `q-custom-${Date.now()}`;
+    const drafted = draftCustomQuestionAnswer({ question: q, job: activeJob, resume });
+    onAddCustomQuestion?.(activeJob.id, { id: newId, question: q, answer: drafted });
+    setSelectedTarget(newId);
+    setCustomQText('');
+    setCustomQOpen(false);
+    setResult(null);
+    setAppliedWhich('');
+    notify?.(`Drafted & saved custom question for ${activeJob.company}!`);
+  };
 
   const handleConsultCoach = async (promptOverride = null) => {
     const clean = String(promptOverride ?? ideaInput).trim();
@@ -124,7 +141,7 @@ export default function ResponseCoachStudio({
               Tailor &amp; Reality-Check Your Message to {activeJob.company}
             </h2>
             <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 2, lineHeight: 1.5 }}>
-              Not sure if something is smart to tell the hiring team? Ask directly. You will get an unvarnished career-coach verdict (zero feelings-coddling) and a 1-click updated answer.
+              Not sure if something is smart to tell the hiring team? Ask directly — or paste any custom portal question below. You will get an unvarnished career-coach verdict (zero feelings-coddling) and a 1-click updated answer.
             </p>
           </div>
         </div>
@@ -154,9 +171,54 @@ export default function ResponseCoachStudio({
       <div className="grid-2" style={{ gap: 12, alignItems: 'start' }}>
         <div className="stack" style={{ gap: 8 }}>
           <div>
-            <label className="label" htmlFor={`coach-target-${compact ? 'c' : 'f'}`}>
-              1. Which Response Are You Sending to {activeJob.company}?
-            </label>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <label className="label" htmlFor={`coach-target-${compact ? 'c' : 'f'}`} style={{ margin: 0 }}>
+                1. Which Response Are You Sending to {activeJob.company}?
+              </label>
+              {onAddCustomQuestion && (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setCustomQOpen((v) => !v)}
+                >
+                  <Plus size={12} /> {customQOpen ? 'Cancel' : 'Add Custom Question'}
+                </button>
+              )}
+            </div>
+            {customQOpen && (
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 6,
+                  marginBottom: 8,
+                  padding: 8,
+                  borderRadius: 10,
+                  background: '#FFFDFB',
+                  border: '1px solid var(--border-strong)',
+                }}
+              >
+                <input
+                  className="input"
+                  placeholder='Paste any portal question (e.g. "Why did you leave your last role?")'
+                  value={customQText}
+                  onChange={(e) => setCustomQText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCustomPortalQuestion();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleAddCustomPortalQuestion}
+                  style={{ whiteSpace: 'nowrap' }}
+                >
+                  Draft &amp; Save
+                </button>
+              </div>
+            )}
             <select
               id={`coach-target-${compact ? 'c' : 'f'}`}
               className="select"

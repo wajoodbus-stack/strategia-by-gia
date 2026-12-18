@@ -81,7 +81,7 @@ try {
     fs.existsSync(path.join(distDir, 'gia_ref_1.png'));
   console.log('Raw .private_refs/ leaked into public/ or dist/ (MUST BE false):', privateRefLeaked);
 
-  console.log('\n=== 5. CONVERSATIONAL GIA EDITOR, 20 ATS TEMPLATES & AUTO GRADER ===');
+  console.log('\n=== 5. CONVERSATIONAL GIA EDITOR, 40 ATS TEMPLATES & AUTO GRADER ===');
   const giaEditor = await server.ssrLoadModule('/src/agents/giaResumeEditorAgent.js');
   const giaGrader = await server.ssrLoadModule('/src/agents/giaResumeGraderAgent.js');
   const templates = await server.ssrLoadModule('/src/resumeTemplates.js');
@@ -112,11 +112,11 @@ try {
     trimRes.intent === 'trim_pages' &&
     trimRes.targetPages === 1 &&
     Boolean(trimRes.proposedTrimmedResume);
-  const templatesOk = templates.RESUME_LAYOUTS.length === 20 && new Set(templates.RESUME_LAYOUTS.map((t) => t.id)).size === 20;
+  const templatesOk = templates.RESUME_LAYOUTS.length === 40 && new Set(templates.RESUME_LAYOUTS.map((t) => t.id)).size === 40;
   const graderOk = Boolean(autoGrade && Number.isFinite(autoGrade.score) && autoGrade.realTalk.length >= 1 && metricsMode.tailoringMode === 'metrics');
 
   console.log(`Conversational Gia Editor (Add Job + Advisory Delete + 1-Page Trim): ${editorOk ? 'PASS' : 'FAIL'}`);
-  console.log(`Industry-Approved ATS Templates: ${templates.RESUME_LAYOUTS.length}/20 unique (${templatesOk ? 'PASS' : 'FAIL'})`);
+  console.log(`Industry-Approved ATS Templates: ${templates.RESUME_LAYOUTS.length}/40 unique (${templatesOk ? 'PASS' : 'FAIL'})`);
   console.log(`Automatic Gia Quality Grader & Advanced Tailoring Modes: ${graderOk ? 'PASS' : 'FAIL'} (Grade=${autoGrade?.grade} ${autoGrade?.score}/100)`);
 
   const ok =
@@ -139,7 +139,7 @@ try {
     console.error('DAILY QA ASSERTION FAILED');
     process.exitCode = 1;
   } else {
-    console.log('\nALL AUTOMATED QA, GIA EDITOR, 20 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST SECURITY CHECKS PASSED!');
+    console.log('\nALL AUTOMATED QA, GIA EDITOR, 40 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST SECURITY CHECKS PASSED!');
   }
 } finally {
   await server.close();

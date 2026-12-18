@@ -90,7 +90,25 @@ function buildDeterministicCandidCoach({ targetLabel, currentText, userIdea, job
     };
   }
 
-  // Case 3: Bringing up salary, remote-only demands, or 4-day workweek in the very first cold outreach
+  // Case 3: Overqualified / willing to take a title step down or pay cut (check BEFORE generic pay/salary case!)
+  if (/\b(overqualified|step down|lower title|less pay|pay cut|junior role|demotion|willing to take less)\b/i.test(low)) {
+    const focusLine = `What draws me to this ${role} opening is the hands-on ownership — I want to be directly close to the work and impact rather than sitting layers removed from execution.`;
+    const recommendedDraft = scrubAiGiveaways(
+      isWarmDoor ? insertBeforeSignoff(baseText, focusLine) : `${baseText} ${focusLine}`,
+      false
+    );
+    return {
+      verdict: 'dont_say',
+      verdictLabel: 'Never Say "I Will Take Less"',
+      bluntTake: `Hard truth: telling a hiring manager you are "overqualified" or "willing to take a pay cut / lower title" backfires almost every time. Recruiters hear "flight risk who will quit the second a bigger offer arrives." Never frame yourself as settling. Instead, say plainly that you want hands-on scope and direct impact on the exact problems ${company} is solving right now.`,
+      whyRecruitersCare: 'Managers fear hiring someone who will feel bored or resentful in six months. Framing around hands-on craft removes that flight-risk fear.',
+      recommendedDraft,
+      includeAnywayDraft: recommendedDraft,
+      mode: 'Candid Executive Coach',
+    };
+  }
+
+  // Case 4: Bringing up salary, remote-only demands, or 4-day workweek in the very first cold outreach
   if (/\b(salary|pay|compensation|4-day|four day|remote only|won't relocate|non-negotiable|pto|vacation|work life|work-life|hours)\b/i.test(low)) {
     const verdict = isWarmDoor ? 'dont_say' : 'caution';
     const verdictLabel = isWarmDoor ? 'Too Early — Save for Screen' : 'Keep It Calm & Objective';
@@ -118,7 +136,7 @@ function buildDeterministicCandidCoach({ targetLabel, currentText, userIdea, job
     };
   }
 
-  // Case 4: Apologizing for missing skills / career pivot / no exact title
+  // Case 5: Apologizing for missing skills / career pivot / no exact title
   if (/\b(sorry|apologize|don't have|do not have|lack|never done|no experience|career change|pivot|different industry|underqualified|stretch|gap)\b/i.test(low)) {
     const verdict = 'dont_say';
     const verdictLabel = 'Stop Apologizing — Reframe Value';
@@ -140,7 +158,7 @@ function buildDeterministicCandidCoach({ targetLabel, currentText, userIdea, job
     };
   }
 
-  // Case 5: General custom tailoring request (shorter, punchier, mention specific project/referral/interest)
+  // Case 6: General custom tailoring request (shorter, punchier)
   const cleanAddition = scrubAiGiveaways(
     String(userIdea || '')
       .replace(/^(?:please\s+)?(?:can i|should i|i want to|tell them|mention that|add that|update this to|make it|reword it to)\s+/i, '')
@@ -169,6 +187,42 @@ function buildDeterministicCandidCoach({ targetLabel, currentText, userIdea, job
     };
   }
 
+  // Case 7: Referral / internal connection
+  if (/\b(referral|referred|know someone|friend works|former colleague|connected with|introduced by)\b/i.test(low)) {
+    const refLine = `I was pointed toward this opening through a colleague familiar with your team, and after reviewing the scope, my background at ${meta.primaryEmployer} lines up directly with what you are hiring for.`;
+    const updatedRef = scrubAiGiveaways(
+      isWarmDoor ? baseText.replace(/^(Hi[^,\n]*,\s*\n+)/i, `$1${refLine} `) : `${refLine} ${baseText}`,
+      false
+    );
+    return {
+      verdict: 'strong',
+      verdictLabel: 'Lead With the Referral — Line 1',
+      bluntTake: `Yes — and put the referral in the VERY FIRST sentence, not buried at the bottom. A warm internal mention is the single highest-converting signal in recruiting, as long as your contact actually agreed to let you use their name. Drop their real name into the opening line before sending.`,
+      whyRecruitersCare: 'Hiring managers read referred notes first and fast-track them past the cold inbox pile.',
+      recommendedDraft: updatedRef,
+      includeAnywayDraft: updatedRef,
+      mode: 'Candid Executive Coach',
+    };
+  }
+
+  // Case 7: Following up after no response / ghosted
+  if (/\b(follow up|following up|ghosted|no reply|no response|haven't heard|bump|check in|checking in)\b/i.test(low)) {
+    const bumpDraft = scrubAiGiveaways(
+      `Hi there,\n\nQuick note to resurface my application for ${role} at ${company}. Given my track record in ${meta.topSkills.slice(0, 3).join(', ') || 'this exact scope'} at ${meta.primaryEmployer}, I am confident I could help your team ramp quickly. If the role is still active, I would be glad to share a quick overview over a 15-minute call.\n\nBest,\n${meta.fullName}`,
+      false
+    );
+    return {
+      verdict: 'strong',
+      verdictLabel: 'Follow Up Once — Zero "Just Checking In"',
+      bluntTake: `Following up 5 to 7 business days later is smart — just ban weak filler like "just checking in" or "circling back." Busy managers ignore polite bumps that add zero value. Send one crisp 3-sentence note reminding them of your single strongest proof point and leave the door open cleanly.`,
+      whyRecruitersCare: 'One concise value-focused follow-up signals genuine interest and professionalism without looking needy.',
+      recommendedDraft: bumpDraft,
+      includeAnywayDraft: bumpDraft,
+      mode: 'Candid Executive Coach',
+    };
+  }
+
+  // Case 8: General custom tailoring request
   const customSentence = cleanAddition
     ? `${cleanAddition.charAt(0).toUpperCase() + cleanAddition.slice(1).replace(/\.$/, '')}.`
     : '';
@@ -181,12 +235,54 @@ function buildDeterministicCandidCoach({ targetLabel, currentText, userIdea, job
   return {
     verdict: 'strong',
     verdictLabel: 'Good Angle — Refined Cleanly',
-    bluntTake: `Specificity beats generic enthusiasm every time. As long as this detail ties back to a real problem ${company} cares about—and stays under two sentences—it strengthens your message instead of reading like a template. Here is a tightened version ready to apply.`,
+    bluntTake: `Specificity beats generic enthusiasm every time. As long as this detail ties back to a real problem ${company} cares about — and stays under two sentences — it strengthens your message instead of reading like a template. Here is a tightened version ready to apply.`,
     whyRecruitersCare: 'Hiring managers immediately spot tailored, concrete details that could not have been copy-pasted to 50 other companies.',
     recommendedDraft: updated,
     includeAnywayDraft: updated,
     mode: 'Candid Executive Coach',
   };
+}
+
+export function draftCustomQuestionAnswer({ question = '', job = null, resume = null }) {
+  const q = String(question || '').trim();
+  const qLow = q.toLowerCase();
+  const meta = getProfileMeta(resume);
+  const company = job?.company || 'this team';
+  const role = job?.title || 'this role';
+  const topFacts = (resume?.experience || [])
+    .flatMap((r) => (r.facts || []).map((f) => ({ role: r.role, company: r.company, text: f.text })))
+    .filter((f) => f.text);
+  const leadFact = topFacts[0]?.text || `delivered measurable outcomes across ${meta.topSkills.slice(0, 3).join(', ')}`;
+  const secondFact = topFacts[1]?.text || '';
+
+  if (/\b(why.*leav|why.*left|gap|laid off|layoff|between roles|unemployed)\b/i.test(qLow)) {
+    return scrubAiGiveaways(
+      `My recent transition gave me space to be intentional about my next chapter rather than jumping into the first available opening. After ${meta.yearsLabel} building my track record at ${meta.primaryEmployer}, I am focusing specifically on ${role} opportunities at strong organizations like ${company} where my strengths in ${meta.topSkills.slice(0, 3).join(', ') || 'execution'} can create immediate impact.`,
+      false
+    );
+  }
+  if (/\b(salary|compensation|pay|expectation|rate)\b/i.test(qLow)) {
+    return scrubAiGiveaways(
+      `I am targeting competitive market compensation aligned with the full scope and level of the ${role} position at ${company}, and I am glad to discuss the budgeted range together during our initial screen once we confirm strong mutual fit.`,
+      false
+    );
+  }
+  if (/\b(disagree|conflict|challenge|mistake|fail|difficult|obstacle)\b/i.test(qLow)) {
+    return scrubAiGiveaways(
+      `In my work as ${meta.primaryRole} at ${meta.primaryEmployer}, I ran into competing stakeholder priorities on a high-stakes deliverable. Rather than pushing my view unilaterally, I grounded the conversation in concrete data and clear trade-offs, aligned the team around a realistic plan, and delivered cleanly: ${leadFact}`,
+      false
+    );
+  }
+  if (/\b(why.*work here|why.*company|why.*us|interest|mission|excite)\b/i.test(qLow)) {
+    return scrubAiGiveaways(
+      `${company}'s focus on practical execution stands out, and the ${role} scope matches where I have done my strongest work. At ${meta.primaryEmployer}, I ${leadFact.charAt(0).toLowerCase() + leadFact.slice(1)} I would welcome the chance to bring that same ownership and discipline to your team.`,
+      false
+    );
+  }
+  return scrubAiGiveaways(
+    `Over ${meta.yearsLabel} at ${meta.primaryEmployer}, my work centered directly on ${meta.topSkills.slice(0, 3).join(', ') || 'core execution'} for complex initiatives. For example, I ${leadFact.charAt(0).toLowerCase() + leadFact.slice(1)}${secondFact ? ` I also ${secondFact.charAt(0).toLowerCase() + secondFact.slice(1)}` : ''} That direct track record is why I am confident I can contribute quickly in the ${role} role at ${company}.`,
+    false
+  );
 }
 
 export async function coachAndTailorResponse({
