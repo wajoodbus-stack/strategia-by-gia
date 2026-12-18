@@ -27,11 +27,12 @@ export function estimateResumePageCount(resume, packet = null) {
         bullets: (r.facts || []).map((f) => f.text),
       }));
 
+  const ov = packet?.textOverrides || {};
   const summary = hidden.summary ? '' : (packet?.tailoredSummary ?? resume?.summary ?? '');
-  const certs = hidden.certifications ? [] : (resume?.certifications || []);
-  const coreComp = hidden.coreCompetencies ? [] : (packet?.trimmedCoreCompetencies || resume?.coreCompetencies || []);
-  const techProf = hidden.technicalProficiencies ? [] : (resume?.technicalProficiencies || []);
-  const education = hidden.education ? '' : String(resume?.education || '');
+  const certs = hidden.certifications ? [] : (ov.certifications ?? resume?.certifications ?? []);
+  const coreComp = hidden.coreCompetencies ? [] : (ov.coreCompetencies ?? packet?.trimmedCoreCompetencies ?? resume?.coreCompetencies ?? []);
+  const techProf = hidden.technicalProficiencies ? [] : (ov.technicalProficiencies ?? [...(packet?.addedSkills || []), ...(resume?.technicalProficiencies || [])]);
+  const education = hidden.education ? '' : String(ov.education !== undefined ? ov.education : (resume?.education || ''));
 
   const allBullets = roles.flatMap((r) => r.bullets || []);
   const totalWords =

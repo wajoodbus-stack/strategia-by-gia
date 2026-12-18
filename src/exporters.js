@@ -7,7 +7,8 @@ export function buildExportData(resume, packet, layoutOverride = null) {
   const c = resume.contact || {};
   const spec = getTemplateSpec(layoutOverride || packet?.template || 'executive');
 
-  const fullName = (c.fullName || 'Candidate').trim();
+  const ov = packet?.textOverrides || {};
+  const fullName = String(ov.fullName !== undefined ? ov.fullName : (c.fullName || 'Candidate')).trim() || 'Candidate';
   const nameSlug = fullName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Candidate';
   const cleanComp = packet?.company ? packet.company.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') : '';
   const compSlug = cleanComp ? '_' + cleanComp : '';
@@ -30,31 +31,44 @@ export function buildExportData(resume, packet, layoutOverride = null) {
 
   const hidden = packet?.hiddenSections || {};
 
-  const verifiedHeadline =
+  const defaultHeadline =
     (c.headline || '').trim() ||
     (resume.experience?.[0]?.role || '').trim() ||
     '';
+  const verifiedHeadline = ov.headline !== undefined ? String(ov.headline).trim() : defaultHeadline;
 
-  const baseTech = resume.technicalProficiencies || [];
-  const addedSkills = packet?.addedSkills || [];
+  const defaultContactLine = [c.phone, c.email, c.location, c.linkedin].filter(Boolean).join('  |  ');
+  const contactLine = ov.contactLine !== undefined ? String(ov.contactLine).trim() : defaultContactLine;
+
+  const baseCore = ov.coreCompetencies !== undefined
+    ? ov.coreCompetencies
+    : (packet?.trimmedCoreCompetencies || resume.coreCompetencies || []);
+
+  const baseTech = ov.technicalProficiencies !== undefined
+    ? ov.technicalProficiencies
+    : (resume.technicalProficiencies || []);
+  const addedSkills = ov.technicalProficiencies !== undefined ? [] : (packet?.addedSkills || []);
   const mergedTech = [...baseTech];
   for (const sk of addedSkills) {
-    if (sk && !mergedTech.some((x) => x.toLowerCase() === sk.toLowerCase()) && !(packet?.trimmedCoreCompetencies || resume.coreCompetencies || []).some((x) => x.toLowerCase() === sk.toLowerCase())) {
+    if (sk && !mergedTech.some((x) => x.toLowerCase() === sk.toLowerCase()) && !baseCore.some((x) => x.toLowerCase() === sk.toLowerCase())) {
       mergedTech.unshift(sk);
     }
   }
 
+  const finalCerts = ov.certifications !== undefined ? ov.certifications : (resume.certifications || []);
+  const finalEdu = ov.education !== undefined ? String(ov.education).trim() : (resume.education || '').trim();
+
   return {
     fullName,
     headline: verifiedHeadline,
-    contactLine: [c.phone, c.email, c.location, c.linkedin].filter(Boolean).join('  |  '),
+    contactLine,
     summary: hidden.summary ? '' : (packet?.tailoredSummary ?? resume.summary ?? ''),
-    certifications: hidden.certifications ? [] : (resume.certifications || []),
-    coreCompetencies: hidden.coreCompetencies ? [] : (packet?.trimmedCoreCompetencies || resume.coreCompetencies || []),
+    certifications: hidden.certifications ? [] : finalCerts,
+    coreCompetencies: hidden.coreCompetencies ? [] : baseCore,
     technicalProficiencies: hidden.technicalProficiencies ? [] : mergedTech,
     keyHighlights: (packet?.keyHighlights || []).map((h) => h.text),
     roles,
-    education: hidden.education ? '' : (resume.education || '').trim(),
+    education: hidden.education ? '' : finalEdu,
     layout: spec.id,
     templateSpec: spec,
     documentTitle: `${fullName} - Resume`,

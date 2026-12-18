@@ -27,6 +27,7 @@ import {
   Trash2,
   RotateCcw,
   GitMerge,
+  Pencil,
 } from 'lucide-react';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
@@ -79,6 +80,7 @@ import {
 import AdminCommandCenter from './components/AdminCommandCenter.jsx';
 import GiaResumeEditor from './components/GiaResumeEditor.jsx';
 import FinalResumeTrimmer from './components/FinalResumeTrimmer.jsx';
+import FinalResumeTextEditor from './components/FinalResumeTextEditor.jsx';
 import UnifiedGiaScoreCard from './components/UnifiedGiaScoreCard.jsx';
 import TemplatePickerGallery from './components/TemplatePickerGallery.jsx';
 import {
@@ -502,6 +504,8 @@ export default function App() {
   const [aiBusy, setAiBusy] = useState(false);
   const [editorialBusy, setEditorialBusy] = useState(false);
   const [preTrimPackets, setPreTrimPackets] = useState({});
+  const [finalTextEditMode, setFinalTextEditMode] = useState(false);
+  const [preDirectEditPackets, setPreDirectEditPackets] = useState({});
   const [vaultCode, setVaultCode] = useState('');
   const [vaultBusy, setVaultBusy] = useState(false);
   const [vaultMsg, setVaultMsg] = useState('');
@@ -3510,13 +3514,13 @@ export default function App() {
           </div>
         )}
 
-        {/* TAB 5: DEDICATED FINAL RESUMES STUDIO (40 ATS STYLES, UNIFIED GIA SCORE & LIVE PAGE TRIMMER) */}
+        {/* TAB 5: DEDICATED FINAL RESUMES STUDIO (40 ATS STYLES, LIVE TEXT EDITOR, UNIFIED GIA SCORE & LIVE PAGE TRIMMER) */}
         {step === 5 && activeJob && activePacket && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 5 · Final Resumes, 40 Styles &amp; Live Page-Length Trimmer</div>
+              <div className="explain-kicker">Step 5 · Final Resumes, 40 Styles, Live Text Editor &amp; Page Trimmer</div>
               <p className="explain-text">
-                Inspect your finished resume for <strong>{activeJob.title} at {activeJob.company}</strong>, switch across <strong>40 recruiter-approved ATS styles</strong>, and trim this version cleanly to <strong>1 or 2 pages</strong> right beside the live preview (your Master Profile in Step 1 stays 100% untouched). Download crisp selectable <strong>PDF</strong>, editable <strong>Word (.docx)</strong>, or <strong>ATS Plain Text</strong> anytime.
+                Inspect your finished resume for <strong>{activeJob.title} at {activeJob.company}</strong>, click <strong>Edit Text Before PDF</strong> to directly edit any headline, summary, bullet, skill, or date right beside the live preview, switch across <strong>40 recruiter-approved ATS styles</strong>, and trim cleanly to <strong>1 or 2 pages</strong> (your Master Profile in Step 1 stays 100% untouched). Download crisp selectable <strong>PDF</strong> or editable <strong>Word (.docx)</strong> anytime.
               </p>
             </div>
 
@@ -3528,13 +3532,16 @@ export default function App() {
               polishing={editorialBusy || aiBusy}
               onPolish={handleUnifiedGiaPolish}
               templateName={buildExportData(state.resume, activePacket).templateSpec.name}
-              secondaryAction={{ label: 'Edit Bullets in Step 4', onClick: () => setStep(4) }}
+              secondaryAction={{
+                label: finalTextEditMode ? 'Back to Page Trimmer' : 'Edit Final Text Directly',
+                onClick: () => setFinalTextEditMode((v) => !v),
+              }}
               customAvatarAssets={customAvatarAssets}
             />
 
             <section className="card stack">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ minWidth: 0, flex: '1 1 280px' }}>
+                <div style={{ minWidth: 0, flex: '1 1 260px' }}>
                   <label className="label" htmlFor="step5-role-select">Select Final Tailored Resume</label>
                   <select
                     id="step5-role-select"
@@ -3550,6 +3557,13 @@ export default function App() {
                   </select>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${finalTextEditMode ? 'btn-primary' : 'btn-outline'}`}
+                    onClick={() => setFinalTextEditMode((v) => !v)}
+                  >
+                    <Pencil size={13} /> {finalTextEditMode ? 'Editing Text (Live)' : 'Edit Text Before PDF'}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
@@ -3590,7 +3604,7 @@ export default function App() {
                 </div>
               </div>
 
-              {/* 20 INDUSTRY-APPROVED ATS RESUME TEMPLATES */}
+              {/* 40 INDUSTRY-APPROVED ATS RESUME STYLES */}
               <TemplatePickerGallery
                 activeTemplateId={activePacket.template || 'executive'}
                 onSelectTemplate={(tplId) => {
@@ -3600,39 +3614,79 @@ export default function App() {
                 }}
               />
 
-              {/* SIDE-BY-SIDE: LIVE ATS RESUME PREVIEW + NON-DESTRUCTIVE GIA PAGE TRIMMER */}
-              <div className="final-resume-grid">
+              {/* SIDE-BY-SIDE: LIVE ATS RESUME PREVIEW + LIVE TEXT EDITOR OR PAGE TRIMMER */}
+              <div
+                className="final-resume-grid"
+                style={
+                  finalTextEditMode
+                    ? { gridTemplateColumns: 'minmax(0, 1.3fr) minmax(330px, 440px)' }
+                    : undefined
+                }
+              >
                 <div style={{ background: 'var(--bg-soft)', padding: 18, borderRadius: 16, overflowX: 'auto', border: '1px solid var(--border)' }}>
                   <AtsResumePreview resume={state.resume} packet={activePacket} />
                 </div>
 
-                <FinalResumeTrimmer
-                  resume={state.resume}
-                  packet={activePacket}
-                  job={activeJob}
-                  canRestore={Boolean(preTrimPackets[activeJob.id])}
-                  onApplyPacketChange={(nextPacket) => {
-                    setPreTrimPackets((prev) =>
-                      prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
-                    );
-                    updatePacket(activeJob.id, () => nextPacket);
-                  }}
-                  onRestorePacket={() => {
-                    const snap = preTrimPackets[activeJob.id];
-                    if (snap) {
-                      updatePacket(activeJob.id, () => snap);
-                      setPreTrimPackets((prev) => {
-                        const copy = { ...prev };
-                        delete copy[activeJob.id];
-                        return copy;
-                      });
-                    } else {
-                      updatePacket(activeJob.id, () => buildTailoredPacket(activeJob, state.resume));
-                    }
-                  }}
-                  customAvatarAssets={customAvatarAssets}
-                  notify={notify}
-                />
+                {finalTextEditMode ? (
+                  <FinalResumeTextEditor
+                    resume={state.resume}
+                    packet={activePacket}
+                    job={activeJob}
+                    canReset={Boolean(preDirectEditPackets[activeJob.id])}
+                    onUpdatePacket={(updater) => {
+                      setPreDirectEditPackets((prev) =>
+                        prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
+                      );
+                      updatePacket(activeJob.id, updater);
+                    }}
+                    onResetDirectEdits={() => {
+                      const snap = preDirectEditPackets[activeJob.id];
+                      if (snap) {
+                        updatePacket(activeJob.id, () => ({
+                          ...snap,
+                          textOverrides: { ...(snap.textOverrides || {}), _resetStamp: Date.now() },
+                        }));
+                        setPreDirectEditPackets((prev) => {
+                          const copy = { ...prev };
+                          delete copy[activeJob.id];
+                          return copy;
+                        });
+                        notify('Reverted direct Step 5 text edits cleanly.');
+                      }
+                    }}
+                    onDownloadPdf={() => notify(`Downloaded ${exportResumePdf(state.resume, activePacket)}`)}
+                    onDownloadDocx={() => notify(`Downloaded ${exportResumeDocx(state.resume, activePacket)}`)}
+                    onClose={() => setFinalTextEditMode(false)}
+                  />
+                ) : (
+                  <FinalResumeTrimmer
+                    resume={state.resume}
+                    packet={activePacket}
+                    job={activeJob}
+                    canRestore={Boolean(preTrimPackets[activeJob.id])}
+                    onApplyPacketChange={(nextPacket) => {
+                      setPreTrimPackets((prev) =>
+                        prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
+                      );
+                      updatePacket(activeJob.id, () => nextPacket);
+                    }}
+                    onRestorePacket={() => {
+                      const snap = preTrimPackets[activeJob.id];
+                      if (snap) {
+                        updatePacket(activeJob.id, () => snap);
+                        setPreTrimPackets((prev) => {
+                          const copy = { ...prev };
+                          delete copy[activeJob.id];
+                          return copy;
+                        });
+                      } else {
+                        updatePacket(activeJob.id, () => buildTailoredPacket(activeJob, state.resume));
+                      }
+                    }}
+                    customAvatarAssets={customAvatarAssets}
+                    notify={notify}
+                  />
+                )}
               </div>
             </section>
           </div>
