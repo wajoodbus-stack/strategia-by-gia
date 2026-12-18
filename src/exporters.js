@@ -35,6 +35,15 @@ export function buildExportData(resume, packet, layoutOverride = null) {
     (resume.experience?.[0]?.role || '').trim() ||
     '';
 
+  const baseTech = resume.technicalProficiencies || [];
+  const addedSkills = packet?.addedSkills || [];
+  const mergedTech = [...baseTech];
+  for (const sk of addedSkills) {
+    if (sk && !mergedTech.some((x) => x.toLowerCase() === sk.toLowerCase()) && !(packet?.trimmedCoreCompetencies || resume.coreCompetencies || []).some((x) => x.toLowerCase() === sk.toLowerCase())) {
+      mergedTech.unshift(sk);
+    }
+  }
+
   return {
     fullName,
     headline: verifiedHeadline,
@@ -42,7 +51,7 @@ export function buildExportData(resume, packet, layoutOverride = null) {
     summary: hidden.summary ? '' : (packet?.tailoredSummary ?? resume.summary ?? ''),
     certifications: hidden.certifications ? [] : (resume.certifications || []),
     coreCompetencies: hidden.coreCompetencies ? [] : (packet?.trimmedCoreCompetencies || resume.coreCompetencies || []),
-    technicalProficiencies: hidden.technicalProficiencies ? [] : (resume.technicalProficiencies || []),
+    technicalProficiencies: hidden.technicalProficiencies ? [] : mergedTech,
     keyHighlights: (packet?.keyHighlights || []).map((h) => h.text),
     roles,
     education: hidden.education ? '' : (resume.education || '').trim(),

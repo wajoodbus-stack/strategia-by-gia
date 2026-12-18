@@ -71,6 +71,11 @@ import ShareJobModal from './components/ShareJobModal.jsx';
 import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
 import ResponseCoachStudio from './components/ResponseCoachStudio.jsx';
+import RelevantExperiencePanel from './components/RelevantExperiencePanel.jsx';
+import {
+  applyRelevantExperienceToPacket,
+  removeRelevantExperienceFromPacket,
+} from './agents/relevantExperienceTailor.js';
 import AdminCommandCenter from './components/AdminCommandCenter.jsx';
 import GiaResumeEditor from './components/GiaResumeEditor.jsx';
 import FinalResumeTrimmer from './components/FinalResumeTrimmer.jsx';
@@ -115,6 +120,7 @@ function recomputeAudit(packet, resume) {
     packet.tailoredSummary,
     ...(resume.technicalProficiencies || []),
     ...(resume.coreCompetencies || []),
+    ...(packet.addedSkills || []),
     ...activeBullets,
   ]
     .join(' ')
@@ -1124,6 +1130,88 @@ export default function App() {
       ...p,
       screeningAnswers: [...(p.screeningAnswers || []), newItem],
     }));
+  };
+
+  const handleApplyRelevantExperience = ({ jobId, draft, originalNote, includeSummaryUpdate, alsoSaveToMaster }) => {
+    if (!jobId || !draft) return;
+    setState((prev) => {
+      const job = prev.jobs.find((j) => j.id === jobId) || prev.jobs[0];
+      const basePacket = prev.packets[jobId] || buildTailoredPacket(job, prev.resume);
+      const updatedPacketRaw = applyRelevantExperienceToPacket({
+        packet: basePacket,
+        draft,
+        originalNote,
+        includeSummaryUpdate,
+      });
+
+      let nextResume = prev.resume;
+      if (alsoSaveToMaster) {
+        pushResumeUndo(prev.resume);
+        const startIdx = getNextFactNum(prev.resume);
+        let factCounter = startIdx;
+        const nextExp = (prev.resume.experience || []).map((r) => {
+          if (draft.targetRoleId === 'summary_only' || r.id !== draft.targetRoleId) return r;
+          const existing = new Set(
+            (r.facts || []).map((f) => String(f.text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim())
+          );
+          const toAdd = [];
+          for (const b of draft.bullets || []) {
+            const k = String(b.text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+            if (k && !existing.has(k)) {
+              existing.add(k);
+              toAdd.push({ id: `FACT-${String(factCounter++).padStart(2, '0')}`, text: b.text });
+            }
+          }
+          return { ...r, facts: [...toAdd, ...(r.facts || [])] };
+        });
+        const nextTech = [...(prev.resume.technicalProficiencies || [])];
+        for (const sk of draft.addedSkills || []) {
+          if (sk && !nextTech.some((x) => x.toLowerCase() === sk.toLowerCase())) {
+            nextTech.push(sk);
+          }
+        }
+        nextResume = normalizeResumeRolesTense({
+          ...prev.resume,
+          isSample: false,
+          experience: nextExp,
+          technicalProficiencies: nextTech,
+        });
+      }
+
+      const audited = recomputeAudit(updatedPacketRaw, nextResume);
+
+      // Update that job's live matched/missing skills radar cleanly based on newly covered keywords
+      const coveredSet = new Set((audited.coveredKeywords || []).map((k) => k.toLowerCase()));
+      const nextJobs = prev.jobs.map((j) => {
+        if (j.id !== jobId) return alsoSaveToMaster ? scoreJobAgainstResume(j, nextResume) : j;
+        const baseMatched = j.matchedSkills || [];
+        const baseMissing = j.missingSkills || [];
+        const newlyMatched = baseMissing.filter((m) => coveredSet.has(m.toLowerCase()));
+        if (!newlyMatched.length) return alsoSaveToMaster ? scoreJobAgainstResume(j, nextResume) : j;
+        return {
+          ...j,
+          matchedSkills: [...new Set([...baseMatched, ...newlyMatched])],
+          missingSkills: baseMissing.filter((m) => !coveredSet.has(m.toLowerCase())),
+        };
+      });
+
+      return {
+        ...prev,
+        resume: nextResume,
+        jobs: alsoSaveToMaster ? nextJobs.sort((a, b) => b.score - a.score) : nextJobs,
+        packets: { ...prev.packets, [jobId]: audited },
+      };
+    });
+    notify(
+      alsoSaveToMaster
+        ? `Wove your relevant experience into ${activeJob?.company || 'this resume'} AND saved it to your Master Profile!`
+        : `Wove your relevant experience into your tailored resume for ${activeJob?.company || 'this role'}!`
+    );
+  };
+
+  const handleRemoveRelevantExperience = (jobId, contextEntryId) => {
+    updatePacket(jobId, (p) => removeRelevantExperienceFromPacket(p, contextEntryId));
+    notify('Removed that communicated experience from this tailored resume.');
   };
 
   // Hard free-tier safety shutoff: returns '' while AI session is in cooldown so zero paid calls can ever fire
@@ -3255,6 +3343,21 @@ export default function App() {
               </div>
             </section>
 
+            {/* COMMUNICATE RELEVANT EXPERIENCE FOR THIS ROLE (TRUTH-LOCKED WEAVER) */}
+            <RelevantExperiencePanel
+              resume={state.resume}
+              activeJob={activeJob}
+              activePacket={activePacket}
+              onApplyRelevantExperience={handleApplyRelevantExperience}
+              onRemoveRelevantExperience={handleRemoveRelevantExperience}
+              apiKey={effectiveGeminiKey}
+              model={geminiModel}
+              uid={activeUser.uid}
+              onCheckConsumeCredit={checkAndConsumeCredit}
+              onTriggerQuotaModal={handleAiQuotaHit}
+              notify={notify}
+            />
+
             {aiBusy && (
               <div
                 role="status"
@@ -3271,7 +3374,7 @@ export default function App() {
                   gap: 8,
                 }}
               >
-                <Sparkles size={16} /> Gemini 3.5 AI is tailoring and executive-editing your bullets for {activeJob.title}…
+                <Sparkles size={16} /> Gemini AI is tailoring and executive-editing your bullets for {activeJob.title}…
               </div>
             )}
 
@@ -3305,7 +3408,9 @@ export default function App() {
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                        <div className="label" style={{ margin: 0 }}>Original Bullet ({b.factId})</div>
+                        <div className="label" style={{ margin: 0 }}>
+                          {b.source === 'user_context' ? `Your Added Context (${b.factId})` : `Original Bullet (${b.factId})`}
+                        </div>
                         {!b.useTailored && <span className="badge badge-green">✓ Active in Resume</span>}
                       </div>
                       <p style={{ fontSize: '0.83rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>{b.original}</p>
@@ -3319,6 +3424,9 @@ export default function App() {
                           Tailored &amp; Edited Bullet
                         </div>
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+                          {b.source === 'user_context' && (
+                            <span className="badge badge-gold">★ Communicated Experience</span>
+                          )}
                           {isUpgraded && (
                             <span className="badge badge-rose">
                               {activePacket.aiTailoredWith ? '✓ AI Upgraded' : '✓ Edited'}
