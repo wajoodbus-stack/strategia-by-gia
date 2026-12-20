@@ -831,76 +831,84 @@ export function getCompanyIntelligence(companyName = '', job = null) {
 
   if (match) {
     const tierGrade =
-      match.reputationScore >= 90 ? 'Top-Rated Established' : match.reputationScore >= 82 ? 'Well-Regarded Growth' : match.reputationScore >= 74 ? 'Mid-Size / Niche' : 'Small Shop';
+      match.reputationScore >= 90 ? 'Top-Rated Benchmark' : match.reputationScore >= 82 ? 'Well-Regarded Benchmark' : match.reputationScore >= 74 ? 'Mid-Size Benchmark' : 'Boutique Benchmark';
     return {
       ...match,
       tierGrade,
       verifiedBenchmark: true,
+      isEstimatedBenchmark: true,
+      isUnrated: false,
       isSmallOrUnverified: match.sizeCategory === 'small',
       glassdoorUrl,
     };
   }
 
-  // Transparent heuristic for unlisted or smaller companies (e.g., Remotive startups or custom pasted JDs)
+  // Neutral, non-disparaging profile for unlisted employers: NEVER invent synthetic ratings or apply arbitrary score penalties!
   const desc = `${rawName} ${job?.description || ''}`.toLowerCase();
   const looksLarge = /\b(fortune 500|s&p 500|publicly traded|global leader|university|medical center|health system|hospital|bank|insurance|government|federal|county of|city of|state of|institute)\b/i.test(desc);
   const looksMid = /\b(series [cd]|500\+ employees|1,000\+ employees|established|nationwide)\b/i.test(desc);
 
   if (looksLarge) {
     return {
-      sizeTier: 'Established Org (Est. 1,000+)',
+      sizeTier: 'Established Org (Unrated)',
       sizeCategory: 'established',
-      headcount: 'Est. 1,000+ employees',
-      stage: 'Established Organization · Verify on Glassdoor',
-      overall: 3.9,
-      workLifeBalance: 4.0,
-      culture: 3.9,
-      compBenefits: 3.9,
-      careerGrowth: 3.9,
-      reputationScore: 80,
-      tierGrade: 'Established (Verify Reviews)',
+      headcount: 'Not indexed — verify on LinkedIn',
+      stage: 'Unrated Employer · Check Glassdoor',
+      overall: null,
+      workLifeBalance: null,
+      culture: null,
+      compBenefits: null,
+      careerGrowth: null,
+      reputationScore: 78,
+      tierGrade: 'Unrated — Check Glassdoor',
       verifiedBenchmark: false,
+      isEstimatedBenchmark: false,
+      isUnrated: true,
       isSmallOrUnverified: false,
-      summary: 'Appears to be an established organization based on posting signals. Click Glassdoor below to check recent employee reviews for this specific team.',
+      summary: 'Employer is not in our curated editorial benchmark index yet. Click Glassdoor below to review live employee feedback directly.',
       glassdoorUrl,
     };
   }
 
   if (looksMid) {
     return {
-      sizeTier: 'Mid-Size (Est. 200–800)',
+      sizeTier: 'Growth / Mid-Size (Unrated)',
       sizeCategory: 'midsize',
-      headcount: 'Est. 200–800 employees',
-      stage: 'Growth / Mid-Size · Unverified Benchmark',
-      overall: 3.7,
-      workLifeBalance: 3.7,
-      culture: 3.7,
-      compBenefits: 3.8,
-      careerGrowth: 3.8,
-      reputationScore: 73,
-      tierGrade: 'Mid-Size (Check Reviews)',
+      headcount: 'Not indexed — verify on LinkedIn',
+      stage: 'Unrated Employer · Check Glassdoor',
+      overall: null,
+      workLifeBalance: null,
+      culture: null,
+      compBenefits: null,
+      careerGrowth: null,
+      reputationScore: 76,
+      tierGrade: 'Unrated — Check Glassdoor',
       verifiedBenchmark: false,
+      isEstimatedBenchmark: false,
+      isUnrated: true,
       isSmallOrUnverified: false,
-      summary: 'Mid-size or growth-stage employer not yet in our curated index. Check Glassdoor reviews for team stability and work-life balance before investing heavy prep.',
+      summary: 'Employer is not in our curated editorial benchmark index yet. Check live reviews on Glassdoor and LinkedIn before applying.',
       glassdoorUrl,
     };
   }
 
   return {
-    sizeTier: 'Small / Early-Stage (<200)',
+    sizeTier: 'Unrated Employer',
     sizeCategory: 'small',
-    headcount: 'Small or unverified size',
-    stage: 'Small / Boutique · Verify Before Applying',
-    overall: 3.4,
-    workLifeBalance: 3.5,
-    culture: 3.5,
-    compBenefits: 3.4,
-    careerGrowth: 3.4,
-    reputationScore: 62,
-    tierGrade: 'Small / Unverified',
+    headcount: 'Not indexed — verify on LinkedIn',
+    stage: 'Unrated — Check Glassdoor',
+    overall: null,
+    workLifeBalance: null,
+    culture: null,
+    compBenefits: null,
+    careerGrowth: null,
+    reputationScore: 75,
+    tierGrade: 'Unrated — Check Glassdoor',
     verifiedBenchmark: false,
+    isEstimatedBenchmark: false,
+    isUnrated: true,
     isSmallOrUnverified: true,
-    summary: 'Smaller or lesser-known employer — fewer public stability signals. Check Glassdoor & LinkedIn headcount before spending energy tailoring.',
+    summary: 'Not yet in our curated editorial benchmark index (no score assigned). Check live employee reviews on Glassdoor and LinkedIn before applying.',
     glassdoorUrl,
   };
 }
@@ -908,7 +916,7 @@ export function getCompanyIntelligence(companyName = '', job = null) {
 // Strict Company Diversity + Reputation-Balanced Ranking Engine
 // Guarantees:
 // 1. Top 10 slots contain 10 DIFFERENT companies (NEVER 2 or 3 from the same company at the top!)
-// 2. Established, reputable employers rank above obscure small shops at comparable match scores
+// 2. Unrated employers are ranked neutrally by qualification fit with zero arbitrary disparagement penalty
 // 3. No single company takes more than `maxPerCompanyTotal` (default 2) slots across the entire feed
 export function diversifyAndRankJobs(jobs = [], { uniqueTopN = 10, maxPerCompanyTotal = 2 } = {}) {
   if (!Array.isArray(jobs) || !jobs.length) return [];
@@ -917,11 +925,9 @@ export function diversifyAndRankJobs(jobs = [], { uniqueTopN = 10, maxPerCompany
   const enriched = jobs.map((j) => {
     const companyIntel = j.companyIntel || getCompanyIntelligence(j.company, j);
     const matchScore = Number(j.score) || 0;
-    const repScore = Number(companyIntel.reputationScore) || 70;
-    // Small unverified shops get a gentle -6 tie-break nudge so reputable established employers shine at the top
-    const smallPenalty = companyIntel.isSmallOrUnverified ? 6 : 0;
+    const repScore = Number(companyIntel.reputationScore) || 75;
     const directBonus = j.verifiedDirect ? 2.5 : 0;
-    const combinedRank = matchScore * 0.84 + repScore * 0.16 + directBonus - smallPenalty;
+    const combinedRank = matchScore * 0.86 + repScore * 0.14 + directBonus;
     return {
       ...j,
       companyIntel,

@@ -1,32 +1,39 @@
 // Vercel Serverless Function: Secure Server-Side Gemini AI Proxy for StrateGia
-// Enforces BOTH a per-user 4-hour sliding session limit AND a hard global daily free-tier
-// safety ceiling so live AI automatically pauses before any paid billing can ever occur.
+// Enforces Origin allowlist, IP-anchored per-session rate limiting (cannot be spoofed by rotating x-strategia-uid),
+// hard global daily free-tier circuit breaker, and complete server-side PII/clearance scrubbing.
+import {
+  enforceOrigin,
+  getVerifiedClientIp,
+  scrubServerPromptPii,
+} from './_security.js';
 
 const ALLOWED_MODELS = [
   'gemini-2.5-flash-lite',
   'gemini-2.5-flash',
   'gemini-flash-lite-latest',
   'gemini-flash-latest',
-  'gemini-3.5-flash-lite',
-  'gemini-3.5-flash',
 ];
 
 const MAX_PROMPT_CHARS = 52000;
 const SESSION_LIMIT = Math.max(1, Number(process.env.SESSION_FREE_AI_LIMIT || process.env.DAILY_FREE_AI_LIMIT) || 8);
+const IP_HARD_SESSION_LIMIT = SESSION_LIMIT * 2; // Prevents bypassing session limit by rotating x-strategia-uid from one IP
 const SESSION_WINDOW_MS = 4 * 60 * 60 * 1000; // 4-hour sliding session window
-// Hard global daily cap kept safely below Google AI Studio free-tier limits so billing is never triggered
 const GLOBAL_DAILY_SAFE_CAP = Math.max(20, Number(process.env.GLOBAL_DAILY_FREE_CAP) || 180);
 
-// In-memory sliding 4h buckets per user + global daily counter + upstream 429 circuit breaker
 const userSessionTimestamps = new Map();
+const ipSessionTimestamps = new Map();
 let globalDay = '';
 let globalCallsToday = 0;
 let globalCooldownUntil = 0;
 
-function getClientId(req) {
+function getClientKeys(req) {
+  const ip = getVerifiedClientIp(req);
   const uid = String(req.headers['x-strategia-uid'] || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
-  const fwd = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'anon').split(',')[0].trim();
-  return uid || fwd;
+  // Always anchor bucket to verified server IP so forged UIDs cannot bypass rate limits
+  return {
+    ipKey: ip,
+    userKey: uid ? `${ip}::${uid}` : ip,
+  };
 }
 
 function getNextUtcMidnightMs() {
@@ -43,11 +50,11 @@ function syncGlobalDay() {
   }
 }
 
-function getUserWindow(clientId, now = Date.now()) {
+function getWindow(map, key, now = Date.now()) {
   const cutoff = now - SESSION_WINDOW_MS;
-  const arr = (userSessionTimestamps.get(clientId) || []).filter((t) => t > cutoff);
-  if (arr.length) userSessionTimestamps.set(clientId, arr);
-  else userSessionTimestamps.delete(clientId);
+  const arr = (map.get(key) || []).filter((t) => t > cutoff);
+  if (arr.length) map.set(key, arr);
+  else map.delete(key);
   return arr;
 }
 
@@ -55,29 +62,35 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
+  if (!enforceOrigin(req, res)) return;
+
   const envKey = String(process.env.GEMINI_API_KEY || '').trim();
   const now = Date.now();
   syncGlobalDay();
 
-  const clientId = getClientId(req);
-  const windowHits = getUserWindow(clientId, now);
+  const { ipKey, userKey } = getClientKeys(req);
+  const windowHits = getWindow(userSessionTimestamps, userKey, now);
+  const ipHits = getWindow(ipSessionTimestamps, ipKey, now);
 
   if (req.method === 'GET') {
     const globalBlocked = globalCooldownUntil > now || globalCallsToday >= GLOBAL_DAILY_SAFE_CAP;
+    const ipBlocked = ipHits.length >= IP_HARD_SESSION_LIMIT;
     const resetAt =
       globalCooldownUntil > now
         ? globalCooldownUntil
         : globalCallsToday >= GLOBAL_DAILY_SAFE_CAP
           ? getNextUtcMidnightMs()
-          : windowHits.length >= SESSION_LIMIT
-            ? Math.min(...windowHits) + SESSION_WINDOW_MS
-            : null;
+          : ipBlocked
+            ? Math.min(...ipHits) + SESSION_WINDOW_MS
+            : windowHits.length >= SESSION_LIMIT
+              ? Math.min(...windowHits) + SESSION_WINDOW_MS
+              : null;
     return res.status(200).json({
       configured: Boolean(envKey),
       mode: 'vercel-proxy',
       defaultModel: 'gemini-2.5-flash-lite',
       dailyFreeLimit: SESSION_LIMIT,
-      dailyFreeRemaining: globalBlocked ? 0 : Math.max(0, SESSION_LIMIT - windowHits.length),
+      dailyFreeRemaining: globalBlocked || ipBlocked ? 0 : Math.max(0, SESSION_LIMIT - windowHits.length),
       resetAt,
     });
   }
@@ -94,7 +107,7 @@ export default async function handler(req, res) {
     });
   }
 
-  // 1. Hard Global Free-Tier Circuit Breaker (NEVER exceed free tier!)
+  // 1. Hard Global Free-Tier Circuit Breaker
   if (globalCooldownUntil > now || globalCallsToday >= GLOBAL_DAILY_SAFE_CAP) {
     const resetAt = globalCooldownUntil > now ? globalCooldownUntil : getNextUtcMidnightMs();
     return res.status(429).json({
@@ -105,7 +118,16 @@ export default async function handler(req, res) {
     });
   }
 
-  // 2. Per-User 4-Hour Sliding Session Limit (Claude/ChatGPT style)
+  // 2. IP-Anchored + Per-User 4-Hour Sliding Session Limit
+  if (ipHits.length >= IP_HARD_SESSION_LIMIT) {
+    const resetAt = Math.min(...ipHits) + SESSION_WINDOW_MS;
+    return res.status(429).json({
+      error: 'Session capacity reached for this network. Your next session will open shortly.',
+      code: 'DAILY_QUOTA_EXCEEDED',
+      reason: 'session_limit',
+      resetAt,
+    });
+  }
   if (windowHits.length >= SESSION_LIMIT) {
     const resetAt = Math.min(...windowHits) + SESSION_WINDOW_MS;
     return res.status(429).json({
@@ -117,22 +139,6 @@ export default async function handler(req, res) {
   }
 
   try {
-function scrubServerPromptPii(text) {
-  return String(text || '')
-    .replace(
-      /\b(?:active\s+|current\s+|eligible\s+for\s+|interim\s+|dod\s+|doe\s+|dhs\s+|ic\s+)?(?:ts\s*\/\s*sci(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|top\s+secret(?:\s*\/\s*sci)?(?:\s+clearance)?(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|secret\s+(?:security\s+)?clearance|active\s+secret\b|confidential\s+(?:security\s+)?clearance|public\s+trust(?:\s+(?:clearance|suitability|tier\s*\d|moderate|high))?|security\s+clearance(?:\s*[:\-]\s*(?:active\s+)?(?:top\s+secret|ts\/sci|secret|public\s+trust|confidential))?|(?:ci|full[- ]?scope|counterintelligence|lifestyle)\s+polygraph|\bq\s+clearance\b|\bl\s+clearance\b|\bsf[- ]?86\b)\b/gi,
-      '[SECURITY_CREDENTIAL]'
-    )
-    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]')
-    .replace(/\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[REDACTED_PHONE]')
-    .replace(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+\/?/gi, '[REDACTED_PROFILE]')
-    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED_ID]')
-    .replace(
-      /\b\d{1,6}\s+[A-Za-z0-9.\-'\s]{2,42}\b(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Lane|Ln\.?|Court|Ct\.?|Way|Place|Pl\.?|Circle|Cir\.?|Parkway|Pkwy\.?|Terrace|Ter\.?|Trail|Trl\.?|Highway|Hwy\.?|Pike)\b(?:\s*,?\s*(?:Apt\.?|Apartment|Unit|Suite|Ste\.?|Floor|Fl\.?|#)\s*[A-Za-z0-9-]+)?/gi,
-      '[REDACTED_ADDRESS]'
-    );
-}
-
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const rawPrompt = String(body.prompt || '').trim();
     const prompt = scrubServerPromptPii(rawPrompt);
@@ -189,7 +195,9 @@ function scrubServerPromptPii(text) {
           }
 
           if (userSessionTimestamps.size > 4000) userSessionTimestamps.clear();
-          userSessionTimestamps.set(clientId, [...windowHits, now]);
+          if (ipSessionTimestamps.size > 4000) ipSessionTimestamps.clear();
+          userSessionTimestamps.set(userKey, [...windowHits, now]);
+          ipSessionTimestamps.set(ipKey, [...ipHits, now]);
           globalCallsToday += 1;
 
           const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
@@ -213,7 +221,6 @@ function scrubServerPromptPii(text) {
       }
     }
 
-    // If all free models reported quota/rate exhaustion, trip the global 2-hour cooldown shutoff!
     if (sawRateOrQuota || lastStatus === 429) {
       globalCooldownUntil = Date.now() + 2 * 60 * 60 * 1000;
       return res.status(429).json({
@@ -229,4 +236,3 @@ function scrubServerPromptPii(text) {
     return res.status(400).json({ error: err?.message || 'Invalid JSON request body.' });
   }
 }
-

@@ -37,6 +37,9 @@ const STREET_SUFFIX_RX =
 const PO_BOX_RX = /\bP\.?\s*O\.?\s*Box\s+\d+\b/gi;
 const APT_UNIT_RX = /\b(?:Apt\.?|Apartment|Unit|Suite|Ste\.?|#)\s*[A-Za-z0-9-]+\b/gi;
 const ZIP_RX = /\b\d{5}(?:-\d{4})?\b/g;
+// Contextual ZIP matcher for free-text prompts so standards like "ISO 27001" or "NIST 80053" are preserved while real US ZIP codes are always redacted
+const CONTEXTUAL_ZIP_RX =
+  /(\b(?:AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC|ZIP(?:\s+Code)?|Postal(?:\s+Code)?)\s*,?\s*)\b\d{5}(?:-\d{4})?\b|\b\d{5}-\d{4}\b/gi;
 
 // Hard-forbidden ultra-sensitive PII (NEVER store or transmit)
 const SSN_RX = /\b\d{3}-\d{2}-\d{4}\b/g;
@@ -86,6 +89,14 @@ export function setTabOnlyStorageActive(enabled) {
       else sessionStorage.removeItem(TAB_ONLY_SESSION_KEY);
     }
   } catch {}
+}
+
+// Returns sessionStorage when Tab-Only Auto-Wipe Mode is active so ZERO secondary caches/logs touch disk localStorage
+export function getPrivacySafeStorage() {
+  if (isTabOnlyStorageActive()) {
+    return typeof sessionStorage !== 'undefined' ? sessionStorage : null;
+  }
+  return typeof localStorage !== 'undefined' ? localStorage : null;
 }
 
 export function setActivePrivacyIdentity(resume) {
@@ -350,14 +361,14 @@ export function anonymizePromptForCloudAi(promptText = '', identityOverride = nu
     }
   }
 
-  // 2. Strip ALL generic emails, phone numbers, LinkedIn URLs, street addresses, PO boxes, ZIP codes, SSNs, DOBs
+  // 2. Strip ALL generic emails, phone numbers, LinkedIn URLs, street addresses, PO boxes, contextual ZIP codes, SSNs, DOBs
   scrubbed = scrubbed
     .replace(EMAIL_RX, '[REDACTED_EMAIL]')
     .replace(PHONE_RX, '[REDACTED_PHONE]')
     .replace(LINKEDIN_RX, '[REDACTED_PROFILE]')
     .replace(STREET_SUFFIX_RX, '[REDACTED_ADDRESS]')
     .replace(PO_BOX_RX, '[REDACTED_ADDRESS]')
-    .replace(ZIP_RX, '[REDACTED_ZIP]')
+    .replace(CONTEXTUAL_ZIP_RX, (_, prefix) => (prefix ? `${prefix}[REDACTED_ZIP]` : '[REDACTED_ZIP]'))
     .replace(SSN_RX, '[REDACTED_ID]')
     .replace(DOB_RX, '[REDACTED_DOB]')
     .replace(GOV_ID_RX, '[REDACTED_ID]');
@@ -367,7 +378,7 @@ export function anonymizePromptForCloudAi(promptText = '', identityOverride = nu
   LINKEDIN_RX.lastIndex = 0;
   STREET_SUFFIX_RX.lastIndex = 0;
   PO_BOX_RX.lastIndex = 0;
-  ZIP_RX.lastIndex = 0;
+  CONTEXTUAL_ZIP_RX.lastIndex = 0;
   SSN_RX.lastIndex = 0;
   DOB_RX.lastIndex = 0;
   GOV_ID_RX.lastIndex = 0;

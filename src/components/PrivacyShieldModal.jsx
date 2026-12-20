@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   CheckCircle2,
+  Download,
+  Globe,
   Lock,
   ShieldAlert,
   ShieldCheck,
@@ -20,6 +22,8 @@ export default function PrivacyShieldModal({
   lastPrivacyReport = null,
   onRemoveClearancePermanently,
   onWipeAllDataNow,
+  onExportData,
+  onOpenLegal,
 }) {
   if (!open) return null;
 
@@ -139,7 +143,7 @@ export default function PrivacyShieldModal({
                 Zero-Cloud Local-Only Mode (0 Bytes Sent to Google)
               </div>
               <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 2, lineHeight: 1.45 }}>
-                Blocks <strong>100% of external Gemini AI calls</strong>. All resume parsing, tailoring, 40-style formatting, live text editing, and PDF/Word exports run completely inside your own browser.
+                Blocks <strong>100% of external Gemini AI calls</strong> and pauses automatic outbound job searches. All resume parsing, tailoring, 40-style formatting, live text editing, and PDF/Word exports run completely inside your own browser.
               </div>
             </div>
             <input
@@ -168,7 +172,7 @@ export default function PrivacyShieldModal({
                 Tab-Only Auto-Wipe Storage (Zero Disk Persistence)
               </div>
               <div style={{ fontSize: '0.76rem', color: 'var(--ink-2)', marginTop: 2, lineHeight: 1.45 }}>
-                Stores your session only in temporary tab memory (<code>sessionStorage</code>) instead of persistent <code>localStorage</code>. Closing this browser tab automatically erases all resume data from the device.
+                Stores your workspace, search caches, and session state strictly in temporary tab memory (<code>sessionStorage</code>) instead of persistent <code>localStorage</code>. Closing this browser tab automatically erases all data from the device.
               </div>
             </div>
             <input
@@ -194,31 +198,50 @@ export default function PrivacyShieldModal({
             <div style={{ marginTop: 3 }}>
               • Mandatory client + server PII &amp; clearance anonymization (<code>[CANDIDATE]</code>, <code>[REDACTED_CONTACT]</code>, <code>[SECURITY_CREDENTIAL]</code>) before any prompt reaches Google.<br />
               • Street addresses &amp; ZIP codes reduced to <code>City, State</code> only; accidental SSNs/DOBs stripped on upload.<br />
-              • Exported PDFs &amp; Word (<code>.docx</code>) files have hidden personal author/creator metadata scrubbed cleanly.
+              • Self-hosted local fonts (zero external font CDN IP tracking) &amp; metadata-scrubbed PDF/Word exports.
             </div>
           </div>
         </div>
 
-        {/* 1-Click Panic Wipe */}
+        {/* Data Portability (GDPR Art. 20), Subprocessors & 1-Click Panic Wipe (GDPR Art. 17) */}
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: 10,
+            gap: 8,
             paddingTop: 10,
             borderTop: '1px solid var(--border)',
           }}
         >
-          <button
-            type="button"
-            className="btn btn-outline btn-sm"
-            style={{ borderColor: 'var(--red-border)', color: 'var(--red-text)', background: 'var(--red-bg)' }}
-            onClick={onWipeAllDataNow}
-          >
-            <Trash2 size={13} /> Wipe All My Data From This Browser Now
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ borderColor: 'var(--red-border)', color: 'var(--red-text)', background: 'var(--red-bg)' }}
+              onClick={onWipeAllDataNow}
+            >
+              <Trash2 size={13} /> Wipe All My Data Now
+            </button>
+            {onExportData && (
+              <button type="button" className="btn btn-soft btn-sm" onClick={onExportData}>
+                <Download size={13} /> Export Data (.json)
+              </button>
+            )}
+            {onOpenLegal && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  onClose?.();
+                  onOpenLegal('subprocessors');
+                }}
+              >
+                <Globe size={13} /> Subprocessors &amp; Policy
+              </button>
+            )}
+          </div>
           <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
             <Lock size={13} /> Done
           </button>

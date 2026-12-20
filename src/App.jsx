@@ -33,7 +33,6 @@ import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
 import { sanitizeUrl } from './urlUtils.js';
 import { extractFirstUrl } from './jobUrlFetcher.js';
-import { unlockBuiltInGeminiKey } from './aiVault.js';
 import { extractTextFromFile, parseResumeTextToProfile } from './resumeParser.js';
 import {
   buildDynamicStrengths,
@@ -91,6 +90,7 @@ import {
 } from './agents/giaResumeGraderAgent.js';
 import { loadCustomAvatarAssets } from './brand/brandSystem.js';
 import PrivacyShieldModal from './components/PrivacyShieldModal.jsx';
+import LegalComplianceModal from './components/LegalComplianceModal.jsx';
 import {
   scanAndSanitizeUploadedProfile,
   isZeroCloudModeActive,
@@ -104,9 +104,11 @@ import {
   getOrCreateActiveUser,
   listLocalUsers,
   switchOrCreateIsolatedUser,
+  getUserStorageKey,
   readUserScopedData,
   writeUserScopedData,
   purgePersistentStorageForUser,
+  createEphemeralWipedUser,
   clearUserScopedData,
   wipeAllBrowserUserData,
 } from './userIsolation.js';
@@ -122,9 +124,38 @@ import {
   explainJobQualificationWithGia,
 } from './agents/laborEconomistAgent.js';
 
-const SS_GEMINI_KEY = 'strategia_gemini_key_session_v1';
+const LEGACY_SS_GEMINI_KEY = 'strategia_gemini_key_session_v1';
 const SS_GEMINI_MODEL = 'strategia_gemini_model_session_v1';
 const TRACKER_STATUSES = ['Queued', 'Approved', 'Applied', 'Interviewing', 'Offer', 'Archived'];
+
+function readUserScopedGeminiKey(uid) {
+  try {
+    const key = getUserStorageKey(uid, 'gemini_key_v1');
+    const sess = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(key) : null;
+    if (sess) return sess;
+    if (!isTabOnlyStorageActive() && typeof localStorage !== 'undefined') {
+      return localStorage.getItem(key) || '';
+    }
+  } catch {}
+  return '';
+}
+
+function writeUserScopedGeminiKey(uid, apiKey, { remember = false, tabOnly = false } = {}) {
+  try {
+    // Always purge deprecated global unscoped key so keys never leak across isolated users
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(LEGACY_SS_GEMINI_KEY);
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LEGACY_SS_GEMINI_KEY);
+    const key = getUserStorageKey(uid, 'gemini_key_v1');
+    if (apiKey) {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, apiKey);
+      if (remember && !tabOnly && typeof localStorage !== 'undefined') localStorage.setItem(key, apiKey);
+      else if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+    } else {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key);
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+    }
+  } catch {}
+}
 
 function recomputeAudit(packet, resume) {
   const activeBullets = (packet.tailoredRoles || []).flatMap((r) =>
@@ -478,17 +509,12 @@ export default function App() {
   const [sharedInitialLink, setSharedInitialLink] = useState('');
   const [customAvatarAssets, setCustomAvatarAssets] = useState(() => loadCustomAvatarAssets());
 
-  // Optional unlocked vault key (on GitHub Pages, if founder/friend unlocks via Settings)
-  const [geminiApiKey, setGeminiApiKey] = useState(() => {
-    try {
-      return sessionStorage.getItem(SS_GEMINI_KEY) || localStorage.getItem(SS_GEMINI_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  // Optional personal BYOK Gemini key strictly scoped per isolated activeUser.uid (never global across users!)
+  const [geminiApiKey, setGeminiApiKey] = useState(() => readUserScopedGeminiKey(getOrCreateActiveUser().uid));
+  const [personalKeyDraft, setPersonalKeyDraft] = useState('');
   const [geminiModel, setGeminiModel] = useState(() => {
     try {
-      const saved = sessionStorage.getItem(SS_GEMINI_MODEL) || localStorage.getItem(SS_GEMINI_MODEL);
+      const saved = sessionStorage.getItem(SS_GEMINI_MODEL) || (!isTabOnlyStorageActive() ? localStorage.getItem(SS_GEMINI_MODEL) : null);
       if (saved && !/^gemini-3\.5/i.test(saved)) return saved;
       return 'gemini-2.5-flash-lite';
     } catch {
@@ -518,15 +544,11 @@ export default function App() {
   const [preTrimPackets, setPreTrimPackets] = useState({});
   const [finalTextEditMode, setFinalTextEditMode] = useState(false);
   const [preDirectEditPackets, setPreDirectEditPackets] = useState({});
-  const [vaultCode, setVaultCode] = useState('');
-  const [vaultBusy, setVaultBusy] = useState(false);
-  const [vaultMsg, setVaultMsg] = useState('');
-  const [rememberDevice, setRememberDevice] = useState(true);
-  const [lockFailCount, setLockFailCount] = useState(0);
-  const [lockUntil, setLockUntil] = useState(0);
+  const [rememberDevice, setRememberDevice] = useState(false);
   const [serverProxyActive, setServerProxyActive] = useState(false);
   const [trackerFilter, setTrackerFilter] = useState('All');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState(''); // '' | 'privacy' | 'subprocessors' | 'ai' | 'terms'
   const [applyDrawerJobId, setApplyDrawerJobId] = useState(null);
   const [cheatSheetJobId, setCheatSheetJobId] = useState(null);
   const [resumeModalJobId, setResumeModalJobId] = useState(null);
@@ -560,6 +582,7 @@ export default function App() {
   const backupInputRef = useRef(null);
   const autoAiAttemptedRef = useRef(new Set());
   const inFlightAiRef = useRef(false);
+  const skipPersistAfterWipeRef = useRef(false);
 
   // Scroll smoothly to the top when switching between steps so tab headers are never hidden under the sticky bar
   useEffect(() => {
@@ -606,27 +629,29 @@ export default function App() {
     setActivePrivacyIdentity(state.resume);
   }, [state.resume]);
 
-  // Persist workspace strictly scoped to the active user's isolated UID (tab-only sessionStorage when Private Mode is ON)
+  // Persist workspace strictly scoped to the active user's isolated UID (suppressed right after Panic Wipe so 0 bytes touch disk!)
   useEffect(() => {
+    if (skipPersistAfterWipeRef.current) {
+      skipPersistAfterWipeRef.current = false;
+      return;
+    }
     try {
       writeUserScopedData(activeUser.uid, 'workspace', state, { tabOnly: tabOnlyStorage });
     } catch {}
   }, [state, activeUser.uid, tabOnlyStorage]);
 
   useEffect(() => {
+    if (activeUser.mode === 'ephemeral-wiped' && !geminiApiKey) return;
+    writeUserScopedGeminiKey(activeUser.uid, geminiApiKey, {
+      remember: rememberDevice,
+      tabOnly: tabOnlyStorage,
+    });
     try {
-      if (geminiApiKey) {
-        sessionStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
-        if (rememberDevice && !tabOnlyStorage) localStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
-        else localStorage.removeItem(SS_GEMINI_KEY);
-      } else {
-        sessionStorage.removeItem(SS_GEMINI_KEY);
-        localStorage.removeItem(SS_GEMINI_KEY);
-      }
       sessionStorage.setItem(SS_GEMINI_MODEL, geminiModel);
-      if (!tabOnlyStorage) localStorage.setItem(SS_GEMINI_MODEL, geminiModel);
+      if (!tabOnlyStorage && activeUser.mode !== 'ephemeral-wiped') localStorage.setItem(SS_GEMINI_MODEL, geminiModel);
+      else localStorage.removeItem(SS_GEMINI_MODEL);
     } catch {}
-  }, [geminiApiKey, geminiModel, rememberDevice, tabOnlyStorage]);
+  }, [activeUser.uid, activeUser.mode, geminiApiKey, geminiModel, rememberDevice, tabOnlyStorage]);
 
   // Detect incoming job link from mobile Web Share Target (Share -> StrateGia) or ?jobUrl= deep link
   useEffect(() => {
@@ -650,7 +675,8 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (privacyModalOpen) setPrivacyModalOpen(false);
+      if (legalModalTab) setLegalModalTab('');
+      else if (privacyModalOpen) setPrivacyModalOpen(false);
       else if (shareJobModalOpen) setShareJobModalOpen(false);
       else if (quotaModalOpen) setQuotaModalOpen(false);
       else if (uploadModalOpen) setUploadModalOpen(false);
@@ -661,7 +687,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [privacyModalOpen, shareJobModalOpen, quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
+  }, [legalModalTab, privacyModalOpen, shareJobModalOpen, quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
 
   const notify = (msg) => {
     const id = Date.now() + Math.random();
@@ -675,7 +701,7 @@ export default function App() {
     setZeroCloudModeActive(next);
     notify(
       next
-        ? 'Zero-Cloud Local-Only Mode ON — 0 bytes will be sent to Google Gemini.'
+        ? 'Zero-Cloud Local-Only Mode ON — 0 bytes will be sent to Google Gemini and automatic outbound job scans are paused.'
         : 'Anonymized Cloud AI enabled — names, addresses, contacts & clearances remain strictly masked before Google.'
     );
   };
@@ -687,7 +713,7 @@ export default function App() {
     if (next) {
       purgePersistentStorageForUser(activeUser.uid);
       writeUserScopedData(activeUser.uid, 'workspace', state, { tabOnly: true });
-      notify('Tab-Only Auto-Wipe Storage ON — persistent disk copy erased; closing this tab wipes all data.');
+      notify('Tab-Only Auto-Wipe Storage ON — persistent disk copy & caches erased; closing this tab wipes all data.');
     } else {
       notify('Saved-on-device local storage re-enabled for this browser.');
     }
@@ -706,23 +732,32 @@ export default function App() {
   };
 
   const handleWipeAllDataNow = () => {
+    skipPersistAfterWipeRef.current = true;
     wipeAllBrowserUserData();
     clearActivePrivacyIdentity();
+    const freshEphemeral = createEphemeralWipedUser();
+    setActiveUser(freshEphemeral);
+    setLocalUsers([]);
     setZeroCloudMode(false);
     setZeroCloudModeActive(false);
-    setTabOnlyStorage(false);
-    setTabOnlyStorageActive(false);
+    setTabOnlyStorage(true);
+    setTabOnlyStorageActive(true);
     setGeminiApiKey('');
+    setPersonalKeyDraft('');
+    setAskGiaMessages([]);
+    setGiaJobCoach({});
     setLastPrivacyReport(null);
     setPrivacyModalOpen(false);
     setSettingsOpen(false);
     setState(buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS));
+    setQuotaState(getDailyQuotaState(freshEphemeral.uid));
     setStep(1);
-    notify('Wiped 100% of your resume data, sessions, and keys from this browser.');
+    notify('Wiped 100% of your resume data, sessions, caches, and keys from this browser (0 bytes on disk).');
   };
 
   const applyUploadedProfileWithPrivacyShield = (parsedProfile) => {
     const { sanitizedProfile, privacyReport } = scanAndSanitizeUploadedProfile(parsedProfile);
+    const zeroCloudNow = Boolean(zeroCloudMode || privacyReport?.autoEnabledZeroCloud);
     if (privacyReport?.autoEnabledZeroCloud) {
       setZeroCloudMode(true);
       setZeroCloudModeActive(true);
@@ -738,10 +773,22 @@ export default function App() {
     const nextState = buildStateForResume(sanitizedProfile);
     setState(nextState);
     setVerifiedOnly(false);
-    setLiveStatus('');
     setUploadModalOpen(false);
     setStep(1);
     const factCount = sanitizedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
+    if (zeroCloudNow) {
+      setLiveStatus(
+        'Zero-Cloud Local Mode is ON — automatic outbound job scanning was paused so zero resume keywords leave your browser. Click "Refresh Live Employer Jobs" on Step 3 only if you explicitly choose to scan public employer boards.'
+      );
+      if (privacyReport?.triggered) {
+        setPrivacyModalOpen(true);
+        notify(`Privacy Shield protected sensitive details & paused outbound network scans (${factCount} verified facts loaded locally).`);
+      } else {
+        notify(`Loaded ${sanitizedProfile.contact.fullName}'s resume locally in Zero-Cloud Mode (${factCount} verified facts).`);
+      }
+      return;
+    }
+    setLiveStatus('');
     if (privacyReport?.triggered) {
       setPrivacyModalOpen(true);
       notify(`Privacy Shield protected sensitive details & loaded ${factCount} verified facts!`);
@@ -845,17 +892,38 @@ export default function App() {
       ) {
         throw new Error('Invalid backup structure.');
       }
+      // Run mandatory Privacy Shield sanitization on imported JSON backups too!
+      const { sanitizedProfile, privacyReport } = scanAndSanitizeUploadedProfile(
+        normalizeResumeRolesTense(parsed.resume)
+      );
+      if (privacyReport?.autoEnabledZeroCloud) {
+        setZeroCloudMode(true);
+        setZeroCloudModeActive(true);
+      }
+      if (privacyReport?.autoEnabledTabOnlyStorage) {
+        setTabOnlyStorage(true);
+        setTabOnlyStorageActive(true);
+        purgePersistentStorageForUser(activeUser.uid);
+      }
       const sanitizedJobs = parsed.jobs.map((j) => ({ ...j, applyUrl: sanitizeUrl(j.applyUrl) }));
       setState({
-        resume: normalizeResumeRolesTense(parsed.resume),
+        schemaVersion: Number(parsed.schemaVersion) || 3,
+        resume: sanitizedProfile,
         jobs: sanitizedJobs,
         queuedJobIds: Array.isArray(parsed.queuedJobIds) ? parsed.queuedJobIds : [],
         activeJobId: parsed.activeJobId || sanitizedJobs[0]?.id || '',
         packets: parsed.packets && typeof parsed.packets === 'object' ? parsed.packets : {},
         tracker: Array.isArray(parsed.tracker) ? parsed.tracker : [],
+        savedStrategyCards: Array.isArray(parsed.savedStrategyCards) ? parsed.savedStrategyCards : [],
       });
       setSettingsOpen(false);
-      notify('Workspace backup restored cleanly.');
+      if (privacyReport?.triggered) {
+        setLastPrivacyReport(privacyReport);
+        setPrivacyModalOpen(true);
+        notify('Workspace backup restored and sanitized by Privacy Shield.');
+      } else {
+        notify('Workspace backup restored cleanly.');
+      }
     } catch {
       notify('Could not read that backup file. Make sure it is a valid StrateGia JSON backup.');
     }
@@ -877,6 +945,8 @@ export default function App() {
     setActiveUser(next);
     setLocalUsers(listLocalUsers());
     setState(loadIsolatedWorkspace(next.uid));
+    setGeminiApiKey(readUserScopedGeminiKey(next.uid));
+    setPersonalKeyDraft('');
     setQuotaState(getDailyQuotaState(next.uid));
     setGiaJobCoach({});
     setAskGiaMessages([]);
@@ -1398,24 +1468,24 @@ export default function App() {
     }
   };
 
-  // Automatically replace cached (Role Blueprint) placeholders with real live employer jobs when entering Step 3
+  // Automatically replace cached (Role Blueprint) placeholders with real live employer jobs when entering Step 3 (disabled when Zero-Cloud Mode is ON)
   const autoFetchedLiveForRef = useRef('');
   useEffect(() => {
-    if (step !== 3 || fetchingLive) return;
+    if (step !== 3 || fetchingLive || zeroCloudMode || isZeroCloudModeActive()) return;
     const hasOnlyBlueprints = state.jobs.length > 0 && state.jobs.some((j) => isPlaceholderBlueprint(j));
     const key = `${activeUser.uid}:${state.resume?.contact?.fullName || ''}:${state.resume?.experience?.length || 0}`;
     if (hasOnlyBlueprints && autoFetchedLiveForRef.current !== key) {
       autoFetchedLiveForRef.current = key;
       handleFetchLive(30, state.resume);
     }
-  }, [step, state.jobs, state.resume, activeUser.uid, fetchingLive]);
+  }, [step, state.jobs, state.resume, activeUser.uid, fetchingLive, zeroCloudMode]);
 
   const handleBatchAiMatch = async () => {
     if (!effectiveGeminiKey) {
       if (quotaState.exhausted) {
         setQuotaModalOpen(true);
       } else {
-        notify("Live Gemini AI requires Gia's Invite Code in Settings (or Vercel backend). Deterministic match scores are already active!");
+        notify('Live Gemini AI requires the Vercel /api/gemini backend or your own personal Gemini API key in Settings. Local match scores are already active!');
         setSettingsOpen(true);
       }
       return;
@@ -1593,7 +1663,7 @@ export default function App() {
     }
 
     setAiBusy(true);
-    refinePacketWithGemini(snapPacket, snapJob, snapResume, effectiveGeminiKey, geminiModel)
+    refinePacketWithGemini(snapPacket, snapJob, snapResume, effectiveGeminiKey, geminiModel, activeUser.uid)
       .then((updated) => {
         const audited = recomputeAudit(updated, snapResume);
         setState((prev) => ({
@@ -1613,40 +1683,13 @@ export default function App() {
       });
   }, [effectiveGeminiKey, step, activeJob?.id, activePacket?.aiTailoredWith, state.resume?.contact?.fullName, geminiModel, activeUser.uid]);
 
-  const handleUnlockBuiltInAi = async (e) => {
+  const handleSavePersonalGeminiKey = (e) => {
     if (e?.preventDefault) e.preventDefault();
-    if (Date.now() < lockUntil) {
-      const secs = Math.ceil((lockUntil - Date.now()) / 1000);
-      setVaultMsg(`Too many attempts. Please wait ${secs} second(s) and try again.`);
-      return;
-    }
-    setVaultBusy(true);
-    setVaultMsg('');
-    try {
-      const unlocked = await unlockBuiltInGeminiKey(vaultCode);
-      const chosenModel = unlocked.defaultModel && !/^gemini-3\.5/i.test(unlocked.defaultModel)
-        ? unlocked.defaultModel
-        : 'gemini-2.5-flash-lite';
-      setGeminiApiKey(unlocked.apiKey);
-      setGeminiModel(chosenModel);
-      setVaultCode('');
-      setLockFailCount(0);
-      setLockUntil(0);
-      setVaultMsg('');
-      notify(`Welcome to StrateGia! Live Gemini AI (${chosenModel}) is active.`);
-    } catch (err) {
-      const nextFails = lockFailCount + 1;
-      setLockFailCount(nextFails);
-      if (nextFails >= 5) {
-        setLockUntil(Date.now() + 15000);
-        setLockFailCount(0);
-        setVaultMsg('5 incorrect attempts — paused for 15 seconds for security.');
-      } else {
-        setVaultMsg(err.message);
-      }
-    } finally {
-      setVaultBusy(false);
-    }
+    const cleaned = personalKeyDraft.trim();
+    if (!cleaned) return;
+    setGeminiApiKey(cleaned);
+    setPersonalKeyDraft('');
+    notify(`Personal Gemini API key saved strictly for workspace "${activeUser.label}" (${rememberDevice && !tabOnlyStorage ? 'device-saved' : 'tab-only session'}).`);
   };
 
   // ONE Unified Gia Polish & Upgrade handler shared by Step 4 and Step 5
@@ -3120,8 +3163,9 @@ export default function App() {
                           <span className={`badge ${job.score >= 80 ? 'badge-green' : job.score >= 60 ? 'badge-amber' : 'badge-gray'}`}>
                             {job.score}% · {job.score >= 80 ? 'Top AI-Matched' : job.score >= 60 ? 'Good Match' : 'Explore Match'}
                           </span>
-                          <span className={`badge ${intel.reputationScore >= 88 ? 'badge-green' : intel.isSmallOrUnverified ? 'badge-amber' : 'badge-gold'}`}>
-                            <Star size={11} /> {intel.overall.toFixed(1)}/5 · {intel.sizeTier}
+                          <span className={`badge ${intel.isUnrated ? 'badge-gray' : intel.reputationScore >= 88 ? 'badge-green' : 'badge-gold'}`}>
+                            <Star size={11} />{' '}
+                            {intel.overall != null ? `Est. ${intel.overall.toFixed(1)}/5 · ${intel.sizeTier}` : `Unrated · ${intel.sizeTier}`}
                           </span>
                           {job.aiMatched && <span className="badge badge-gold">✓ Gemini AI Evaluated</span>}
                           <span className={`badge ${job.roleType === 'Career Pivot' ? 'badge-rose' : 'badge-gray'}`}>
@@ -3198,21 +3242,21 @@ export default function App() {
                       </div>
                     </div>
 
-                    {/* EMPLOYER QUALITY & WORK-LIFE RATING SNAPSHOT */}
+                    {/* EMPLOYER BENCHMARK ESTIMATE SNAPSHOT */}
                     <div
                       style={{
                         marginTop: 12,
                         padding: '12px 14px',
                         borderRadius: 14,
-                        background: intel.isSmallOrUnverified ? 'var(--amber-bg)' : 'var(--surface-tint)',
-                        border: `1px solid ${intel.isSmallOrUnverified ? 'var(--amber-border)' : 'var(--border)'}`,
+                        background: 'var(--surface-tint)',
+                        border: '1px solid var(--border)',
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
                           <Building2 size={14} style={{ color: 'var(--accent)' }} />
                           <strong style={{ fontSize: '0.82rem', color: 'var(--ink)' }}>
-                            Employer Report · {intel.tierGrade}
+                            {intel.isUnrated ? 'Employer Snapshot · Unrated' : `Editorial Benchmark Estimate · ${intel.tierGrade}`}
                           </strong>
                           <span style={{ fontSize: '0.76rem', color: 'var(--ink-2)' }}>
                             ({intel.headcount} · {intel.stage})
@@ -3224,17 +3268,28 @@ export default function App() {
                           rel="noopener noreferrer"
                           style={{ fontSize: '0.74rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}
                         >
-                          Verify on Glassdoor <ExternalLink size={11} />
+                          Verify Live Reviews on Glassdoor <ExternalLink size={11} />
                         </a>
                       </div>
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-                        <span className="chip">Work-Life Balance: <strong>{intel.workLifeBalance.toFixed(1)}/5</strong></span>
-                        <span className="chip">Culture &amp; Environment: <strong>{intel.culture.toFixed(1)}/5</strong></span>
-                        <span className="chip">Comp &amp; Benefits: <strong>{intel.compBenefits.toFixed(1)}/5</strong></span>
-                        <span className="chip">Career Growth: <strong>{intel.careerGrowth.toFixed(1)}/5</strong></span>
-                      </div>
+                      {intel.overall != null ? (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                          <span className="chip">Work-Life Balance: <strong>{intel.workLifeBalance.toFixed(1)}/5</strong></span>
+                          <span className="chip">Culture &amp; Environment: <strong>{intel.culture.toFixed(1)}/5</strong></span>
+                          <span className="chip">Comp &amp; Benefits: <strong>{intel.compBenefits.toFixed(1)}/5</strong></span>
+                          <span className="chip">Career Growth: <strong>{intel.careerGrowth.toFixed(1)}/5</strong></span>
+                        </div>
+                      ) : (
+                        <div style={{ marginTop: 6, fontSize: '0.76rem', color: 'var(--ink-2)' }}>
+                          No numeric rating assigned — unindexed employers are shown neutrally with zero ranking penalty.
+                        </div>
+                      )}
                       <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 7, lineHeight: 1.48 }}>
-                        {intel.summary}
+                        {intel.summary}{' '}
+                        {intel.overall != null && (
+                          <span style={{ fontStyle: 'italic', color: 'var(--ink-3)' }}>
+                            (Editorial benchmark estimate — not live Glassdoor data.)
+                          </span>
+                        )}
                       </p>
                     </div>
 
@@ -4228,6 +4283,53 @@ export default function App() {
         )}
       </main>
 
+      {/* PUBLIC PRIVACY, COMPLIANCE & AI TRANSPARENCY FOOTER */}
+      <footer
+        className="no-print"
+        aria-label="Privacy, Compliance & Legal Disclosures"
+        style={{
+          marginTop: 28,
+          borderTop: '1px solid var(--border)',
+          background: 'rgba(255,255,255,0.65)',
+          padding: '18px 20px 28px',
+        }}
+      >
+        <div
+          className="container"
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 12,
+            fontSize: '0.76rem',
+            color: 'var(--ink-2)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <strong style={{ color: 'var(--ink)' }}>StrateGia</strong>
+            <span>· Local-First Privacy Architecture · Zero Central PII Database · Self-Hosted Fonts · AI-Assisted &amp; Truth-Locked</span>
+          </div>
+          <nav aria-label="Legal and privacy links" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" className="btn btn-outline btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setLegalModalTab('privacy')}>
+              Privacy Policy &amp; Notice
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setLegalModalTab('subprocessors')}>
+              Subprocessors
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setLegalModalTab('ai')}>
+              AI Transparency
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setLegalModalTab('terms')}>
+              Terms &amp; Benchmarks
+            </button>
+            <button type="button" className="btn btn-soft btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setPrivacyModalOpen(true)}>
+              <ShieldCheck size={12} /> Privacy Shield / Wipe Data
+            </button>
+          </nav>
+        </div>
+      </footer>
+
       {/* UPLOAD / PASTE RESUME MODAL */}
       {uploadModalOpen && (
         <div className="modal-backdrop" onClick={() => setUploadModalOpen(false)}>
@@ -4627,29 +4729,53 @@ export default function App() {
               </p>
             </div>
 
-            {/* OPTIONAL INVITE VAULT UNLOCK (FOR GITHUB PAGES FRIENDS) */}
-            {!serverProxyActive && !geminiApiKey && (
+            {/* OPTIONAL PERSONAL GEMINI KEY (STRICTLY SCOPED TO ACTIVE UID, ZERO CLIENT-BUNDLED FOUNDER KEYS) */}
+            {!serverProxyActive && (
               <form
-                onSubmit={handleUnlockBuiltInAi}
-                style={{ padding: 14, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}
+                onSubmit={handleSavePersonalGeminiKey}
+                className="stack"
+                style={{ gap: 8, padding: 14, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}
               >
-                <label className="label" htmlFor="settings-vault-code">
-                  Have Gia's Invite Code? (Optional Built-In Gemini AI)
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <label className="label" htmlFor="settings-personal-key" style={{ margin: 0 }}>
+                    Optional Personal Gemini API Key (Scoped to {activeUser.label})
+                  </label>
+                  {geminiApiKey && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      style={{ color: 'var(--red-text)', padding: '3px 8px', fontSize: '0.72rem' }}
+                      onClick={() => {
+                        setGeminiApiKey('');
+                        notify('Personal Gemini API key cleared for this workspace.');
+                      }}
+                    >
+                      Clear Key
+                    </button>
+                  )}
+                </div>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
-                    id="settings-vault-code"
+                    id="settings-personal-key"
                     type="password"
                     className="input"
-                    placeholder="Enter invite code..."
-                    value={vaultCode}
-                    onChange={(e) => setVaultCode(e.target.value)}
+                    placeholder={geminiApiKey ? 'Key saved for this workspace (paste new key to replace)...' : 'Paste your personal Gemini API key (optional)...'}
+                    value={personalKeyDraft}
+                    onChange={(e) => setPersonalKeyDraft(e.target.value)}
                   />
-                  <button type="submit" className="btn btn-primary btn-sm" disabled={vaultBusy || !vaultCode.trim()}>
-                    <Lock size={13} /> {vaultBusy ? 'Unlocking...' : 'Unlock'}
+                  <button type="submit" className="btn btn-primary btn-sm" disabled={!personalKeyDraft.trim()}>
+                    <Lock size={13} /> Save Key
                   </button>
                 </div>
-                {vaultMsg && <p style={{ fontSize: '0.78rem', color: 'var(--red-text)', marginTop: 6 }}>{vaultMsg}</p>}
+                <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.75rem', color: 'var(--ink-2)', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice && !tabOnlyStorage}
+                    disabled={tabOnlyStorage}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                  />
+                  Remember key on this browser (unchecked = temporary tab session only; disabled in Tab-Only Mode)
+                </label>
               </form>
             )}
 
@@ -4720,6 +4846,18 @@ export default function App() {
         lastPrivacyReport={lastPrivacyReport}
         onRemoveClearancePermanently={handleRemoveClearancePermanently}
         onWipeAllDataNow={handleWipeAllDataNow}
+        onExportData={handleExportBackup}
+        onOpenLegal={(tabKey) => setLegalModalTab(tabKey || 'privacy')}
+      />
+
+      {/* PUBLIC LEGAL, SUBPROCESSORS, AI TRANSPARENCY & TERMS MODAL */}
+      <LegalComplianceModal
+        open={Boolean(legalModalTab)}
+        initialTab={legalModalTab || 'privacy'}
+        onClose={() => setLegalModalTab('')}
+        onOpenPrivacyShield={() => setPrivacyModalOpen(true)}
+        onExportData={handleExportBackup}
+        zeroCloudMode={zeroCloudMode}
       />
 
       {/* CLAUDE / CHATGPT-STYLE AI SESSION COOLDOWN MODAL */}

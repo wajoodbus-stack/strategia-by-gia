@@ -70,11 +70,14 @@ export const AVATAR_ASSET_PATHS = {
   fullbodyDance2: './assets/gia-avatar/gia-fullbody-dance-2.png',
 };
 
+import { getPrivacySafeStorage, isTabOnlyStorageActive } from '../privacyShield.js';
+
 export const CUSTOM_AVATAR_STORAGE_KEY = 'strategia_custom_gia_avatar_v2';
 
 export function loadCustomAvatarAssets() {
   try {
-    const raw = localStorage.getItem(CUSTOM_AVATAR_STORAGE_KEY);
+    const sessRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(CUSTOM_AVATAR_STORAGE_KEY) : null;
+    const raw = sessRaw || (!isTabOnlyStorageActive() ? localStorage.getItem(CUSTOM_AVATAR_STORAGE_KEY) : null);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     return parsed && typeof parsed === 'object' ? parsed : {};
@@ -85,7 +88,11 @@ export function loadCustomAvatarAssets() {
 
 export function saveCustomAvatarAssets(map) {
   try {
-    localStorage.setItem(CUSTOM_AVATAR_STORAGE_KEY, JSON.stringify(map || {}));
+    const store = getPrivacySafeStorage();
+    if (store) store.setItem(CUSTOM_AVATAR_STORAGE_KEY, JSON.stringify(map || {}));
+    if (isTabOnlyStorageActive() && typeof localStorage !== 'undefined') {
+      localStorage.removeItem(CUSTOM_AVATAR_STORAGE_KEY);
+    }
     return true;
   } catch {
     return false;

@@ -1,27 +1,11 @@
 // Vercel Serverless Function: Safe Job Posting URL Fetcher (LinkedIn Guest View + JSON-LD JobPosting)
-// Strictly enforces HTTPS-only URLs and blocks private/loopback/link-local hosts (SSRF protection).
-
-function isBlockedHost(hostname = '') {
-  const h = String(hostname || '').toLowerCase().trim();
-  if (!h) return true;
-  if (
-    h === 'localhost' ||
-    h.endsWith('.localhost') ||
-    h.endsWith('.local') ||
-    h.endsWith('.internal') ||
-    h === '::1' ||
-    h.startsWith('127.') ||
-    h.startsWith('10.') ||
-    h.startsWith('192.168.') ||
-    h.startsWith('169.254.') ||
-    h.startsWith('0.')
-  ) {
-    return true;
-  }
-  const m172 = h.match(/^172\.(\d+)\./);
-  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
-  return false;
-}
+// Strictly enforces Origin allowlist, IP rate limiting, HTTPS-only URLs, and DNS-resolving SSRF protection on EVERY hop.
+import {
+  enforceOrigin,
+  getVerifiedClientIp,
+  checkIpRateLimit,
+  assertSafePublicHttpsUrl,
+} from './_security.js';
 
 function stripHtml(html = '') {
   return String(html || '')
@@ -77,6 +61,14 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  if (!enforceOrigin(req, res)) return;
+
+  const ip = getVerifiedClientIp(req);
+  const rl = checkIpRateLimit('fetch-job', ip, { limit: 20, windowMs: 10 * 60 * 1000 });
+  if (!rl.allowed) {
+    return res.status(429).json({ error: 'Too many job link requests. Please try again in a few minutes.' });
+  }
+
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const rawUrl = String(body.url || '').trim();
@@ -86,13 +78,9 @@ export default async function handler(req, res) {
 
     let parsed;
     try {
-      parsed = new URL(rawUrl);
-    } catch {
-      return res.status(400).json({ error: 'Malformed URL.' });
-    }
-
-    if (parsed.protocol !== 'https:' || isBlockedHost(parsed.hostname)) {
-      return res.status(400).json({ error: 'Only public https:// job URLs are permitted.' });
+      parsed = await assertSafePublicHttpsUrl(rawUrl, { resolveDns: true });
+    } catch (err) {
+      return res.status(400).json({ error: err?.message || 'Only public https:// job URLs are permitted.' });
     }
 
     let fetchTarget = parsed.toString();
@@ -100,7 +88,7 @@ export default async function handler(req, res) {
     const host = parsed.hostname.toLowerCase();
 
     // LinkedIn public guest job-posting endpoint (clean HTML without login wall!)
-    if (host.includes('linkedin.com')) {
+    if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) {
       sourceLabel = 'LinkedIn Job Link';
       const idMatch =
         parsed.pathname.match(/\/jobs\/view\/(?:[^/]*-)?(\d{6,})/i) ||
@@ -110,12 +98,13 @@ export default async function handler(req, res) {
       }
     }
 
-    // SSRF-safe manual redirect loop: validate https: + non-private host on EVERY redirect hop!
+    // DNS-resolving SSRF-safe manual redirect loop: validate https: + public DNS IP on EVERY hop!
     let currentUrl = fetchTarget;
     let upstream = null;
     for (let hop = 0; hop <= 3; hop += 1) {
-      const hopParsed = new URL(currentUrl);
-      if (hopParsed.protocol !== 'https:' || isBlockedHost(hopParsed.hostname)) {
+      try {
+        await assertSafePublicHttpsUrl(currentUrl, { resolveDns: true });
+      } catch {
         return res.status(400).json({ error: 'Blocked unsafe redirect target.' });
       }
       upstream = await fetch(currentUrl, {
@@ -155,7 +144,7 @@ export default async function handler(req, res) {
     }
 
     // LinkedIn guest markup extraction
-    if (host.includes('linkedin.com')) {
+    if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) {
       const titleM = html.match(/<h2[^>]*top-card-layout__title[^>]*>([\s\S]*?)<\/h2>/i);
       const compM = html.match(/<a[^>]*topcard__org-name-link[^>]*>([\s\S]*?)<\/a>/i);
       const locM = html.match(/<span[^>]*topcard__flavor--bullet[^>]*>([\s\S]*?)<\/span>/i);

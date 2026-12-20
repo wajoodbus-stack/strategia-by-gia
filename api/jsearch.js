@@ -1,6 +1,6 @@
 // Vercel Serverless Backend Route: JSearch (Google for Jobs via RapidAPI)
-// Includes strict 12-hour query caching by (normalizedRole + location + dateFilter)
-// so 1 JSearch call serves many users at $0 founder cost, plus graceful BYOK key support.
+// Enforces Origin validation, IP rate limiting, 12-hour query caching, and server-only API credentials.
+import { enforceOrigin, getVerifiedClientIp, checkIpRateLimit } from './_security.js';
 
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const queryCache = new Map();
@@ -26,6 +26,8 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
 
+  if (!enforceOrigin(req, res)) return;
+
   const envKey = String(process.env.JSEARCH_RAPIDAPI_KEY || '').trim();
 
   if (req.method === 'GET') {
@@ -42,17 +44,20 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
 
+  const rl = checkIpRateLimit('jsearch', getVerifiedClientIp(req), { limit: 25, windowMs: 10 * 60 * 1000 });
+  if (!rl.allowed) {
+    return res.status(429).json({ error: 'Too many search requests. Please try again in a few minutes.' });
+  }
+
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-    const userKey = String(req.headers['x-user-jsearch-key'] || '').trim();
-    const apiKey = userKey || envKey;
 
-    if (!apiKey) {
+    if (!envKey) {
       return res.status(200).json({
         jobs: [],
         cached: false,
         skipped: true,
-        reason: 'JSEARCH_RAPIDAPI_KEY not configured; client uses Direct ATS + public feeds at $0 cost.',
+        reason: 'JSEARCH_RAPIDAPI_KEY not configured; client uses Direct ATS + public feeds automatically.',
       });
     }
 
@@ -79,7 +84,7 @@ export default async function handler(req, res) {
     const upstream = await fetch(url, {
       method: 'GET',
       headers: {
-        'X-RapidAPI-Key': apiKey,
+        'X-RapidAPI-Key': envKey,
         'X-RapidAPI-Host': 'jsearch.p.rapidapi.com',
       },
       signal: AbortSignal.timeout(9000),
@@ -89,7 +94,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         jobs: [],
         cached: false,
-        warning: `JSearch HTTP ${upstream.status} — using free Direct ATS & public feeds automatically.`,
+        warning: `JSearch HTTP ${upstream.status} — using Direct ATS & public feeds automatically.`,
       });
     }
 
@@ -124,7 +129,6 @@ export default async function handler(req, res) {
       };
     });
 
-    // Store in 12-hour cache (cap at 120 entries so memory stays minimal)
     if (queryCache.size > 120) {
       const firstKey = queryCache.keys().next().value;
       queryCache.delete(firstKey);
@@ -140,7 +144,7 @@ export default async function handler(req, res) {
     return res.status(200).json({
       jobs: [],
       cached: false,
-      warning: err?.message || 'JSearch temporarily unavailable — using free Direct ATS & public feeds.',
+      warning: err?.message || 'JSearch temporarily unavailable — using Direct ATS & public feeds.',
     });
   }
 }

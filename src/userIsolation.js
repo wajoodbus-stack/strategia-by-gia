@@ -137,10 +137,30 @@ export function purgePersistentStorageForUser(uid) {
     const toRemove = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(prefix)) toRemove.push(k);
+      if (
+        k &&
+        (k.startsWith(prefix) ||
+          k.startsWith('strategia_jsearch_cache_') ||
+          k === 'strategia_platform_quota_telemetry_v1' ||
+          k === 'strategia_ai_global_cooldown_v1' ||
+          k === 'strategia_custom_gia_avatar_v2' ||
+          k === 'strategia_gemini_key_session_v1')
+      ) {
+        toRemove.push(k);
+      }
     }
     toRemove.forEach((k) => localStorage.removeItem(k));
   } catch {}
+}
+
+export function createEphemeralWipedUser() {
+  return {
+    uid: generateSecureUid(),
+    label: 'Guest Workspace',
+    email: '',
+    mode: 'ephemeral-wiped',
+    createdAt: new Date().toISOString(),
+  };
 }
 
 export function clearUserScopedData(uid) {
@@ -158,7 +178,7 @@ export function clearUserScopedData(uid) {
   } catch {}
 }
 
-// 1-Click Panic Wipe: removes ALL StrateGia user data, workspaces, and API keys from both localStorage & sessionStorage
+// 1-Click Panic Wipe: removes ALL StrateGia user data, workspaces, caches, and API keys from both localStorage & sessionStorage
 export function wipeAllBrowserUserData() {
   for (const store of [
     typeof localStorage !== 'undefined' ? localStorage : null,

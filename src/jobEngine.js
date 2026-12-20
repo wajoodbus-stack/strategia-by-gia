@@ -14,6 +14,8 @@ import {
   anonymizePromptForCloudAi,
   rehydrateAiResponse,
   isZeroCloudModeActive,
+  isTabOnlyStorageActive,
+  getPrivacySafeStorage,
   stripStreetAddressToCityState,
 } from './privacyShield.js';
 
@@ -1556,7 +1558,8 @@ const JSEARCH_TTL_MS = 12 * 60 * 60 * 1000;
 async function fetchJSearchCached({ query, location, maxAgeDays, useServerJobs, personalJSearchKey }) {
   const normKey = `${CLIENT_JSEARCH_CACHE_PREFIX}${String(query).toLowerCase().trim()}||${String(location).toLowerCase().trim()}||${maxAgeDays}`;
   try {
-    const raw = localStorage.getItem(normKey);
+    const sessRaw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(normKey) : null;
+    const raw = sessRaw || (!isTabOnlyStorageActive() && typeof localStorage !== 'undefined' ? localStorage.getItem(normKey) : null);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed?.ts && Date.now() - parsed.ts < JSEARCH_TTL_MS && Array.isArray(parsed.jobs)) {
@@ -1630,7 +1633,11 @@ async function fetchJSearchCached({ query, location, maxAgeDays, useServerJobs, 
 
   if (jobs.length) {
     try {
-      localStorage.setItem(normKey, JSON.stringify({ ts: Date.now(), jobs }));
+      const store = getPrivacySafeStorage();
+      if (store) store.setItem(normKey, JSON.stringify({ ts: Date.now(), jobs }));
+      if (isTabOnlyStorageActive() && typeof localStorage !== 'undefined') {
+        localStorage.removeItem(normKey);
+      }
     } catch {}
   }
   return { jobs, cached: false };
@@ -2385,17 +2392,18 @@ export async function callGeminiWithGrounding(
 }
 
 // Resilient Gemini JSON Caller (backwards-compatible wrapper used by tailoring & craft audit)
-export async function callGeminiJsonWithFallback(prompt, apiKey, preferredModel = 'gemini-3.5-flash-lite') {
+export async function callGeminiJsonWithFallback(prompt, apiKey, preferredModel = 'gemini-2.5-flash-lite', uid = '') {
   const res = await callGeminiWithGrounding(prompt, apiKey, {
     preferredModel,
     useGoogleSearch: false,
     expectJson: true,
+    uid,
   });
   return { parsed: res.parsed || {}, modelUsed: res.modelUsed };
 }
 
 // Live Gemini AI Tailoring & Executive Editing (strictly fact-locked + number-verified + tense-validated + header auth)
-export async function refinePacketWithGemini(packet, job, resume, apiKey, model = 'gemini-3.5-flash-lite') {
+export async function refinePacketWithGemini(packet, job, resume, apiKey, model = 'gemini-2.5-flash-lite', uid = '') {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('No Gemini API key configured.');
 
@@ -2456,7 +2464,7 @@ Return ONLY valid JSON:
   ]
 }`;
 
-  const { parsed, modelUsed } = await callGeminiJsonWithFallback(prompt, key, model);
+  const { parsed, modelUsed } = await callGeminiJsonWithFallback(prompt, key, model, uid);
 
   const updateMap = new Map((parsed.bulletUpdates || []).map((u) => [u.factId, u]));
   let blockedHallucinations = 0;

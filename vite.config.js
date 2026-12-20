@@ -8,8 +8,8 @@ function devCspPlugin() {
     apply: 'serve',
     transformIndexHtml(html) {
       return html.replace(
-        "script-src 'self';",
-        "script-src 'self' 'unsafe-inline';"
+        /script-src 'self'[^;]*;/,
+        "script-src 'self' 'unsafe-inline' blob:;"
       );
     },
   };

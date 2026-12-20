@@ -379,7 +379,7 @@ export async function craftRelevantExperienceDraft({
         const scrubbed = scrubAiGiveaways(rawTxt, true);
         if (!scrubbed || scrubbed.length < 14) return null;
         // Strict Zero Metric Invention check against userInput + Master Profile!
-        const truthSafe = verifyTruthLockedNumbers(scrubbed, verifiedSourceText)
+        const truthSafe = verifyTruthLockedNumbers(scrubbed, verifiedSourceText).passed
           ? scrubbed
           : detBullets[idx]?.text || detBullets[0]?.text || scrubbed.replace(/\b\d+(?:\.\d+)?%|\$[\d,.]+[KMB]?/gi, '').replace(/\s{2,}/g, ' ').trim();
         const norm = targetRole ? normalizeBulletEditorial(truthSafe, targetRole.dates, isCurr) : { text: truthSafe };
@@ -398,7 +398,7 @@ export async function craftRelevantExperienceDraft({
       .slice(0, 3);
 
     const safeSummary =
-      summaryRaw && verifyTruthLockedNumbers(summaryRaw, `${verifiedSourceText} ${packet?.tailoredSummary || ''}`)
+      summaryRaw && verifyTruthLockedNumbers(summaryRaw, `${verifiedSourceText} ${packet?.tailoredSummary || ''}`).passed
         ? scrubAiGiveaways(summaryRaw, false)
         : detSummary;
 

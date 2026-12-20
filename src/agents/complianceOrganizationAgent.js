@@ -28,21 +28,45 @@ export const COMPLIANCE_FRAMEWORKS = [
 
 export const THIRD_PARTY_SUBPROCESSORS = [
   {
-    name: 'Google Gemini API (Optional Cloud AI)',
-    purpose: 'Resume bullet refinement, career Q&A, response coaching',
-    dataSent: 'Anonymized work bullets & job text ONLY ([CANDIDATE], [REDACTED_CONTACT], [SECURITY_CREDENTIAL]); 0 bytes sent in Zero-Cloud Local Mode',
+    name: 'Google Gemini API & Google Search Grounding (Optional Cloud AI)',
+    purpose: 'Optional resume bullet polish, Ask Gia career coaching with live labor-market grounding, and response coaching',
+    dataSent: 'Anonymized work bullets & job text ONLY ([CANDIDATE], [REDACTED_CONTACT], [SECURITY_CREDENTIAL]); 0 bytes sent when Zero-Cloud Local Mode is ON',
     canDisable: true,
   },
   {
     name: 'Direct Employer ATS Boards (Greenhouse, Ashby, Lever, SmartRecruiters)',
-    purpose: 'Fetch live verified public job openings',
-    dataSent: 'Public GET requests only — zero candidate resume data transmitted',
+    purpose: 'Fetch live verified public job openings directly from employer ATS APIs',
+    dataSent: 'Public GET requests only — zero candidate resume text or PII transmitted; paused automatically on upload when Zero-Cloud Mode is ON',
+    canDisable: true,
+  },
+  {
+    name: 'Remotive Public Remote Jobs Feed',
+    purpose: 'Optional expansion feed for US/worldwide remote job postings',
+    dataSent: 'Generic role category search terms only (no candidate identity or resume text)',
+    canDisable: true,
+  },
+  {
+    name: 'RapidAPI / JSearch (Optional Job Aggregator)',
+    purpose: 'Optional cached job search when configured on Vercel backend or user-supplied key',
+    dataSent: 'Generic role title & broad region only (cached 12h); skipped completely when unconfigured',
+    canDisable: true,
+  },
+  {
+    name: 'Jina AI Reader (r.jina.ai — On-Demand Shared Job URL Fallback)',
+    purpose: 'Reads public employer job posting pages ONLY when a user pastes a job link in Tailor Job Link on static hosting',
+    dataSent: 'The pasted public job posting URL only — zero resume or personal data sent',
+    canDisable: true,
+  },
+  {
+    name: 'Vercel Serverless Hosting (Optional Backend Proxy)',
+    purpose: 'Hosts /api/gemini, /api/jobs, /api/jsearch, /api/fetch-job, and /api/admin-auth when deployed on Vercel',
+    dataSent: 'Standard HTTPS request metadata + pre-anonymized prompts; zero server-side PII database or persistent resume storage',
     canDisable: false,
   },
   {
-    name: 'Google Fonts CDN',
-    purpose: 'Editorial display & UI typography',
-    dataSent: 'Standard browser font request (IP/User-Agent); recommended future self-hosting for strict EU GDPR parity',
+    name: 'GitHub Pages Static Hosting (Self-Hosted Assets & Fonts)',
+    purpose: 'Serves static HTML/JS/CSS and self-hosted Fraunces & Plus Jakarta Sans font files (zero external Google Fonts CDN calls)',
+    dataSent: 'Standard static HTTPS page load only; zero resume data leaves your browser',
     canDisable: false,
   },
 ];
@@ -94,7 +118,7 @@ export function runComplianceOrganizationAudit({ activeResume = null, activePack
 
   // COMP-02: Zero-Knowledge Outbound AI & Opt-Out Gate (EU AI Act / GDPR Art. 28)
   const { scrubbedPrompt } = anonymizePromptForCloudAi(
-    'Candidate Taylor Reed (taylor@example.com, 202-555-0199, 123 Elm St, Arlington, VA 22201) holds Active TS/SCI with CI Polygraph.',
+    'Candidate Taylor Reed (taylor@example.com, 202-555-0199, 123 Elm St, Arlington, VA 22201) holds Active TS/SCI with CI Polygraph and ISO 27001 certification.',
     {
       fullName: 'Taylor Reed',
       firstName: 'Taylor',
@@ -110,6 +134,7 @@ export function runComplianceOrganizationAudit({ activeResume = null, activePack
   setZeroCloudModeActive(prevZero);
   const comp02Pass =
     !/taylor|reed|example\.com|202-555|123 elm|22201|ts\/sci|polygraph/i.test(scrubbedPrompt) &&
+    /ISO 27001/i.test(scrubbedPrompt) &&
     killSwitchWorks;
   checks.push({
     id: 'COMP-02',
@@ -117,7 +142,7 @@ export function runComplianceOrganizationAudit({ activeResume = null, activePack
     name: 'Zero-Knowledge Outbound AI & Zero-Cloud Kill-Switch',
     passed: comp02Pass,
     detail: comp02Pass
-      ? 'Verified: PII & clearances are stripped before outbound AI calls, and Zero-Cloud Local Mode blocks 100% of external AI transmission.'
+      ? 'Verified: PII, ZIPs & clearances are stripped before outbound AI calls while standards like ISO 27001 stay intact, and Zero-Cloud Mode blocks 100% of external AI.'
       : 'Outbound AI anonymization or Zero-Cloud gate failed.',
   });
 

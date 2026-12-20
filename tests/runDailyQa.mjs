@@ -56,11 +56,15 @@ try {
   const top10Companies = top10.map((j) => String(j.company || '').toLowerCase().trim());
   const uniqueTop10Count = new Set(top10Companies).size;
   const allHaveCompanyIntel = live.jobs.every(
-    (j) => j.companyIntel && typeof j.companyIntel.overall === 'number' && typeof j.companyIntel.workLifeBalance === 'number' && j.companyIntel.sizeTier
+    (j) =>
+      j.companyIntel &&
+      j.companyIntel.sizeTier &&
+      ((j.companyIntel.isUnrated && j.companyIntel.overall === null) ||
+        (typeof j.companyIntel.overall === 'number' && typeof j.companyIntel.workLifeBalance === 'number'))
   );
   console.log(`Live Jobs Returned: ${live.jobs.length} (Direct ATS: ${live.directCount}, Boards Scanned: ${live.boardsScanned})`);
-  console.log(`Top 10 Company Diversity: ${uniqueTop10Count}/${top10.length} UNIQUE companies (${top10.slice(0, 5).map((j) => `${j.company} [${j.companyIntel?.overall}/5 · ${j.companyIntel?.sizeTier}]`).join(', ')})`);
-  console.log(`All Jobs Carry 5-Marker Employer Intelligence Ratings: ${allHaveCompanyIntel}`);
+  console.log(`Top 10 Company Diversity: ${uniqueTop10Count}/${top10.length} UNIQUE companies (${top10.slice(0, 5).map((j) => `${j.company} [${j.companyIntel?.overall != null ? `${j.companyIntel.overall}/5` : 'Unrated'} · ${j.companyIntel?.sizeTier}]`).join(', ')})`);
+  console.log(`All Jobs Carry Honest Employer Intelligence (Benchmark or Neutral Unrated): ${allHaveCompanyIntel}`);
 
   console.log('\n=== 4. 3D GIA SPRITES (16), BRAND PURITY & .PRIVATE_REFS EXCLUSION ===');
   const publicDir = path.resolve('public');
@@ -124,6 +128,80 @@ try {
     console.log(`  - [${c.passed ? 'PASS' : 'FAIL'}] ${c.id} (${c.pillar}) ${c.name}`);
   }
 
+  console.log('\n=== 6. COMPLIANCE & SECURITY HARDENING REGRESSION CHECKS (P1–P3) ===');
+  const apiSec = await import(path.resolve('api/_security.js'));
+  const compIntelMod = await server.ssrLoadModule('/src/companyIntelligence.js');
+  const relTailorSrc = fs.readFileSync(path.resolve('src/agents/relevantExperienceTailor.js'), 'utf8');
+  const adminSrc = fs.readFileSync(path.resolve('src/components/AdminCommandCenter.jsx'), 'utf8');
+  const vaultSrc = fs.readFileSync(path.resolve('src/aiVault.js'), 'utf8');
+  const vercelJson = fs.readFileSync(path.resolve('vercel.json'), 'utf8');
+
+  // 6a. SSRF blocking for IPv4/IPv6/mapped/decimal/hex/octal/metadata/http
+  const ssrfBlockedUrls = [
+    'http://example.com/job',
+    'https://localhost/admin',
+    'https://127.0.0.1/secret',
+    'https://169.254.169.254/latest/meta-data/',
+    'https://[::ffff:127.0.0.1]/',
+    'https://[fc00::1]/',
+    'https://[fe80::1]/',
+    'https://2130706433/',
+    'https://0x7f000001/',
+    'https://0177.0.0.1/',
+  ];
+  let ssrfAllBlocked = true;
+  for (const u of ssrfBlockedUrls) {
+    try {
+      await apiSec.assertSafePublicHttpsUrl(u, { resolveDns: false });
+      ssrfAllBlocked = false;
+    } catch {}
+  }
+  let ssrfAllowsPublic = false;
+  try {
+    await apiSec.assertSafePublicHttpsUrl('https://boards-api.greenhouse.io/v1/boards/stripe/jobs', { resolveDns: false });
+    ssrfAllowsPublic = true;
+  } catch {}
+  const ssrfOk = ssrfAllBlocked && ssrfAllowsPublic && apiSec.isPrivateOrReservedIp('::ffff:127.0.0.1') && !apiSec.isPrivateOrReservedIp('8.8.8.8');
+
+  // 6b. Server PII scrub 1:1 parity (PO Box, ZIP, DOB, Passport, Clearance while keeping ISO 27001)
+  const serverScrubbed = apiSec.scrubServerPromptPii(
+    'P.O. Box 401, Arlington, VA 22201. DOB: 04/12/1991. Passport #A12345678. Active TS/SCI with CI Polygraph. Certified ISO 27001 auditor.'
+  );
+  const serverScrubOk =
+    !/P\.O\. Box 401|22201|04\/12\/1991|A12345678|TS\/SCI|Polygraph/i.test(serverScrubbed) &&
+    /ISO 27001/i.test(serverScrubbed);
+
+  // 6c. Truth-lock .passed check fixed & rejects hallucinated metrics
+  const truthRejectsFake = jobEngine.verifyTruthLockedNumbers('Increased revenue by 99% and $5M.', 'Coordinated delivery schedules.').passed === false;
+  const relTailorChecksPassed =
+    /verifyTruthLockedNumbers\(scrubbed,\s*verifiedSourceText\)\.passed/.test(relTailorSrc) &&
+    /verifyTruthLockedNumbers\(summaryRaw,\s*`\$\{verifiedSourceText\}/.test(relTailorSrc) &&
+    relTailorSrc.includes(').passed');
+
+  // 6d. Zero external Google Fonts CDN, zero dead CSP domains, HSTS + frame-ancestors headers, zero client secrets/hashes
+  const fontsSelfHostedOk =
+    !/fonts\.googleapis\.com|fonts\.gstatic\.com|arbeitnow\.com|themuse\.com|jobicy\.com/i.test(indexHtml) &&
+    /40 recruiter-approved templates/i.test(indexHtml);
+  const headersOk =
+    /Strict-Transport-Security/.test(vercelJson) &&
+    /Cross-Origin-Opener-Policy/.test(vercelJson) &&
+    /frame-ancestors 'none'/.test(vercelJson);
+  const zeroClientSecretsOk =
+    !/VALID_ADMIN_HASHES/.test(adminSrc) &&
+    !/ENCRYPTED_AI_VAULT|ciphertextB64/.test(vaultSrc);
+
+  // 6e. Honest unrated employer handling (no synthetic 3.4/5 disparagement)
+  const unlistedIntel = compIntelMod.getCompanyIntelligence('Brand New Unlisted LLC', { description: 'Small team' });
+  const honestUnratedOk = unlistedIntel.isUnrated === true && unlistedIntel.overall === null && unlistedIntel.reputationScore >= 75;
+
+  const hardeningOk = ssrfOk && serverScrubOk && truthRejectsFake && relTailorChecksPassed && fontsSelfHostedOk && headersOk && zeroClientSecretsOk && honestUnratedOk;
+  console.log(`SSRF Shield (IPv4/IPv6/Mapped/Decimal/Hex/Octal): ${ssrfOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Server PII Scrubber Parity (PO Box/ZIP/DOB/Passport/Clearance + ISO 27001 intact): ${serverScrubOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Truth-Lock Metric Hallucination Gate (.passed check): ${truthRejectsFake && relTailorChecksPassed ? 'PASS' : 'FAIL'}`);
+  console.log(`Self-Hosted Fonts & Hardened CSP/HSTS/COOP Headers: ${fontsSelfHostedOk && headersOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Zero Client-Bundled Admin Hashes or Key Vault Ciphertext: ${zeroClientSecretsOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Honest Neutral Unrated Employer Handling (No Synthetic 3.4/5): ${honestUnratedOk ? 'PASS' : 'FAIL'}`);
+
   const ok =
     digest.status === 'HEALTHY' &&
     digest.reports.qa.passed &&
@@ -134,6 +212,7 @@ try {
     editorOk &&
     templatesOk &&
     graderOk &&
+    hardeningOk &&
     avatarFiles.length === 16 &&
     uniqueTop10Count === top10.length &&
     allHaveCompanyIntel &&
@@ -145,7 +224,7 @@ try {
     console.error('DAILY QA ASSERTION FAILED');
     process.exitCode = 1;
   } else {
-    console.log('\nALL AUTOMATED QA, COMPLIANCE & ORG, GIA EDITOR, 40 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST SECURITY CHECKS PASSED!');
+    console.log('\nALL AUTOMATED QA, COMPLIANCE & SECURITY HARDENING (P1-P3), GIA EDITOR, 40 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST CHECKS PASSED!');
   }
 } finally {
   await server.close();

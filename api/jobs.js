@@ -1,12 +1,13 @@
 // Vercel Serverless Backend Route: Verified Direct-Employer ATS Job Discovery
-// Scans official Greenhouse, Ashby, and Lever employer ATS APIs server-side,
-// strictly enforces posting freshness (default Past 14 Days), and blocks all
-// ZipRecruiter / third-party aggregator redirects.
+// Enforces Origin validation and IP rate limiting before scanning official employer ATS boards.
 import { fetchDirectAtsJobs } from '../src/atsDirectory.js';
+import { enforceOrigin, getVerifiedClientIp, checkIpRateLimit } from './_security.js';
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  if (!enforceOrigin(req, res)) return;
 
   if (req.method === 'GET') {
     return res.status(200).json({
@@ -20,6 +21,11 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'GET, POST');
     return res.status(405).json({ error: 'Method not allowed.' });
+  }
+
+  const rl = checkIpRateLimit('jobs', getVerifiedClientIp(req), { limit: 30, windowMs: 10 * 60 * 1000 });
+  if (!rl.allowed) {
+    return res.status(429).json({ error: 'Too many job scan requests. Please pause for a few minutes.' });
   }
 
   try {

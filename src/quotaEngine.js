@@ -3,6 +3,7 @@
 // showing a calm countdown until the next session opens (4-hour sliding window).
 
 import { getUserStorageKey } from './userIsolation.js';
+import { getPrivacySafeStorage, isTabOnlyStorageActive } from './privacyShield.js';
 
 export const SESSION_AI_LIMIT = 8;
 export const DAILY_FREE_AI_LIMIT = SESSION_AI_LIMIT;
@@ -12,6 +13,45 @@ export const GLOBAL_SAFETY_COOLDOWN_MS = 2 * 60 * 60 * 1000; // 2-hour cooldown 
 const QUOTA_SUFFIX = 'session_quota_v2';
 const GLOBAL_COOLDOWN_KEY = 'strategia_ai_global_cooldown_v1';
 const PLATFORM_METRICS_KEY = 'strategia_platform_quota_telemetry_v1';
+
+function readSafeItem(key) {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const s = sessionStorage.getItem(key);
+      if (s !== null) return s;
+    }
+    if (!isTabOnlyStorageActive() && typeof localStorage !== 'undefined') {
+      return localStorage.getItem(key);
+    }
+  } catch {}
+  return null;
+}
+
+function writeSafeItem(key, val) {
+  try {
+    const store = getPrivacySafeStorage();
+    if (store) store.setItem(key, val);
+    if (isTabOnlyStorageActive() && typeof localStorage !== 'undefined') {
+      localStorage.removeItem(key);
+    }
+  } catch {}
+}
+
+function removeSafeItem(key) {
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key);
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  } catch {}
+}
+
+// Strip parenthetical employer/company names (e.g. "Auto-Tailor (Acme Corp)" -> "Auto-Tailor") so company names never leak into telemetry
+function sanitizeActionLabel(label = 'AI Action') {
+  return String(label || 'AI Action')
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    .slice(0, 60) || 'AI Action';
+}
 
 function getTodayBucket() {
   return new Date().toISOString().slice(0, 10);
@@ -38,13 +78,13 @@ export function formatResetClockTime(resetAtMs) {
 
 function readGlobalCooldown() {
   try {
-    const raw = localStorage.getItem(GLOBAL_COOLDOWN_KEY);
+    const raw = readSafeItem(GLOBAL_COOLDOWN_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed?.resetAt && Number(parsed.resetAt) > Date.now()) {
       return { resetAt: Number(parsed.resetAt), reason: String(parsed.reason || 'capacity') };
     }
-    localStorage.removeItem(GLOBAL_COOLDOWN_KEY);
+    removeSafeItem(GLOBAL_COOLDOWN_KEY);
   } catch {}
   return null;
 }
@@ -52,9 +92,7 @@ function readGlobalCooldown() {
 // Trips an immediate hard AI shutoff whenever Gemini hits free-tier capacity (429 / RESOURCE_EXHAUSTED)
 export function triggerAiSessionCooldown(uid, { resetAt = null, reason = 'capacity' } = {}) {
   const targetReset = Number(resetAt) > Date.now() ? Number(resetAt) : Date.now() + GLOBAL_SAFETY_COOLDOWN_MS;
-  try {
-    localStorage.setItem(GLOBAL_COOLDOWN_KEY, JSON.stringify({ resetAt: targetReset, reason }));
-  } catch {}
+  writeSafeItem(GLOBAL_COOLDOWN_KEY, JSON.stringify({ resetAt: targetReset, reason }));
   return getDailyQuotaState(uid);
 }
 
@@ -74,7 +112,7 @@ export function getDailyQuotaState(uid) {
   let actions = [];
 
   try {
-    const raw = localStorage.getItem(getUserStorageKey(uid, QUOTA_SUFFIX));
+    const raw = readSafeItem(getUserStorageKey(uid, QUOTA_SUFFIX));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed?.timestamps)) {
@@ -129,11 +167,12 @@ export function consumeDailyAiCredit(uid, actionLabel = 'AI Action') {
     return { allowed: false, state: current };
   }
 
+  const cleanLabel = sanitizeActionLabel(actionLabel);
   const now = Date.now();
   const cutoff = now - SESSION_WINDOW_MS;
   let timestamps = [];
   try {
-    const raw = localStorage.getItem(getUserStorageKey(uid, QUOTA_SUFFIX));
+    const raw = readSafeItem(getUserStorageKey(uid, QUOTA_SUFFIX));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed?.timestamps)) {
@@ -143,16 +182,14 @@ export function consumeDailyAiCredit(uid, actionLabel = 'AI Action') {
   } catch {}
 
   const nextTimestamps = [...timestamps, now];
-  const nextActions = [{ label: actionLabel, at: new Date(now).toISOString() }, ...(current.actions || [])].slice(0, 20);
+  const nextActions = [{ label: cleanLabel, at: new Date(now).toISOString() }, ...(current.actions || [])].slice(0, 20);
 
-  try {
-    localStorage.setItem(
-      getUserStorageKey(uid, QUOTA_SUFFIX),
-      JSON.stringify({ timestamps: nextTimestamps, actions: nextActions })
-    );
-  } catch {}
+  writeSafeItem(
+    getUserStorageKey(uid, QUOTA_SUFFIX),
+    JSON.stringify({ timestamps: nextTimestamps, actions: nextActions })
+  );
 
-  recordPlatformTelemetry(actionLabel, false);
+  recordPlatformTelemetry(cleanLabel, false);
 
   return {
     allowed: true,
@@ -163,31 +200,31 @@ export function consumeDailyAiCredit(uid, actionLabel = 'AI Action') {
 function recordPlatformTelemetry(actionLabel, isByok) {
   try {
     const today = getTodayBucket();
-    const raw = localStorage.getItem(PLATFORM_METRICS_KEY);
+    const raw = readSafeItem(PLATFORM_METRICS_KEY);
     const prev = raw ? JSON.parse(raw) : { date: today, freeCallsToday: 0, byokCallsToday: 0, jsearchCacheHits: 0, log: [] };
     const base = prev.date === today ? prev : { date: today, freeCallsToday: 0, byokCallsToday: 0, jsearchCacheHits: 0, log: [] };
     if (isByok) base.byokCallsToday += 1;
     else base.freeCallsToday += 1;
-    base.log = [{ action: actionLabel, mode: 'Session Guard ($0)', at: new Date().toISOString() }, ...(base.log || [])].slice(0, 30);
-    localStorage.setItem(PLATFORM_METRICS_KEY, JSON.stringify(base));
+    base.log = [{ action: sanitizeActionLabel(actionLabel), mode: 'Session Guard', at: new Date().toISOString() }, ...(base.log || [])].slice(0, 30);
+    writeSafeItem(PLATFORM_METRICS_KEY, JSON.stringify(base));
   } catch {}
 }
 
 export function recordJSearchCacheHit() {
   try {
     const today = getTodayBucket();
-    const raw = localStorage.getItem(PLATFORM_METRICS_KEY);
+    const raw = readSafeItem(PLATFORM_METRICS_KEY);
     const prev = raw ? JSON.parse(raw) : { date: today, freeCallsToday: 0, byokCallsToday: 0, jsearchCacheHits: 0, log: [] };
     const base = prev.date === today ? prev : { date: today, freeCallsToday: 0, byokCallsToday: 0, jsearchCacheHits: 0, log: [] };
     base.jsearchCacheHits = (base.jsearchCacheHits || 0) + 1;
-    localStorage.setItem(PLATFORM_METRICS_KEY, JSON.stringify(base));
+    writeSafeItem(PLATFORM_METRICS_KEY, JSON.stringify(base));
   } catch {}
 }
 
 export function getPlatformQuotaTelemetry() {
   const today = getTodayBucket();
   try {
-    const raw = localStorage.getItem(PLATFORM_METRICS_KEY);
+    const raw = readSafeItem(PLATFORM_METRICS_KEY);
     const parsed = raw ? JSON.parse(raw) : null;
     if (parsed && parsed.date === today) return parsed;
   } catch {}

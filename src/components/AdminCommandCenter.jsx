@@ -23,20 +23,6 @@ import { runComplianceOrganizationAudit } from '../agents/complianceOrganization
 import { runBrandingSeoAudit, STRATEGIA_MARKETING_PLAN } from '../agents/brandingGrowthAgent.js';
 import { saveCustomAvatarAssets } from '../brand/brandSystem.js';
 
-// SHA-256 hashes of founder admin passcodes (zero plaintext passwords in bundle)
-const VALID_ADMIN_HASHES = new Set([
-  'ccd7acec7bf479b5cf059c37445ca7c0e800927b4ae98ae375a6ba35892deac2',
-  'addc145a7776236417fbae40b7db8f2bcda90f8af7dbb31edb6227fc08fdfdd9',
-]);
-
-async function sha256Hex(str) {
-  const buf = new TextEncoder().encode(String(str || ''));
-  const digest = await crypto.subtle.digest('SHA-256', buf);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-const ADMIN_SESSION_KEY = 'strategia_founder_admin_unlocked_v1';
-
 export default function AdminCommandCenter({
   onExitAdmin,
   activePacket,
@@ -58,40 +44,58 @@ export default function AdminCommandCenter({
   const [busy, setBusy] = useState('');
   const [previewState, setPreviewState] = useState('idle');
 
+  // Check if an active HttpOnly server admin session cookie already exists
+  useEffect(() => {
+    let active = true;
+    fetch('/api/admin-auth', { method: 'GET', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (active && data?.configured && data?.ok) {
+          setAuthed(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleAdminUnlock = async (e) => {
     e.preventDefault();
     setAuthErr('');
     const candidate = passInput.trim();
     if (!candidate) return;
 
-    // 1. Prefer server-side constant-time verification when hosted on Vercel
-    if (serverProxyActive) {
-      try {
-        const res = await fetch('/api/admin-auth', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ passcode: candidate }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (data?.configured) {
-          if (res.ok && data.ok) {
-            setAuthed(true);
-            setPassInput('');
-          } else {
-            setAuthErr('Invalid passcode.');
-          }
-          return;
+    // Strictly server-side constant-time verification via /api/admin-auth (zero client-bundled hashes)
+    try {
+      const res = await fetch('/api/admin-auth', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: candidate }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 429) {
+        setAuthErr(data?.error || 'Too many attempts. Please wait 15 minutes.');
+        return;
+      }
+      if (data?.configured) {
+        if (res.ok && data.ok) {
+          setAuthed(true);
+          setPassInput('');
+        } else {
+          setAuthErr('Invalid passcode.');
         }
-      } catch {}
-    }
-
-    // 2. Static fallback (in-memory only — never persisted to sessionStorage!)
-    const hex = await sha256Hex(candidate);
-    if (VALID_ADMIN_HASHES.has(hex)) {
-      setAuthed(true);
-      setPassInput('');
-    } else {
-      setAuthErr('Invalid passcode.');
+        return;
+      }
+      setAuthErr(
+        data?.error ||
+          'Founder Command Center requires the Vercel backend (/api/admin-auth) with FOUNDER_ADMIN_PASSCODE configured. Client-side password hashes have been removed for security.'
+      );
+    } catch {
+      setAuthErr(
+        'Server authentication endpoint (/api/admin-auth) is unavailable on static hosting. Open /admin on your Vercel deployment to sign in securely.'
+      );
     }
   };
 
@@ -182,19 +186,17 @@ export default function AdminCommandCenter({
         <div className="topbar-inner">
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <StrateGiaLogo compact onClick={onExitAdmin} />
-            <span className="badge badge-gold">Founder Command Center · 7 Ivy-League Agents</span>
+            <span className="badge badge-gold">Founder Command Center · 8 Ivy-League Agents</span>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-primary btn-sm" disabled={Boolean(busy)} onClick={runFullDigest}>
-              <Activity size={13} /> {busy === 'digest' ? 'Running 7-Agent Digest...' : 'Refresh Site Manager Digest'}
+              <Activity size={13} /> {busy === 'digest' ? 'Running 8-Agent Digest...' : 'Refresh Site Manager Digest'}
             </button>
             <button
               type="button"
               className="btn btn-outline btn-sm"
               onClick={() => {
-                try {
-                  sessionStorage.removeItem(ADMIN_SESSION_KEY);
-                } catch {}
+                fetch('/api/admin-auth', { method: 'DELETE', credentials: 'same-origin' }).catch(() => {});
                 setAuthed(false);
               }}
             >
