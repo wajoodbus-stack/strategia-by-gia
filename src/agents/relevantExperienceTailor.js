@@ -323,6 +323,8 @@ export function buildSuggestedExperiencePrompts(job = null) {
   return chips.slice(0, 3);
 }
 
+import { sanitizeUserNoteForOpsec } from '../privacyShield.js';
+
 export async function craftRelevantExperienceDraft({
   userInput = '',
   targetRoleId = 'auto', // 'auto' | 'summary_only' | specific roleId
@@ -333,12 +335,15 @@ export async function craftRelevantExperienceDraft({
   model = 'gemini-2.5-flash-lite',
   uid = '',
 }) {
-  const cleanInput = sanitizePromptInput(userInput).slice(0, 1500).trim();
+  const opsec = sanitizeUserNoteForOpsec(sanitizePromptInput(userInput).slice(0, 1500));
+  const cleanInput = opsec.cleaned.trim();
   if (cleanInput.length < 6) {
     return {
       status: 'needs_detail',
-      coachNote:
-        'Share a quick sentence or two about real experience you want to highlight (for example: "I built ChatGPT prompt templates for my team and automated weekly reporting").',
+      privacyNotice: opsec.privacyNotice || '',
+      coachNote: opsec.privacyNotice
+        ? `${opsec.privacyNotice} Please share a quick sentence about your non-sensitive hands-on work or tools so I can craft a crisp bullet.`
+        : 'Share a quick sentence or two about real experience you want to highlight (for example: "I built ChatGPT prompt templates for my team and automated weekly reporting").',
     };
   }
 
@@ -407,9 +412,15 @@ export async function craftRelevantExperienceDraft({
     const combinedLower = `${safeSummary} ${cleanBullets.map((b) => b.text).join(' ')} ${mergedSkills.join(' ')}`.toLowerCase();
     const newlyCoveredKeywords = jdMissing.filter((k) => hasSkillInText(combinedLower, k));
 
+    const baseNote = scrubAiGiveaways(coachNote, false);
+    const finalCoachNote = opsec.triggered
+      ? `${baseNote} Privacy Shield: ${opsec.privacyNotice}`
+      : baseNote;
+
     return {
       status: 'ready',
-      coachNote: scrubAiGiveaways(coachNote, false),
+      coachNote: finalCoachNote,
+      privacyNotice: opsec.privacyNotice || '',
       targetRoleId: summaryOnly ? 'summary_only' : targetRole?.roleId || 'summary_only',
       targetRoleLabel: summaryOnly
         ? 'Tailored Summary & Skills Only'

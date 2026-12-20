@@ -626,6 +626,8 @@ function buildMergeRolesAction(message, resume, lastAddedRoleId = '') {
   };
 }
 
+import { sanitizeUserNoteForOpsec } from '../privacyShield.js';
+
 export async function processGiaResumeCommand({
   message,
   resume,
@@ -634,8 +636,17 @@ export async function processGiaResumeCommand({
   model = 'gemini-2.5-flash-lite',
   uid = '',
 }) {
-  const clean = sanitizePromptInput(message).slice(0, 1800);
+  const opsec = sanitizeUserNoteForOpsec(sanitizePromptInput(message).slice(0, 1800));
+  const clean = opsec.cleaned;
   const low = clean.toLowerCase();
+  const attachPrivacyNote = (result) =>
+    opsec.triggered && result
+      ? {
+          ...result,
+          privacyNotice: opsec.privacyNotice,
+          reply: `${result.reply || ''}\n\nPrivacy Shield Note: ${opsec.privacyNotice}`.trim(),
+        }
+      : result;
 
   // 1. Page-trimming / shortening intent
   if (/\b(cut|trim|shorten|reduce|fit|shrink|condense|get)\b.*\b(1\s*page|one\s*page|2\s*pages?|two\s*pages?|page|pages|shorter|down)\b|\btoo long\b/i.test(low)) {
@@ -807,7 +818,7 @@ Return ONLY valid JSON:
               text: typeof normObj === 'string' ? normObj : normObj?.text || scrubAiGiveaways(b, true),
             };
           });
-          return {
+          return attachPrivacyNote({
             intent: 'add_role',
             proposedRole: {
               id: `role-${Date.now()}`,
@@ -823,7 +834,7 @@ Return ONLY valid JSON:
                 `I just drafted and added your ${p.role} role at ${p.company} (${p.dates}) with ${cleanBullets.length} clean, tense-verified bullets!`,
               false
             ),
-          };
+          });
         }
       } catch (err) {
         if (err?.code === 'DAILY_QUOTA_EXCEEDED') throw err;
@@ -832,7 +843,7 @@ Return ONLY valid JSON:
 
     // Deterministic natural-language fallback (works 100% without API key!)
     const parsed = parseAddRoleDeterministically(clean, resume);
-    return {
+    return attachPrivacyNote({
       intent: 'add_role',
       proposedRole: {
         id: parsed.roleId,
@@ -848,7 +859,7 @@ Return ONLY valid JSON:
         (parsed.hasMetrics
           ? 'Love that you included real numbers — recruiters notice those immediately.'
           : 'Friendly resume-writer tip: if you know one real number from this role (team size, volume handled, or % saved), tell me and I will weave it in to boost your interview rate!'),
-    };
+    });
   }
 
   return {

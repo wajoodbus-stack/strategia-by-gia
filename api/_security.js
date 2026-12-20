@@ -44,9 +44,12 @@ export function isOriginAllowed(req) {
     .filter(Boolean);
   if (extra.includes(parsed.origin.toLowerCase())) return true;
 
-  // Official StrateGia origins (GitHub Pages + Vercel + local dev)
+  // Official StrateGia origins ONLY (exact GitHub Pages origin, exact Vercel deployment env hosts, and local dev)
   if (parsed.protocol === 'https:' && hostname === 'wajoodbus-stack.github.io') return true;
-  if (parsed.protocol === 'https:' && hostname.endsWith('.vercel.app')) return true;
+  const vercelHosts = [process.env.VERCEL_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL]
+    .map((v) => String(v || '').replace(/^https?:\/\//i, '').toLowerCase().trim())
+    .filter(Boolean);
+  if (parsed.protocol === 'https:' && vercelHosts.includes(reqHost)) return true;
   if ((hostname === 'localhost' || hostname === '127.0.0.1') && ['http:', 'https:'].includes(parsed.protocol)) {
     return true;
   }
@@ -130,7 +133,8 @@ export function isPrivateOrReservedIp(rawIp = '') {
 }
 
 export function isBlockedHostnameSyntax(hostname = '') {
-  const h = String(hostname || '').toLowerCase().trim().replace(/^\[|\]$/g, '');
+  // Strip surrounding brackets and any trailing DNS root dot (e.g. "localhost.")
+  const h = String(hostname || '').toLowerCase().trim().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
   if (!h) return true;
   if (
     h === 'localhost' ||
@@ -199,11 +203,12 @@ const CONTEXTUAL_ZIP_RX =
 export function scrubServerPromptPii(text = '') {
   return String(text || '')
     .replace(
-      /\b(?:active\s+|current\s+|eligible\s+for\s+|interim\s+|dod\s+|doe\s+|dhs\s+|ic\s+)?(?:ts\s*\/\s*sci(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|top\s+secret(?:\s*\/\s*sci)?(?:\s+clearance)?(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|secret\s+(?:security\s+)?clearance|active\s+secret\b|confidential\s+(?:security\s+)?clearance|public\s+trust(?:\s+(?:clearance|suitability|tier\s*\d|moderate|high))?|security\s+clearance(?:\s*[:\-]\s*(?:active\s+)?(?:top\s+secret|ts\/sci|secret|public\s+trust|confidential))?|(?:ci|full[- ]?scope|counterintelligence|lifestyle)\s+polygraph|\bq\s+clearance\b|\bl\s+clearance\b|\bsf[- ]?86\b)\b/gi,
+      /\b(?:active\s+|current\s+|eligible\s+for\s+|interim\s+|dod\s+|doe\s+|dhs\s+|ic\s+|nato\s+)?(?:ts\s*\/\s*sci(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|top[- ]secret(?:\s*\/\s*sci)?(?:\s+clearance)?(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|ts\s+clearance|sci[- ]?eligible|ts[- ]?eligible|yankee\s+white(?:\s+clearance)?|sap\s*\/\s*sar(?:\s+program)?(?:\s+access)?|secret[- ]level(?:\s+(?:dod|security))?(?:\s+clearance)?|secret\s+(?:security\s+)?clearance|nato\s+secret(?:\s+clearance)?|active\s+secret\b|confidential\s+(?:security\s+)?clearance|public\s+trust(?:\s+(?:clearance|suitability|tier\s*\d|moderate|high))?|security\s+clearance(?:\s*[:\-]\s*(?:active\s+)?(?:top[- ]secret|ts\/sci|secret|public\s+trust|confidential))?|(?:ci|full[- ]?scope|counterintelligence|lifestyle)\s+polygraph|\b(?:doe\s+)?q[- ]?cleared\b|\b(?:doe\s+)?l[- ]?cleared\b|\bq\s+clearance\b|\bl\s+clearance\b|\bsf[- ]?86\b)\b/gi,
       '[SECURITY_CREDENTIAL]'
     )
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]')
     .replace(/\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[REDACTED_PHONE]')
+    .replace(/\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?(?:\d[\s.-]?){7,13}\d\b/g, '[REDACTED_PHONE]')
     .replace(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+\/?/gi, '[REDACTED_PROFILE]')
     .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED_ID]')
     .replace(/\b(?:date\s+of\s+birth|d\.?o\.?b\.?)\s*[:\-]?\s*(?:\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})/gi, '[REDACTED_DOB]')
@@ -212,6 +217,7 @@ export function scrubServerPromptPii(text = '') {
       /\b\d{1,6}\s+[A-Za-z0-9.\-'\s]{2,42}\b(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Lane|Ln\.?|Court|Ct\.?|Way|Place|Pl\.?|Circle|Cir\.?|Parkway|Pkwy\.?|Terrace|Ter\.?|Trail|Trl\.?|Highway|Hwy\.?|Pike)\b(?:\s*,?\s*(?:Apt\.?|Apartment|Unit|Suite|Ste\.?|Floor|Fl\.?|#)\s*[A-Za-z0-9-]+)?/gi,
       '[REDACTED_ADDRESS]'
     )
+    .replace(/\b(?:Apt\.?|Apartment|Unit|Suite|Ste\.?)\s*[A-Za-z0-9-]+\b/gi, '[REDACTED_UNIT]')
     .replace(/\bP\.?\s*O\.?\s*Box\s+\d+\b/gi, '[REDACTED_ADDRESS]')
     .replace(CONTEXTUAL_ZIP_RX, (_, prefix) => (prefix ? `${prefix}[REDACTED_ZIP]` : '[REDACTED_ZIP]'));
 }

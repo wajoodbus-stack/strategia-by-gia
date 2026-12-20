@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SlidersHorizontal,
   Download,
@@ -14,9 +14,7 @@ import {
   Sparkles,
   FileUp,
   ClipboardPaste,
-  Award,
   Lock,
-  KeyRound,
   Users,
   MessageCircle,
   Share2,
@@ -29,6 +27,7 @@ import {
   GitMerge,
   Pencil,
 } from 'lucide-react';
+import { DEFAULT_GEMINI_MODEL, METRIC_REGEX } from './constants.js';
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
 import { sanitizeUrl } from './urlUtils.js';
@@ -66,8 +65,12 @@ import {
 } from './editorialEngine.js';
 import { StrateGiaLogo } from './components/StrateGiaLogo.jsx';
 import GiaCartoonAvatar from './components/GiaCartoonAvatar.jsx';
+import AtsResumePreview from './components/AtsResumePreview.jsx';
+import ChunkErrorBoundary from './components/ChunkErrorBoundary.jsx';
 import AiCooldownModal from './components/AiCooldownModal.jsx';
 import ShareJobModal from './components/ShareJobModal.jsx';
+import PrivacyShieldModal from './components/PrivacyShieldModal.jsx';
+import LegalComplianceModal from './components/LegalComplianceModal.jsx';
 import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
 import ResponseCoachStudio from './components/ResponseCoachStudio.jsx';
@@ -76,7 +79,6 @@ import {
   applyRelevantExperienceToPacket,
   removeRelevantExperienceFromPacket,
 } from './agents/relevantExperienceTailor.js';
-import AdminCommandCenter from './components/AdminCommandCenter.jsx';
 import GiaResumeEditor from './components/GiaResumeEditor.jsx';
 import FinalResumeTrimmer from './components/FinalResumeTrimmer.jsx';
 import FinalResumeTextEditor from './components/FinalResumeTextEditor.jsx';
@@ -89,8 +91,6 @@ import {
   buildGiaHonestResumeCritique,
 } from './agents/giaResumeGraderAgent.js';
 import { loadCustomAvatarAssets } from './brand/brandSystem.js';
-import PrivacyShieldModal from './components/PrivacyShieldModal.jsx';
-import LegalComplianceModal from './components/LegalComplianceModal.jsx';
 import {
   scanAndSanitizeUploadedProfile,
   isZeroCloudModeActive,
@@ -123,6 +123,8 @@ import {
   buildResumeLeverageAudit,
   explainJobQualificationWithGia,
 } from './agents/laborEconomistAgent.js';
+
+const AdminCommandCenter = lazy(() => import('./components/AdminCommandCenter.jsx'));
 
 const LEGACY_SS_GEMINI_KEY = 'strategia_gemini_key_session_v1';
 const SS_GEMINI_MODEL = 'strategia_gemini_model_session_v1';
@@ -217,7 +219,7 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
     const j = jobs.find((x) => x.id === id);
     if (j) packets[id] = buildTailoredPacket(j, resume);
   });
-  const tracker = queueIds.map((id, idx) => {
+  const tracker = queueIds.map((id) => {
     const j = jobs.find((x) => x.id === id);
     return {
       id: `trk-${id}`,
@@ -225,12 +227,9 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
       company: j.company,
       title: j.title,
       score: j.score,
-      dateApplied: resume.isSample && idx === 0 ? new Date().toISOString().slice(0, 10) : '',
-      status: resume.isSample && idx === 0 ? 'Applied' : 'Queued',
-      followUp:
-        resume.isSample && idx === 0
-          ? 'Follow up in 5 business days with Hiring Manager note'
-          : 'Review & approve in Step 6',
+      dateApplied: '',
+      status: 'Queued',
+      followUp: 'Review & approve in Step 6',
     };
   });
   return {
@@ -245,238 +244,13 @@ function buildStateForResume(resumeInput, seedJobsInput = null) {
   };
 }
 
-function AtsResumePreview({ resume, packet, layoutOverride = null }) {
-  const d = buildExportData(resume, packet, layoutOverride);
-  const spec = d.templateSpec;
-  const isSerif = spec.fontFamily === 'serif';
-  const isMixed = spec.fontFamily === 'mixed';
-  const isMonoAccent = spec.fontFamily === 'monoAccent';
-  const bodyFont = isSerif
-    ? "Georgia, 'Times New Roman', serif"
-    : "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
-  const headingFont = isSerif || isMixed
-    ? "Georgia, 'Times New Roman', serif"
-    : "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
-  const metaFont = isMonoAccent
-    ? "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace"
-    : bodyFont;
-  const accent = spec.accentHex || '#1A1F2C';
-  const tint = spec.tintHex || '#F5F7FA';
-  const compact = Boolean(spec.compact);
-  const rule = spec.ruleStyle || 'solid';
-  const headerStyle = spec.headerStyle || 'classic';
-  const isHeaderTint = rule === 'headerTint';
-  const isShadedBand = rule === 'shadedBand';
-  const isMinimalNoRule = rule === 'minimalNoRule';
-  const bulletListType = spec.bulletStyle === 'square' ? 'square' : 'disc';
-
-  const secStyle = {
-    fontFamily: headingFont,
-    fontSize: compact ? '8.6pt' : '9.1pt',
-    fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: isMinimalNoRule ? '0.12em' : '0.08em',
-    color: accent,
-    margin: compact ? '11px 0 5px' : '15px 0 7px',
-    padding: isShadedBand ? '4px 9px' : rule === 'leftBar' ? '1px 0 3px 8px' : '0 0 3px 0',
-    background: isShadedBand ? tint : 'transparent',
-    borderRadius: isShadedBand ? 2 : 0,
-    borderLeft: rule === 'leftBar' || isShadedBand ? `3px solid ${accent}` : 'none',
-    borderBottom:
-      isShadedBand || isMinimalNoRule
-        ? 'none'
-        : rule === 'double'
-          ? `3px double ${accent}`
-          : rule === 'subtle' || rule === 'headerTint'
-            ? '1px solid #CBD5E1'
-            : `1.25px solid ${accent}`,
-  };
-
-  const renderEducation = () =>
-    d.education ? (
-      <section>
-        <h3 style={secStyle}>Education</h3>
-        <p style={{ margin: '0 0 4px' }}>{d.education}</p>
-      </section>
-    ) : null;
-
-  const renderSkills = () => (
-    <>
-      {d.coreCompetencies.length > 0 && (
-        <section>
-          <h3 style={secStyle}>Core Competencies</h3>
-          <p style={{ margin: '0 0 4px' }}>{d.coreCompetencies.join('  |  ')}</p>
-        </section>
-      )}
-      {d.technicalProficiencies.length > 0 && (
-        <section>
-          <h3 style={secStyle}>Technical Proficiencies</h3>
-          <p style={{ margin: '0 0 4px' }}>{d.technicalProficiencies.join(' | ')}</p>
-        </section>
-      )}
-    </>
-  );
-
-  const headerBorderBottom =
-    isMinimalNoRule
-      ? '1px solid #E2E8F0'
-      : rule === 'double'
-        ? `3px double ${accent}`
-        : rule === 'subtle'
-          ? '1px solid #CBD5E1'
-          : headerStyle === 'framed'
-            ? `1.25px solid ${accent}`
-            : `1.6px solid ${accent}`;
-
-  return (
-    <article
-      className="ats-paper"
-      style={{
-        fontFamily: bodyFont,
-        fontSize: compact ? '9.1pt' : '9.75pt',
-        lineHeight: compact ? 1.36 : 1.44,
-        padding: compact ? '28px 34px' : '38px 44px',
-        borderTop: rule === 'topBand' ? `8px solid ${accent}` : '1px solid #d7dce3',
-        color: '#181C24',
-      }}
-    >
-      <header
-        style={{
-          textAlign: spec.headerAlign === 'center' ? 'center' : 'left',
-          background: isHeaderTint ? tint : 'transparent',
-          margin: isHeaderTint
-            ? compact
-              ? '-28px -34px 12px'
-              : '-38px -44px 14px'
-            : compact
-              ? '0 0 9px'
-              : '0 0 12px',
-          padding: isHeaderTint
-            ? compact
-              ? '22px 34px 14px'
-              : '28px 44px 16px'
-            : headerStyle === 'framed'
-              ? compact
-                ? '10px 0'
-                : '12px 0'
-              : compact
-                ? '0 0 8px'
-                : '0 0 10px',
-          borderTop: headerStyle === 'framed' ? `1.25px solid ${accent}` : 'none',
-          borderBottom: headerBorderBottom,
-        }}
-      >
-        <h2
-          style={{
-            fontFamily: headingFont,
-            fontSize: compact ? '16.5pt' : '18.5pt',
-            fontWeight: 700,
-            color: accent,
-            textTransform: headerStyle === 'uppercaseTrack' ? 'uppercase' : 'none',
-            letterSpacing: headerStyle === 'uppercaseTrack' ? '0.07em' : '0.01em',
-            margin: '0 0 3px',
-          }}
-        >
-          {d.fullName}
-        </h2>
-        {d.headline && (
-          <div style={{ fontSize: compact ? '9.3pt' : '9.9pt', color: '#374151', fontWeight: 500, marginBottom: 4 }}>
-            {d.headline}
-          </div>
-        )}
-        <div
-          style={{
-            fontFamily: metaFont,
-            fontSize: isMonoAccent ? (compact ? '7.8pt' : '8.2pt') : compact ? '8.3pt' : '8.8pt',
-            color: '#4b5563',
-          }}
-        >
-          {d.contactLine}
-        </div>
-      </header>
-
-      {d.summary && (
-        <section>
-          <h3 style={secStyle}>{spec.summaryTitle || 'Professional Summary'}</h3>
-          <p style={{ margin: '0 0 4px' }}>{d.summary}</p>
-        </section>
-      )}
-
-      {spec.showHighlights && d.keyHighlights.length > 0 && (
-        <section>
-          <h3 style={secStyle}>Selected Impact Highlights</h3>
-          <ul style={{ margin: 0, paddingLeft: 18, listStyleType: bulletListType }}>
-            {d.keyHighlights.map((h, i) => (
-              <li key={i} style={{ marginBottom: compact ? 2 : 3 }}>
-                {h}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {spec.educationTop && renderEducation()}
-
-      {d.certifications.length > 0 && (
-        <section>
-          <h3 style={secStyle}>Certifications &amp; Credentials</h3>
-          <p style={{ margin: '0 0 4px' }}>
-            <strong>{d.certifications.join('   |   ')}</strong>
-          </p>
-        </section>
-      )}
-
-      {spec.skillsTop && renderSkills()}
-
-      <section>
-        <h3 style={secStyle}>{spec.experienceTitle || 'Work Experience'}</h3>
-        {d.roles.map((r, i) => (
-          <div key={i} style={{ marginBottom: compact ? 8 : 11 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
-              <strong style={{ color: '#111827' }}>{r.role}</strong>
-              <span
-                style={{
-                  fontFamily: metaFont,
-                  fontSize: isMonoAccent ? (compact ? '7.8pt' : '8.2pt') : compact ? '8.4pt' : '8.9pt',
-                  color: '#4b5563',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
-                }}
-              >
-                {r.dates}
-              </span>
-            </div>
-            <div
-              style={{
-                fontSize: compact ? '8.9pt' : '9.3pt',
-                color: accent,
-                fontStyle: isSerif ? 'italic' : 'normal',
-                fontWeight: isSerif ? 400 : 600,
-                marginBottom: compact ? 2.5 : 4,
-              }}
-            >
-              {[r.company, r.location].filter(Boolean).join(', ')}
-            </div>
-            <ul style={{ margin: 0, paddingLeft: 18, listStyleType: bulletListType }}>
-              {r.bullets.map((b, bi) => (
-                <li key={bi} style={{ marginBottom: compact ? 1.8 : 2.8 }}>
-                  {b}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-      </section>
-
-      {!spec.skillsTop && renderSkills()}
-      {!spec.educationTop && renderEducation()}
-    </article>
-  );
-}
-
 function isAdminLocation() {
   if (typeof window === 'undefined') return false;
-  return window.location.pathname.endsWith('/admin') || window.location.hash.startsWith('#/admin');
+  return (
+    window.location.pathname.endsWith('/admin') ||
+    window.location.hash === '#admin' ||
+    window.location.hash.startsWith('#/admin')
+  );
 }
 
 function loadIsolatedWorkspace(uid) {
@@ -516,9 +290,9 @@ export default function App() {
     try {
       const saved = sessionStorage.getItem(SS_GEMINI_MODEL) || (!isTabOnlyStorageActive() ? localStorage.getItem(SS_GEMINI_MODEL) : null);
       if (saved && !/^gemini-3\.5/i.test(saved)) return saved;
-      return 'gemini-2.5-flash-lite';
+      return DEFAULT_GEMINI_MODEL;
     } catch {
-      return 'gemini-2.5-flash-lite';
+      return DEFAULT_GEMINI_MODEL;
     }
   });
 
@@ -583,6 +357,7 @@ export default function App() {
   const autoAiAttemptedRef = useRef(new Set());
   const inFlightAiRef = useRef(false);
   const skipPersistAfterWipeRef = useRef(false);
+  const storageQuotaWarnedRef = useRef(false);
 
   // Scroll smoothly to the top when switching between steps so tab headers are never hidden under the sticky bar
   useEffect(() => {
@@ -629,6 +404,15 @@ export default function App() {
     setActivePrivacyIdentity(state.resume);
   }, [state.resume]);
 
+  const notify = (msg) => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => {
+      if (t.some((x) => x.msg === msg)) return t;
+      return [...t.slice(-3), { id, msg }];
+    });
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  };
+
   // Persist workspace strictly scoped to the active user's isolated UID (suppressed right after Panic Wipe so 0 bytes touch disk!)
   useEffect(() => {
     if (skipPersistAfterWipeRef.current) {
@@ -636,7 +420,13 @@ export default function App() {
       return;
     }
     try {
-      writeUserScopedData(activeUser.uid, 'workspace', state, { tabOnly: tabOnlyStorage });
+      const res = writeUserScopedData(activeUser.uid, 'workspace', state, { tabOnly: tabOnlyStorage });
+      if (res?.quotaExceeded && !storageQuotaWarnedRef.current) {
+        storageQuotaWarnedRef.current = true;
+        notify('Browser storage is full — export a JSON backup in Settings or clear old workspaces so edits are not lost.');
+      } else if (res?.ok) {
+        storageQuotaWarnedRef.current = false;
+      }
     } catch {}
   }, [state, activeUser.uid, tabOnlyStorage]);
 
@@ -688,12 +478,6 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [legalModalTab, privacyModalOpen, shareJobModalOpen, quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
-
-  const notify = (msg) => {
-    const id = Date.now() + Math.random();
-    setToasts((t) => [...t, { id, msg }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
-  };
 
   const handleToggleZeroCloud = (enabled) => {
     const next = Boolean(enabled);
@@ -776,24 +560,25 @@ export default function App() {
     setUploadModalOpen(false);
     setStep(1);
     const factCount = sanitizedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
+    const factLabel = `${factCount} verified ${factCount === 1 ? 'fact' : 'facts'}`;
     if (zeroCloudNow) {
       setLiveStatus(
         'Zero-Cloud Local Mode is ON — automatic outbound job scanning was paused so zero resume keywords leave your browser. Click "Refresh Live Employer Jobs" on Step 3 only if you explicitly choose to scan public employer boards.'
       );
       if (privacyReport?.triggered) {
         setPrivacyModalOpen(true);
-        notify(`Privacy Shield protected sensitive details & paused outbound network scans (${factCount} verified facts loaded locally).`);
+        notify(`Privacy Shield protected sensitive details & paused outbound network scans (${factLabel} loaded locally).`);
       } else {
-        notify(`Loaded ${sanitizedProfile.contact.fullName}'s resume locally in Zero-Cloud Mode (${factCount} verified facts).`);
+        notify(`Loaded ${sanitizedProfile.contact.fullName}'s resume locally in Zero-Cloud Mode (${factLabel}).`);
       }
       return;
     }
     setLiveStatus('');
     if (privacyReport?.triggered) {
       setPrivacyModalOpen(true);
-      notify(`Privacy Shield protected sensitive details & loaded ${factCount} verified facts!`);
+      notify(`Privacy Shield protected sensitive details & loaded ${factLabel}!`);
     } else {
-      notify(`Loaded ${sanitizedProfile.contact.fullName}'s resume (${factCount} verified facts)! Scanning live employers now...`);
+      notify(`Loaded ${sanitizedProfile.contact.fullName}'s resume (${factLabel})! Scanning live employers now...`);
     }
     handleFetchLive(30, sanitizedProfile);
   };
@@ -1249,7 +1034,7 @@ export default function App() {
 
   const handleAddManualBullet = (roleIdx, roleId) => {
     const txt = String(manualBulletInputs[roleId] || '').trim();
-    if (!txt) return notify('Type a bullet point first, then click + Add Bullet.');
+    if (!txt) return notify('Type a bullet point first, then click Add Bullet.');
     setState((prev) => {
       pushResumeUndo(prev.resume);
       const nextId = `FACT-${String(getNextFactNum(prev.resume)).padStart(2, '0')}`;
@@ -1770,29 +1555,40 @@ export default function App() {
     [activePacket, state.resume, activeJob]
   );
 
-  // PRIVATE FOUNDER COMMAND CENTER (/admin or #/admin — accessible by direct URL, not exposed in public nav)
+  // PRIVATE FOUNDER COMMAND CENTER (/admin, #admin, or #/admin — accessible by direct URL, not exposed in public nav)
   if (adminMode) {
     return (
-      <AdminCommandCenter
-        onExitAdmin={() => {
-          if (typeof window !== 'undefined') {
-            if (window.location.hash.startsWith('#/admin')) window.location.hash = '';
-            else window.history.pushState({}, '', './');
-          }
-          setAdminMode(false);
-        }}
-        activePacket={activePacket}
-        activeResume={state.resume}
-        serverProxyActive={serverProxyActive}
-        customAvatarAssets={customAvatarAssets}
-        onUpdateCustomAvatarAssets={setCustomAvatarAssets}
-        notify={notify}
-      />
+      <ChunkErrorBoundary>
+        <Suspense fallback={<div className="container" style={{ padding: 32 }}><div className="card">Loading Founder Command Center...</div></div>}>
+          <AdminCommandCenter
+            onExitAdmin={() => {
+              if (typeof window !== 'undefined') {
+                if (window.location.hash === '#admin' || window.location.hash.startsWith('#/admin')) {
+                  window.location.hash = '';
+                } else {
+                  window.history.pushState({}, '', './');
+                }
+              }
+              setAdminMode(false);
+            }}
+            activePacket={activePacket}
+            activeResume={state.resume}
+            serverProxyActive={serverProxyActive}
+            customAvatarAssets={customAvatarAssets}
+            onUpdateCustomAvatarAssets={setCustomAvatarAssets}
+            notify={notify}
+          />
+        </Suspense>
+      </ChunkErrorBoundary>
     );
   }
 
   return (
     <div>
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       {/* Hidden global file input for 1-click resume uploads from anywhere */}
       <input
         ref={fileInputRef}
@@ -1809,7 +1605,7 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <StrateGiaLogo onClick={() => setStep(1)} />
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div className="topbar-actions" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-primary btn-sm"
@@ -1819,18 +1615,7 @@ export default function App() {
                 setUploadModalOpen(true);
               }}
             >
-              <Upload size={14} /> Upload Your Resume
-            </button>
-            <button
-              type="button"
-              className="btn btn-soft btn-sm"
-              title="Paste or share a LinkedIn, Indeed, Greenhouse, Lever, or company job link to tailor everything"
-              onClick={() => {
-                setSharedInitialLink('');
-                setShareJobModalOpen(true);
-              }}
-            >
-              <Link2 size={14} /> Tailor Job Link
+              <Upload size={14} /> Upload Resume
             </button>
             <button
               type="button"
@@ -1846,21 +1631,7 @@ export default function App() {
               <Sparkles size={12} />
               {quotaState.exhausted
                 ? `AI Recharging · ${quotaState.resetInLabel || 'Soon'}`
-                : `AI Session: ${quotaState.remaining} / ${quotaState.limit} Left`}
-            </button>
-            <button
-              type="button"
-              className="btn btn-soft btn-sm"
-              title="Share StrateGia with a friend who is exhausted from job searching"
-              onClick={() => {
-                const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
-                copyField(
-                  `If job searching has you mentally drained, try StrateGia — upload your resume once and it finds 80%+ matches, tailors truthful human bullets, and lets you ask 3D Gia career questions: ${shareUrl}`,
-                  'Friend Relief Invite'
-                );
-              }}
-            >
-              <Share2 size={13} /> Send Relief
+                : `AI Session: ${quotaState.remaining}/${quotaState.limit}`}
             </button>
             <button
               type="button"
@@ -1880,34 +1651,34 @@ export default function App() {
             </button>
           </div>
         </div>
-
-        <nav className="stepper-bar" aria-label="7-Step Calm Career Workflow">
-          <div className="stepper-inner">
-            {[
-              { id: 1, label: 'Blueprint' },
-              { id: 2, label: 'Ask Gia' },
-              { id: 3, label: 'Jobs & Ratings' },
-              { id: 4, label: 'Tailor' },
-              { id: 5, label: 'Final Resumes' },
-              { id: 6, label: 'Approval & Apply' },
-              { id: 7, label: 'Tracker & Prep' },
-            ].map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                aria-current={step === s.id ? 'step' : undefined}
-                className={`step-tab ${step === s.id ? 'active' : ''}`}
-                onClick={() => setStep(s.id)}
-              >
-                <span className="step-num">{s.id}</span> {s.label}
-              </button>
-            ))}
-          </div>
-        </nav>
       </header>
 
-      <main className="container">
-        {/* COMPACT SAMPLE PROFILE REMINDER ON TABS 2-6 */}
+      <nav className="stepper-bar" aria-label="7-Step Calm Career Workflow">
+        <div className="stepper-inner">
+          {[
+            { id: 1, label: 'Blueprint' },
+            { id: 2, label: 'Ask Gia' },
+            { id: 3, label: 'Jobs & Ratings' },
+            { id: 4, label: 'Tailor' },
+            { id: 5, label: 'Final Resumes' },
+            { id: 6, label: 'Approval & Apply' },
+            { id: 7, label: 'Tracker & Prep' },
+          ].map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              aria-current={step === s.id ? 'step' : undefined}
+              className={`step-tab ${step === s.id ? 'active' : ''}`}
+              onClick={() => setStep(s.id)}
+            >
+              <span className="step-num">{s.id}</span> {s.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <main id="main-content" className="container">
+        {/* COMPACT SAMPLE PROFILE REMINDER ON TABS 2-7 */}
         {state.resume.isSample && step !== 1 && (
           <div className="sample-banner" style={{ marginBottom: 18 }}>
             <div style={{ fontSize: '0.85rem', color: 'var(--ink)', lineHeight: 1.45 }}>
@@ -1931,7 +1702,7 @@ export default function App() {
         {/* TAB 1: RESUME DNA & RELIEF BLUEPRINT */}
         {step === 1 && (
           <div className="stack">
-            {/* QUIET LUXURY RELIEF SANCTUARY HERO WITH 5'10" FULL-BODY 3D GIA */}
+            {/* QUIET LUXURY RELIEF SANCTUARY HERO WITH INTERACTIVE 2.5D GIA CARD */}
             <section
               className={`upload-hero ${dragOver ? 'drag-over' : ''}`}
               onDragOver={(e) => {
@@ -1954,7 +1725,7 @@ export default function App() {
                   customAssets={customAvatarAssets}
                   showBadge
                   allowCameraToggle
-                  caption={uploadBusy ? 'Reading your resume calmly...' : 'Tilt card in 3D ✦'}
+                  caption={uploadBusy ? 'Reading your resume calmly...' : 'Interactive card ✦'}
                 />
                 <div style={{ flex: '1 1 360px', minWidth: 0 }}>
                   <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center', marginBottom: 9 }}>
@@ -2004,8 +1775,19 @@ export default function App() {
                     >
                       <ClipboardPaste size={15} /> Paste Text
                     </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      title="Paste a LinkedIn, Indeed, Greenhouse, or Lever job link to tailor immediately"
+                      onClick={() => {
+                        setSharedInitialLink('');
+                        setShareJobModalOpen(true);
+                      }}
+                    >
+                      <Link2 size={14} /> Tailor Job Link
+                    </button>
                     <button type="button" className="btn btn-soft" onClick={() => setStep(2)}>
-                      <MessageCircle size={14} /> Ask 3D Gia Anything Career-Related →
+                      <MessageCircle size={14} /> Ask Gia Anything Career-Related →
                     </button>
                     {!state.resume.isSample && (
                       <button type="button" className="btn btn-outline btn-sm" onClick={handleLoadSampleProfile}>
@@ -2241,13 +2023,6 @@ export default function App() {
                       <RotateCcw size={13} /> Undo Last Edit ({resumeUndoStack.length})
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => setManualRoleFormOpen((v) => !v)}
-                  >
-                    <Plus size={14} /> {manualRoleFormOpen ? 'Close New Job Form' : 'Add Job Manually'}
-                  </button>
                   <button type="button" className="btn btn-soft btn-sm" onClick={() => fileInputRef.current?.click()}>
                     <Upload size={13} /> Replace Resume File
                   </button>
@@ -2876,31 +2651,33 @@ export default function App() {
 
         {/* TAB 2: "ASK GIA" — AI CAREER STRATEGIST & FUTURE-OF-WORK STUDIO */}
         {step === 2 && (
-          <AskGiaStudio
-            resume={state.resume}
-            savedCards={state.savedStrategyCards || []}
-            persistedMessages={askGiaMessages}
-            onChangeMessages={setAskGiaMessages}
-            onSaveCard={(card) =>
-              setState((prev) => ({
-                ...prev,
-                savedStrategyCards: [card, ...(prev.savedStrategyCards || []).filter((x) => x.id !== card.id)],
-              }))
-            }
-            onDeleteCard={(id) =>
-              setState((prev) => ({
-                ...prev,
-                savedStrategyCards: (prev.savedStrategyCards || []).filter((x) => x.id !== id),
-              }))
-            }
-            apiKey={effectiveGeminiKey}
-            model={geminiModel}
-            uid={activeUser.uid}
-            customAvatarAssets={customAvatarAssets}
-            onCheckConsumeCredit={checkAndConsumeCredit}
-            onTriggerQuotaModal={handleAiQuotaHit}
-            notify={notify}
-          />
+          <Suspense fallback={<div className="card">Loading Ask Gia Studio...</div>}>
+            <AskGiaStudio
+              resume={state.resume}
+              savedCards={state.savedStrategyCards || []}
+              persistedMessages={askGiaMessages}
+              onChangeMessages={setAskGiaMessages}
+              onSaveCard={(card) =>
+                setState((prev) => ({
+                  ...prev,
+                  savedStrategyCards: [card, ...(prev.savedStrategyCards || []).filter((x) => x.id !== card.id)],
+                }))
+              }
+              onDeleteCard={(id) =>
+                setState((prev) => ({
+                  ...prev,
+                  savedStrategyCards: (prev.savedStrategyCards || []).filter((x) => x.id !== id),
+                }))
+              }
+              apiKey={effectiveGeminiKey}
+              model={geminiModel}
+              uid={activeUser.uid}
+              customAvatarAssets={customAvatarAssets}
+              onCheckConsumeCredit={checkAndConsumeCredit}
+              onTriggerQuotaModal={handleAiQuotaHit}
+              notify={notify}
+            />
+          </Suspense>
         )}
 
         {/* TAB 3: JSEARCH + MULTI-SOURCE JOB ENGINE WITH AI RESUME MATCHING */}
@@ -3075,7 +2852,7 @@ export default function App() {
                       <option value="Career Pivot">Career Pivot</option>
                     </select>
                     <select aria-label="Sort jobs" className="select" value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
-                      <option value="balanced">Best Overall (Diversified)</option>
+                      <option value="balanced">Best Overall</option>
                       <option value="companyRating">Highest Company Rating</option>
                       <option value="score">Highest Resume Match</option>
                       <option value="newest">Newest Posted</option>
@@ -3086,13 +2863,13 @@ export default function App() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', minWidth: 0, flex: '1 1 280px' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)', flexWrap: 'wrap', maxWidth: '100%' }}>
                     Employer Size &amp; Reputation:
                     <select
                       aria-label="Filter by employer size and reputation"
                       className="select"
-                      style={{ width: 'auto', minWidth: 190, padding: '6px 30px 6px 10px', fontSize: '0.8rem' }}
+                      style={{ width: '100%', maxWidth: 260, padding: '6px 30px 6px 10px', fontSize: '0.8rem' }}
                       value={companyTierFilter}
                       onChange={(e) => setCompanyTierFilter(e.target.value)}
                     >
@@ -3139,9 +2916,26 @@ export default function App() {
             <div className="stack">
               {visibleJobs.length === 0 && (
                 <div className="card" style={{ textAlign: 'center', padding: 28 }}>
-                  <p style={{ fontSize: '0.9rem', color: 'var(--ink-2)' }}>
-                    No jobs match those exact filters right now. Try clicking <strong>Fetch 30–75+ Live Jobs Now</strong> or resetting filters above.
+                  <p style={{ fontSize: '0.9rem', color: 'var(--ink-2)', marginBottom: 12 }}>
+                    No jobs match those exact filters right now. Try clicking <strong>Refresh Live Employer Jobs</strong> or resetting your filters below.
                   </p>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => {
+                      setJobViewMode('all');
+                      setVerifiedOnly(false);
+                      setWorkModeFilter('All');
+                      setCityFilter('');
+                      setRoleTypeFilter('All');
+                      setCompanyTierFilter('all');
+                      setFreshnessDays(30);
+                      setMinScore(0);
+                      setSortBy('balanced');
+                    }}
+                  >
+                    <RotateCcw size={13} /> Reset All Filters
+                  </button>
                 </div>
               )}
 
@@ -3189,7 +2983,7 @@ export default function App() {
                           type="button"
                           className="btn btn-sm btn-soft"
                           onClick={() => handleAskGiaAboutJob(job)}
-                          title="Have 3D Gia explain why you qualify and how to position transferable skills"
+                          title="Have Gia explain why you qualify and how to position transferable skills"
                         >
                           <Sparkles size={12} /> {coach?.data ? 'Hide Gia Coach' : 'Ask Gia: Why Am I Qualified?'}
                         </button>
@@ -3618,7 +3412,7 @@ export default function App() {
                     <div className="diff-why">
                       <span>
                         <strong>Why adjusted:</strong> {b.reason}{' '}
-                        {/\d+%|\$\d|\b\d+\s*(?:hours?|hrs?|days?|weeks?|months?|years?|teams?|squads?|people|engineers?|clients?|customers?|projects?|products?|releases?|initiatives?|stakeholders?|departments?)\b|\b\d{2,}\b|\b\d+\+/i.test(b.useTailored ? b.tailored : b.original) ? (
+                        {METRIC_REGEX.test(b.useTailored ? b.tailored : b.original) ? (
                           <span className="badge badge-green" style={{ marginLeft: 5, fontSize: '0.67rem' }}>✓ Quantified Impact</span>
                         ) : (
                           <span className="badge badge-amber" style={{ marginLeft: 5, fontSize: '0.67rem' }}>Tip: Add Scale / Number</span>
@@ -3688,10 +3482,6 @@ export default function App() {
               polishing={editorialBusy || aiBusy}
               onPolish={handleUnifiedGiaPolish}
               templateName={buildExportData(state.resume, activePacket).templateSpec.name}
-              secondaryAction={{
-                label: finalTextEditMode ? 'Back to Page Trimmer' : 'Edit Final Text Directly',
-                onClick: () => setFinalTextEditMode((v) => !v),
-              }}
               customAvatarAssets={customAvatarAssets}
             />
 
@@ -3718,7 +3508,7 @@ export default function App() {
                     className={`btn btn-sm ${finalTextEditMode ? 'btn-primary' : 'btn-outline'}`}
                     onClick={() => setFinalTextEditMode((v) => !v)}
                   >
-                    <Pencil size={13} /> {finalTextEditMode ? 'Editing Text (Live)' : 'Edit Text Before PDF'}
+                    <Pencil size={13} /> {finalTextEditMode ? 'Done Editing Text' : 'Edit Text Before PDF'}
                   </button>
                   <button
                     type="button"
@@ -3796,14 +3586,16 @@ export default function App() {
               )}
 
               {/* 40 INDUSTRY-APPROVED ATS RESUME STYLES */}
-              <TemplatePickerGallery
-                activeTemplateId={activePacket.template || 'executive'}
-                onSelectTemplate={(tplId) => {
-                  updatePacket(activeJob.id, (p) => ({ ...p, template: tplId }));
-                  const chosen = RESUME_LAYOUTS.find((l) => l.id === tplId);
-                  notify(`Applied "${chosen?.name || tplId}" template — ready to export as PDF or Word (.docx).`);
-                }}
-              />
+              <Suspense fallback={<div className="card" style={{ padding: 14 }}>Loading 40 resume templates...</div>}>
+                <TemplatePickerGallery
+                  activeTemplateId={activePacket.template || 'executive'}
+                  onSelectTemplate={(tplId) => {
+                    updatePacket(activeJob.id, (p) => ({ ...p, template: tplId }));
+                    const chosen = RESUME_LAYOUTS.find((l) => l.id === tplId);
+                    notify(`Applied "${chosen?.name || tplId}" template — ready to export as PDF or Word (.docx).`);
+                  }}
+                />
+              </Suspense>
 
               {/* SIDE-BY-SIDE: LIVE ATS RESUME PREVIEW + LIVE TEXT EDITOR OR PAGE TRIMMER */}
               <div
@@ -3818,66 +3610,68 @@ export default function App() {
                   <AtsResumePreview resume={state.resume} packet={activePacket} />
                 </div>
 
-                {finalTextEditMode ? (
-                  <FinalResumeTextEditor
-                    resume={state.resume}
-                    packet={activePacket}
-                    job={activeJob}
-                    canReset={Boolean(preDirectEditPackets[activeJob.id])}
-                    onUpdatePacket={(updater) => {
-                      setPreDirectEditPackets((prev) =>
-                        prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
-                      );
-                      updatePacket(activeJob.id, updater);
-                    }}
-                    onResetDirectEdits={() => {
-                      const snap = preDirectEditPackets[activeJob.id];
-                      if (snap) {
-                        updatePacket(activeJob.id, () => ({
-                          ...snap,
-                          textOverrides: { ...(snap.textOverrides || {}), _resetStamp: Date.now() },
-                        }));
-                        setPreDirectEditPackets((prev) => {
-                          const copy = { ...prev };
-                          delete copy[activeJob.id];
-                          return copy;
-                        });
-                        notify('Reverted direct Step 5 text edits cleanly.');
-                      }
-                    }}
-                    onDownloadPdf={() => notify(`Downloaded ${exportResumePdf(state.resume, activePacket)}`)}
-                    onDownloadDocx={() => notify(`Downloaded ${exportResumeDocx(state.resume, activePacket)}`)}
-                    onClose={() => setFinalTextEditMode(false)}
-                  />
-                ) : (
-                  <FinalResumeTrimmer
-                    resume={state.resume}
-                    packet={activePacket}
-                    job={activeJob}
-                    canRestore={Boolean(preTrimPackets[activeJob.id])}
-                    onApplyPacketChange={(nextPacket) => {
-                      setPreTrimPackets((prev) =>
-                        prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
-                      );
-                      updatePacket(activeJob.id, () => nextPacket);
-                    }}
-                    onRestorePacket={() => {
-                      const snap = preTrimPackets[activeJob.id];
-                      if (snap) {
-                        updatePacket(activeJob.id, () => snap);
-                        setPreTrimPackets((prev) => {
-                          const copy = { ...prev };
-                          delete copy[activeJob.id];
-                          return copy;
-                        });
-                      } else {
-                        updatePacket(activeJob.id, () => buildTailoredPacket(activeJob, state.resume));
-                      }
-                    }}
-                    customAvatarAssets={customAvatarAssets}
-                    notify={notify}
-                  />
-                )}
+                <Suspense fallback={<div className="card" style={{ padding: 16 }}>Loading editor tools...</div>}>
+                  {finalTextEditMode ? (
+                    <FinalResumeTextEditor
+                      resume={state.resume}
+                      packet={activePacket}
+                      job={activeJob}
+                      canReset={Boolean(preDirectEditPackets[activeJob.id])}
+                      onUpdatePacket={(updater) => {
+                        setPreDirectEditPackets((prev) =>
+                          prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
+                        );
+                        updatePacket(activeJob.id, updater);
+                      }}
+                      onResetDirectEdits={() => {
+                        const snap = preDirectEditPackets[activeJob.id];
+                        if (snap) {
+                          updatePacket(activeJob.id, () => ({
+                            ...snap,
+                            textOverrides: { ...(snap.textOverrides || {}), _resetStamp: Date.now() },
+                          }));
+                          setPreDirectEditPackets((prev) => {
+                            const copy = { ...prev };
+                            delete copy[activeJob.id];
+                            return copy;
+                          });
+                          notify('Reverted direct Step 5 text edits cleanly.');
+                        }
+                      }}
+                      onDownloadPdf={() => notify(`Downloaded ${exportResumePdf(state.resume, activePacket)}`)}
+                      onDownloadDocx={() => notify(`Downloaded ${exportResumeDocx(state.resume, activePacket)}`)}
+                      onClose={() => setFinalTextEditMode(false)}
+                    />
+                  ) : (
+                    <FinalResumeTrimmer
+                      resume={state.resume}
+                      packet={activePacket}
+                      job={activeJob}
+                      canRestore={Boolean(preTrimPackets[activeJob.id])}
+                      onApplyPacketChange={(nextPacket) => {
+                        setPreTrimPackets((prev) =>
+                          prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
+                        );
+                        updatePacket(activeJob.id, () => nextPacket);
+                      }}
+                      onRestorePacket={() => {
+                        const snap = preTrimPackets[activeJob.id];
+                        if (snap) {
+                          updatePacket(activeJob.id, () => snap);
+                          setPreTrimPackets((prev) => {
+                            const copy = { ...prev };
+                            delete copy[activeJob.id];
+                            return copy;
+                          });
+                        } else {
+                          updatePacket(activeJob.id, () => buildTailoredPacket(activeJob, state.resume));
+                        }
+                      }}
+                      customAvatarAssets={customAvatarAssets}
+                      notify={notify}
+                    />
+                  )}
+                </Suspense>
               </div>
             </section>
           </div>
@@ -4098,34 +3892,36 @@ export default function App() {
                   </section>
                 </div>
 
-                <ResponseCoachStudio
-                  resume={state.resume}
-                  activeJob={activeJob}
-                  activePacket={activePacket}
-                  onUpdatePacketResponse={handleUpdatePacketResponse}
-                  onAddCustomQuestion={handleAddCustomScreeningQuestion}
-                  apiKey={effectiveGeminiKey}
-                  model={geminiModel}
-                  uid={activeUser.uid}
-                  customAvatarAssets={customAvatarAssets}
-                  onCheckConsumeCredit={checkAndConsumeCredit}
-                  onTriggerQuotaModal={handleAiQuotaHit}
-                  onCopy={copyField}
-                  notify={notify}
-                  compact
-                />
+                <Suspense fallback={<div className="card">Loading Response Coach...</div>}>
+                  <ResponseCoachStudio
+                    resume={state.resume}
+                    activeJob={activeJob}
+                    activePacket={activePacket}
+                    onUpdatePacketResponse={handleUpdatePacketResponse}
+                    onAddCustomQuestion={handleAddCustomScreeningQuestion}
+                    apiKey={effectiveGeminiKey}
+                    model={geminiModel}
+                    uid={activeUser.uid}
+                    customAvatarAssets={customAvatarAssets}
+                    onCheckConsumeCredit={checkAndConsumeCredit}
+                    onTriggerQuotaModal={handleAiQuotaHit}
+                    onCopy={copyField}
+                    notify={notify}
+                    compact
+                  />
+                </Suspense>
               </div>
             </div>
           </div>
         )}
 
-        {/* TAB 7: APPLICATION TRACKER, CANDID RESPONSE COACH, STAR CHEAT SHEET & MOCK NEGOTIATION */}
+        {/* TAB 7: APPLICATION TRACKER, STAR CHEAT SHEET & MOCK NEGOTIATION */}
         {step === 7 && (
           <div className="stack">
             <div className="explain-box">
-              <div className="explain-kicker">Step 7 · Application Tracker, Team Response Coach &amp; Interview Prep</div>
+              <div className="explain-kicker">Step 7 · Application Tracker, STAR Cheat Sheets &amp; Mock Interview Prep</div>
               <p className="explain-text">
-                Keep every application organized in one calm dashboard, reality-check and customize your <strong>outreach notes &amp; screening answers</strong> with a blunt, no-sugarcoating career coach, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong>, and rehearse interviews &amp; salary negotiation below.
+                Keep every application organized in one calm dashboard, generate a <strong>1-Page Printable STAR Interview Cheat Sheet</strong> anchored in your verified experience, and rehearse interviews &amp; salary negotiation with Gia below. (Need to tweak a hiring-manager note or screening answer? Jump back to Step 6 anytime.)
               </p>
             </div>
 
@@ -4248,37 +4044,21 @@ export default function App() {
               </div>
             </section>
 
-            <ResponseCoachStudio
-              resume={state.resume}
-              activeJob={activeJob}
-              activePacket={activePacket}
-              jobs={state.jobs}
-              onSelectJob={(id) => setState((prev) => ({ ...prev, activeJobId: id }))}
-              onUpdatePacketResponse={handleUpdatePacketResponse}
-              onAddCustomQuestion={handleAddCustomScreeningQuestion}
-              apiKey={effectiveGeminiKey}
-              model={geminiModel}
-              uid={activeUser.uid}
-              customAvatarAssets={customAvatarAssets}
-              onCheckConsumeCredit={checkAndConsumeCredit}
-              onTriggerQuotaModal={handleAiQuotaHit}
-              onCopy={copyField}
-              notify={notify}
-            />
-
-            <MockNegotiationStudio
-              resume={state.resume}
-              activeJob={activeJob}
-              jobs={state.jobs}
-              onSelectJob={(id) => setState((prev) => ({ ...prev, activeJobId: id }))}
-              apiKey={effectiveGeminiKey}
-              model={geminiModel}
-              uid={activeUser.uid}
-              customAvatarAssets={customAvatarAssets}
-              onCheckConsumeCredit={checkAndConsumeCredit}
-              onTriggerQuotaModal={handleAiQuotaHit}
-              onCopy={copyField}
-            />
+            <Suspense fallback={<div className="card">Loading Interview &amp; Negotiation Studio...</div>}>
+              <MockNegotiationStudio
+                resume={state.resume}
+                activeJob={activeJob}
+                jobs={state.jobs}
+                onSelectJob={(id) => setState((prev) => ({ ...prev, activeJobId: id }))}
+                apiKey={effectiveGeminiKey}
+                model={geminiModel}
+                uid={activeUser.uid}
+                customAvatarAssets={customAvatarAssets}
+                onCheckConsumeCredit={checkAndConsumeCredit}
+                onTriggerQuotaModal={handleAiQuotaHit}
+                onCopy={copyField}
+              />
+            </Suspense>
           </div>
         )}
       </main>
@@ -4308,9 +4088,10 @@ export default function App() {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <strong style={{ color: 'var(--ink)' }}>StrateGia</strong>
-            <span>· Local-First Privacy Architecture · Zero Central PII Database · Self-Hosted Fonts · AI-Assisted &amp; Truth-Locked</span>
+            <span className="footer-sep" aria-hidden="true">·</span>
+            <span>Local-First Privacy Architecture · Zero Central PII Database · Self-Hosted Fonts · AI-Assisted &amp; Truth-Locked</span>
           </div>
-          <nav aria-label="Legal and privacy links" style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+          <nav aria-label="Legal and privacy links" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" className="btn btn-outline btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setLegalModalTab('privacy')}>
               Privacy Policy &amp; Notice
             </button>
@@ -4322,6 +4103,20 @@ export default function App() {
             </button>
             <button type="button" className="btn btn-outline btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setLegalModalTab('terms')}>
               Terms &amp; Benchmarks
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+              onClick={() => {
+                const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+                copyField(
+                  `If job searching has you mentally drained, try StrateGia — upload your resume once and it finds 80%+ matches, tailors truthful human bullets, and lets you ask Gia career questions: ${shareUrl}`,
+                  'StrateGia Invite Link'
+                );
+              }}
+            >
+              <Share2 size={12} /> Share StrateGia
             </button>
             <button type="button" className="btn btn-soft btn-sm" style={{ padding: '4px 10px', fontSize: '0.74rem' }} onClick={() => setPrivacyModalOpen(true)}>
               <ShieldCheck size={12} /> Privacy Shield / Wipe Data
@@ -4507,20 +4302,24 @@ export default function App() {
               ['LinkedIn', state.resume.contact.linkedinUrl || state.resume.contact.linkedin],
               ['Tailored Summary', drawerPacket.tailoredSummary],
               ['Warm Door Note', drawerPacket.warmDoorNote],
-            ].map(([lbl, val]) => (
-              <div key={lbl} className="copy-row">
-                <div>
-                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-muted)' }}>{lbl}</div>
-                  <div style={{ fontSize: '0.82rem' }}>
-                    {String(val || '').slice(0, 110)}
-                    {String(val || '').length > 110 ? '...' : ''}
+            ].map(([lbl, val]) => {
+              const strVal = String(val || '').trim();
+              return (
+                <div key={lbl} className="copy-row">
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-muted)' }}>{lbl}</div>
+                    <div style={{ fontSize: '0.82rem', color: strVal ? 'var(--ink)' : 'var(--ink-muted)', fontStyle: strVal ? 'normal' : 'italic' }}>
+                      {strVal ? `${strVal.slice(0, 110)}${strVal.length > 110 ? '...' : ''}` : 'Not provided on resume'}
+                    </div>
                   </div>
+                  {strVal && (
+                    <button type="button" className="btn btn-soft btn-sm" onClick={() => copyField(strVal, lbl)}>
+                      Copy
+                    </button>
+                  )}
                 </div>
-                <button type="button" className="btn btn-soft btn-sm" onClick={() => copyField(val, lbl)}>
-                  Copy
-                </button>
-              </div>
-            ))}
+              );
+            })}
             <button
               type="button"
               className="btn btn-green"
@@ -4810,6 +4609,19 @@ export default function App() {
                 <Upload size={13} /> Import Backup
               </button>
               <input ref={backupInputRef} type="file" accept=".json" style={{ display: 'none' }} onChange={handleImportBackup} />
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  const shareUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+                  copyField(
+                    `If job searching has you mentally drained, try StrateGia — upload your resume once and it finds 80%+ matches, tailors truthful human bullets, and lets you ask Gia career questions: ${shareUrl}`,
+                    'StrateGia Invite Link'
+                  );
+                }}
+              >
+                <Share2 size={13} /> Share StrateGia
+              </button>
               <button type="button" className="btn btn-outline btn-sm" onClick={handleLoadSampleProfile}>
                 Try Sample Profile
               </button>
@@ -4821,44 +4633,50 @@ export default function App() {
         </div>
       )}
 
-      {/* SHARE / PASTE ANY LINKEDIN OR JOB LINK -> AUTO-TAILOR EVERYTHING MODAL */}
-      <ShareJobModal
-        open={shareJobModalOpen}
-        onClose={() => {
-          setShareJobModalOpen(false);
-          setSharedInitialLink('');
-        }}
-        initialLink={sharedInitialLink}
-        serverProxyActive={serverProxyActive}
-        customAvatarAssets={customAvatarAssets}
-        onImportAndTailor={handleImportSharedJobAndTailor}
-      />
+      {/* LAZY-LOADED MODALS (ONLY FETCHED WHEN OPENED) */}
+      <Suspense fallback={null}>
+        {shareJobModalOpen && (
+          <ShareJobModal
+            open={shareJobModalOpen}
+            onClose={() => {
+              setShareJobModalOpen(false);
+              setSharedInitialLink('');
+            }}
+            initialLink={sharedInitialLink}
+            serverProxyActive={serverProxyActive}
+            customAvatarAssets={customAvatarAssets}
+            onImportAndTailor={handleImportSharedJobAndTailor}
+          />
+        )}
 
-      {/* ZERO-KNOWLEDGE PRIVACY & OPSEC SHIELD MODAL */}
-      <PrivacyShieldModal
-        open={privacyModalOpen}
-        onClose={() => setPrivacyModalOpen(false)}
-        zeroCloudMode={zeroCloudMode}
-        onToggleZeroCloud={handleToggleZeroCloud}
-        tabOnlyStorage={tabOnlyStorage}
-        onToggleTabOnlyStorage={handleToggleTabOnlyStorage}
-        localClearances={state.resume.localClearanceVault || []}
-        lastPrivacyReport={lastPrivacyReport}
-        onRemoveClearancePermanently={handleRemoveClearancePermanently}
-        onWipeAllDataNow={handleWipeAllDataNow}
-        onExportData={handleExportBackup}
-        onOpenLegal={(tabKey) => setLegalModalTab(tabKey || 'privacy')}
-      />
+        {privacyModalOpen && (
+          <PrivacyShieldModal
+            open={privacyModalOpen}
+            onClose={() => setPrivacyModalOpen(false)}
+            zeroCloudMode={zeroCloudMode}
+            onToggleZeroCloud={handleToggleZeroCloud}
+            tabOnlyStorage={tabOnlyStorage}
+            onToggleTabOnlyStorage={handleToggleTabOnlyStorage}
+            localClearances={state.resume.localClearanceVault || []}
+            lastPrivacyReport={lastPrivacyReport}
+            onRemoveClearancePermanently={handleRemoveClearancePermanently}
+            onWipeAllDataNow={handleWipeAllDataNow}
+            onExportData={handleExportBackup}
+            onOpenLegal={(tabKey) => setLegalModalTab(tabKey || 'privacy')}
+          />
+        )}
 
-      {/* PUBLIC LEGAL, SUBPROCESSORS, AI TRANSPARENCY & TERMS MODAL */}
-      <LegalComplianceModal
-        open={Boolean(legalModalTab)}
-        initialTab={legalModalTab || 'privacy'}
-        onClose={() => setLegalModalTab('')}
-        onOpenPrivacyShield={() => setPrivacyModalOpen(true)}
-        onExportData={handleExportBackup}
-        zeroCloudMode={zeroCloudMode}
-      />
+        {Boolean(legalModalTab) && (
+          <LegalComplianceModal
+            open={Boolean(legalModalTab)}
+            initialTab={legalModalTab || 'privacy'}
+            onClose={() => setLegalModalTab('')}
+            onOpenPrivacyShield={() => setPrivacyModalOpen(true)}
+            onExportData={handleExportBackup}
+            zeroCloudMode={zeroCloudMode}
+          />
+        )}
+      </Suspense>
 
       {/* CLAUDE / CHATGPT-STYLE AI SESSION COOLDOWN MODAL */}
       <AiCooldownModal

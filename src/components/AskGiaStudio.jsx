@@ -142,7 +142,8 @@ export default function AskGiaStudio({
         sources: res.groundingSources || [],
         strategyCard: res.strategyCard || null,
       };
-      setMessages((prev) => [...prev, giaMsg]);
+      // Append to nextHist (not stale closure messages) so the user's question bubble is ALWAYS preserved!
+      setMessages([...nextHist, giaMsg]);
       speakWithLipSync(res.reply);
     } catch (err) {
       if (err?.code === 'DAILY_QUOTA_EXCEEDED' && onTriggerQuotaModal) {
@@ -161,7 +162,7 @@ export default function AskGiaStudio({
       <div className="explain-box">
         <div className="explain-kicker">Step 2 · Calm Career Clarity</div>
         <p className="explain-text">
-          Ask <strong>Gia</strong> any career question — whether it is a broad question like <em>"What other careers should I consider transitioning to if AI automates parts of my work?"</em> or a tailored roadmap grounded in your verified resume ({domain.label}). Glide your cursor over Gia's 3D parallax card for interactive depth as she coaches you step by step.
+          Ask <strong>Gia</strong> any career question — whether it is a broad question like <em>"What other careers should I consider transitioning to if AI automates parts of my work?"</em> or a tailored roadmap grounded in your verified resume ({domain.label}).
         </p>
       </div>
 
@@ -185,7 +186,7 @@ export default function AskGiaStudio({
           <div style={{ flex: '1 1 330px', minWidth: 0 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
               <span className="badge badge-rose">
-                <Sparkles size={12} /> Ask Gia · Interactive 3D Coach
+                <Sparkles size={12} /> Ask Gia · Career Strategist
               </span>
               <span className="badge badge-green">
                 <ShieldCheck size={12} /> Strictly Career-Focused
@@ -217,7 +218,7 @@ export default function AskGiaStudio({
                 }}
               >
                 {voiceEnabled ? <Volume2 size={13} /> : <VolumeX size={13} />}
-                {voiceEnabled ? 'Voice Audio On' : 'Silent Mode (3D Animated)'}
+                {voiceEnabled ? 'Voice Audio On' : 'Silent Mode (Visual Only)'}
               </button>
             </div>
 

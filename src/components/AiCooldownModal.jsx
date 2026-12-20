@@ -24,6 +24,9 @@ export default function AiCooldownModal({
       role="dialog"
       aria-modal="true"
       aria-label={isPaused ? 'AI Session Limit Reached' : 'AI Session Status'}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
     >
       <div className="modal-panel" style={{ maxWidth: 540 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14 }}>

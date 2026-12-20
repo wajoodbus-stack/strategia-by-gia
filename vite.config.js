@@ -28,6 +28,19 @@ export default defineConfig({
     port: 4174,
     strictPort: true,
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) return 'react-vendor';
+          if (id.includes('node_modules/jspdf')) return 'pdf-export';
+          if (id.includes('node_modules/pdfjs-dist')) return 'pdf-parser';
+          if (id.includes('node_modules/jszip')) return 'docx-zip';
+          if (id.includes('node_modules/lucide-react')) return 'icons';
+        },
+      },
+    },
+  },
   optimizeDeps: {
     include: ['jspdf', 'lucide-react', 'jszip'],
   },

@@ -66,11 +66,11 @@ try {
   console.log(`Top 10 Company Diversity: ${uniqueTop10Count}/${top10.length} UNIQUE companies (${top10.slice(0, 5).map((j) => `${j.company} [${j.companyIntel?.overall != null ? `${j.companyIntel.overall}/5` : 'Unrated'} · ${j.companyIntel?.sizeTier}]`).join(', ')})`);
   console.log(`All Jobs Carry Honest Employer Intelligence (Benchmark or Neutral Unrated): ${allHaveCompanyIntel}`);
 
-  console.log('\n=== 4. 3D GIA SPRITES (16), BRAND PURITY & .PRIVATE_REFS EXCLUSION ===');
+  console.log('\n=== 4. ACTIVE 2.5D GIA CUTOUTS (2), BRAND PURITY & .PRIVATE_REFS EXCLUSION ===');
   const publicDir = path.resolve('public');
   const distDir = path.resolve('dist');
   const avatarFiles = fs.readdirSync(path.join(publicDir, 'assets', 'gia-avatar')).filter((f) => f.endsWith('.png'));
-  console.log(`3D Pixar-Style Gia Sprites (${avatarFiles.length}/16):`, avatarFiles.join(', '));
+  console.log(`Active 2.5D Gia Cutouts (${avatarFiles.length}/2):`, avatarFiles.join(', '));
 
   const indexHtml = fs.readFileSync(path.resolve('index.html'), 'utf8');
   const logoSrc = fs.readFileSync(path.resolve('src/components/StrateGiaLogo.jsx'), 'utf8');
@@ -202,6 +202,121 @@ try {
   console.log(`Zero Client-Bundled Admin Hashes or Key Vault Ciphertext: ${zeroClientSecretsOk ? 'PASS' : 'FAIL'}`);
   console.log(`Honest Neutral Unrated Employer Handling (No Synthetic 3.4/5): ${honestUnratedOk ? 'PASS' : 'FAIL'}`);
 
+  console.log('\n=== 7. STRESS-TEST P0/P1/P2 REGRESSION ASSERTIONS ===');
+  const parserMod = await server.ssrLoadModule('/src/resumeParser.js');
+  const editorialMod = await server.ssrLoadModule('/src/editorialEngine.js');
+  const relTailorMod = await server.ssrLoadModule('/src/agents/relevantExperienceTailor.js');
+  const jobUrlMod = await server.ssrLoadModule('/src/jobUrlFetcher.js');
+  const privacyMod = await server.ssrLoadModule('/src/privacyShield.js');
+
+  // 7a. Wildcard *.vercel.app Origin blocked & trailing-dot localhost. blocked
+  const vercelWildcardBlocked = apiSec.isOriginAllowed({ headers: { origin: 'https://evil-attacker.vercel.app', host: 'strategia.vercel.app' } }) === false;
+  let trailingDotBlocked = false;
+  try {
+    await apiSec.assertSafePublicHttpsUrl('https://localhost./admin', { resolveDns: false });
+  } catch {
+    trailingDotBlocked = true;
+  }
+
+  // 7b. Client-side jobUrlFetcher blocks loopback & Zero-Cloud Mode
+  const clientLoopbackBlocked = jobUrlMod.isBlockedClientJobUrl('https://127.0.0.1/secret') && jobUrlMod.isBlockedClientJobUrl('https://localhost./admin');
+  privacyMod.setZeroCloudModeActive(true);
+  let zeroCloudUrlBlocked = false;
+  try {
+    const zRes = await jobUrlMod.importJobFromUrl('https://jobs.lever.co/openai/test-role');
+    zeroCloudUrlBlocked = zRes?.ok === false && /Zero-Cloud/i.test(String(zRes?.error || ''));
+  } catch (err) {
+    zeroCloudUrlBlocked = /Zero-Cloud/i.test(String(err?.message || ''));
+  } finally {
+    privacyMod.setZeroCloudModeActive(false);
+  }
+
+  // 7c. OPSEC Privacy Shield wired into Step 4 Relevant Experience & Step 1 Gia Editor + expanded clearances/Apt/2-letter names
+  const relOpsec = await relTailorMod.craftRelevantExperienceDraft({
+    userInput: 'Held Yankee White and Q-Cleared access while working at 742 Evergreen Terrace Apt 4B and built AI workflow automations for our team.',
+    job: sampleJob,
+    packet: samplePacket,
+    resume: sample.SAMPLE_RESUME,
+  });
+  const relResumeOutput = JSON.stringify({ bullets: relOpsec?.bullets || [], summary: relOpsec?.proposedSummary || '' });
+  const relOpsecOk =
+    relOpsec?.status === 'ready' &&
+    !/Yankee White|Q-Cleared|742 Evergreen|Apt 4B/i.test(relResumeOutput) &&
+    /Privacy Shield/i.test(String(relOpsec?.coachNote || ''));
+  const giaEdOpsec = await giaEditor.processGiaResumeCommand({
+    message: 'Add my new job as Program Lead at Northstar Systems in Remote starting March 2023 to Present. I held Secret-level NATO Secret clearance and managed Apt 9C office ops for 4 teams.',
+    resume: sample.SAMPLE_RESUME,
+  });
+  const giaEdOpsecOk =
+    giaEdOpsec?.intent === 'add_role' &&
+    Boolean(giaEdOpsec?.proposedRole) &&
+    !/Secret-level|NATO Secret|Apt 9C/i.test(JSON.stringify(giaEdOpsec.proposedRole)) &&
+    /Privacy Shield/i.test(String(giaEdOpsec?.reply || ''));
+
+  // 7d. Concise 4-line retail resume parses cleanly with zero fabricated skills & classifies as Retail
+  const marcusParsed = parserMod.parseResumeTextToProfile(
+    'Marcus Thompson\nmarcus.t@gmail.com | +44 20 7946 0958\nGeneral Manager at Target (2019 - Present)\nManaged $42M flagship store, 160 associates, inventory shrinkage down 31%.'
+  );
+  const marcusStrengths = jobEngine.buildDynamicStrengths(marcusParsed);
+  const conciseParserOk =
+    marcusParsed.contact.fullName === 'Marcus Thompson' &&
+    marcusParsed.contact.phone === '+44 20 7946 0958' &&
+    marcusParsed.experience.length === 1 &&
+    marcusParsed.experience[0].role === 'General Manager' &&
+    marcusParsed.experience[0].company === 'Target' &&
+    marcusParsed.experience[0].isCurrent === true &&
+    marcusParsed.experience[0].facts.some((f) => /\$42M/.test(f.text)) &&
+    !marcusParsed.technicalProficiencies.includes('Project Management') &&
+    marcusStrengths.domain?.primary === 'retail';
+
+  // 7e. Compound verb tense alignment & anti-AI scrubber (synergies + a testament to)
+  const pastCompound = editorialMod.normalizeBulletEditorial('Managed quarterly operations and run daily standups for 4 teams.', '2020 - 2023', false);
+  const currCompound = editorialMod.normalizeBulletEditorial('Led quarterly operations and drove vendor SLAs.', '2023 - Present', true);
+  const scrubbedAi = jobEngine.scrubAiGiveaways('Cross-functional synergies were a testament to our unwavering leverage.');
+  const editorialScrubOk =
+    /\band ran\b/.test(pastCompound?.text || '') &&
+    /\band drive\b/.test(currCompound?.text || '') &&
+    !/\bsynergies\b|\btestament\b|\bunwavering\b|\bleverage\b/i.test(scrubbedAi) &&
+    !/\ba proof of\b/i.test(scrubbedAi);
+
+  // 7f. Leverage Audit never claims "Strong Quantified Proof" when 0 bullets have metrics
+  const zeroMetricAudit = labor.buildResumeLeverageAudit({
+    ...sample.SAMPLE_RESUME,
+    experience: [{ id: 'r1', role: 'Analyst', company: 'Co', dates: '2022 - 2024', facts: [{ id: 'F1', text: 'Prepared weekly stakeholder briefs.' }] }],
+  });
+  const leverageMathOk = !zeroMetricAudit.some((x) => /Strong Quantified Proof/i.test(x.title));
+
+  // 7g. Zero modal-card CSS drift, standalone package.json name, and zero orphan supabase folder
+  const modalFiles = fs.readdirSync(path.resolve('src/components')).filter((f) => f.endsWith('.jsx'));
+  const zeroModalCardDrift = modalFiles.every((f) => !fs.readFileSync(path.resolve('src/components', f), 'utf8').includes('modal-card'));
+  const pkgJson = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
+  const repoCleanOk = zeroModalCardDrift && pkgJson.name === 'strategia' && !fs.existsSync(path.resolve('supabase'));
+
+  const stressRegressionsOk =
+    vercelWildcardBlocked &&
+    trailingDotBlocked &&
+    clientLoopbackBlocked &&
+    zeroCloudUrlBlocked &&
+    relOpsecOk &&
+    giaEdOpsecOk &&
+    conciseParserOk &&
+    editorialScrubOk &&
+    leverageMathOk &&
+    repoCleanOk;
+
+  console.log(`Origin Lock (*.vercel.app blocked) & Trailing-Dot SSRF: ${vercelWildcardBlocked && trailingDotBlocked ? 'PASS' : 'FAIL'}`);
+  console.log(`Client Job-URL Loopback & Zero-Cloud Guard: ${clientLoopbackBlocked && zeroCloudUrlBlocked ? 'PASS' : 'FAIL'}`);
+  console.log(`Step 4 Relevant Experience & Step 1 Gia Editor OPSEC Scrub: ${relOpsecOk && giaEdOpsecOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Concise 4-Line Retail Resume Parser & Zero Fabrication: ${conciseParserOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Compound-Verb Tense & Anti-AI Scrubber (synergies/testament): ${editorialScrubOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Leverage Audit Zero-Metric Threshold: ${leverageMathOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Zero modal-card Drift, package.json Brand & Orphan Cleanup: ${repoCleanOk ? 'PASS' : 'FAIL'}`);
+
+  const activeAvatarsOk =
+    avatarFiles.length === 2 &&
+    avatarFiles.includes('gia-idle.png') &&
+    avatarFiles.includes('gia-fullbody-idle.png');
+
   const ok =
     digest.status === 'HEALTHY' &&
     digest.reports.qa.passed &&
@@ -213,7 +328,8 @@ try {
     templatesOk &&
     graderOk &&
     hardeningOk &&
-    avatarFiles.length === 16 &&
+    stressRegressionsOk &&
+    activeAvatarsOk &&
     uniqueTop10Count === top10.length &&
     allHaveCompanyIntel &&
     !hasByGia &&
@@ -224,7 +340,7 @@ try {
     console.error('DAILY QA ASSERTION FAILED');
     process.exitCode = 1;
   } else {
-    console.log('\nALL AUTOMATED QA, COMPLIANCE & SECURITY HARDENING (P1-P3), GIA EDITOR, 40 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST CHECKS PASSED!');
+    console.log('\nALL AUTOMATED QA, COMPLIANCE, SECURITY HARDENING & STRESS-TEST REGRESSION CHECKS PASSED!');
   }
 } finally {
   await server.close();

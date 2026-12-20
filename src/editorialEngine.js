@@ -264,6 +264,25 @@ export function normalizeBulletEditorial(text, roleDates, isCurrentFlag = null) 
     }
   }
 
+  // 2a. Align coordinated second-clause verbs ("Built dashboards and run sprints" -> "and ran"; "Manage teams and drove $3M" -> "and drive")
+  const SAFE_COORD_PRESENT = new Set(['lead', 'run', 'build', 'write', 'manage', 'drive', 'oversee', 'coordinate', 'develop', 'deliver', 'create', 'optimize', 'reduce', 'improve', 'automate', 'streamline', 'execute', 'implement', 'maintain', 'analyze', 'mentor', 'train', 'negotiate', 'own', 'direct', 'guide']);
+  const SAFE_COORD_PAST = new Set(['led', 'ran', 'built', 'wrote', 'managed', 'drove', 'oversaw', 'coordinated', 'developed', 'delivered', 'created', 'optimized', 'reduced', 'improved', 'automated', 'streamlined', 'executed', 'implemented', 'maintained', 'analyzed', 'mentored', 'trained', 'negotiated', 'owned', 'directed', 'guided']);
+  const beforeCoord = out;
+  out = out.replace(/\band\s+([a-z]+)\b(\s+(?:[a-zA-Z0-9$%#]{2,}))/g, (full, verb, follower) => {
+    // Skip if followed by preposition indicating noun phrase ("and lead of...", "and run in...")
+    if (/^\s+(?:of|to|for|with|in|on|at|from|by|as|into|is|are|was|were)\b/i.test(follower)) return full;
+    if (!wantCurrent && SAFE_COORD_PRESENT.has(verb) && PRESENT_TO_PAST.has(verb)) {
+      return `and ${PRESENT_TO_PAST.get(verb)}${follower}`;
+    }
+    if (wantCurrent && SAFE_COORD_PAST.has(verb) && PAST_TO_PRESENT.has(verb)) {
+      return `and ${PAST_TO_PRESENT.get(verb)}${follower}`;
+    }
+    return full;
+  });
+  if (out !== beforeCoord) {
+    changes.push(wantCurrent ? 'Aligned coordinated second-clause verb to present tense.' : 'Aligned coordinated second-clause verb to past tense.');
+  }
+
   // 2b. Fix relative-clause verbs symmetrically for past vs current roles
   const clauseFixes = wantCurrent ? PRESENT_CLAUSE_FIXES : PAST_CLAUSE_FIXES;
   for (const [rx, rep] of clauseFixes) {

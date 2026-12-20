@@ -4,7 +4,8 @@ import JSZip from 'jszip';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import pdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { SKILL_VOCAB, hasSkillInText } from './jobEngine.js';
-import { isCurrentRole, normalizeResumeRolesTense } from './editorialEngine.js';
+import { isCurrentRole } from './editorialEngine.js';
+import { stripHtmlTags } from './privacyShield.js';
 
 if (typeof window !== 'undefined' && pdfjsLib?.GlobalWorkerOptions) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -428,7 +429,7 @@ function parseCompanyAndLocation(rawLine, fallbackLoc) {
 
 // Structured deterministic parser converting ANY raw resume text (1-col or 2-col) into a StrateGia Master Profile
 export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume') {
-  const text = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  const text = stripHtmlTags(String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
   const textLower = text.toLowerCase();
   const rawLines = text
     .split('\n')
@@ -440,7 +441,7 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
   }
 
   const email = (text.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i) || [''])[0];
-  const phone = (text.match(/(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}/) || [''])[0];
+  const phone = (text.match(/(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}|\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{3,4}/) || [''])[0];
   const linkedinRaw = (text.match(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_-]+\/?/i) || [''])[0];
   const linkedin = linkedinRaw.replace(/^https?:\/\//i, '');
   const linkedinUrl = linkedinRaw ? (/^https?:/i.test(linkedinRaw) ? linkedinRaw : `https://${linkedin}`) : '';
@@ -530,9 +531,19 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
   const education = eduBlocks.join('  |  ').trim();
 
   // Work Experience Role + Paragraph/Bullet Parser
+  // For concise/unstructured resumes without an explicit "Experience" header, skip ONLY the top name & contact lines — never drop date/bullet lines!
+  let firstExpIdx = 0;
+  for (let i = 0; i < Math.min(4, nonEmptyLines.length); i++) {
+    const ln = nonEmptyLines[i];
+    if (DATE_RANGE_RX.test(ln) || /^[\u2022•\-\*▪◦‣]\s*/.test(ln)) {
+      firstExpIdx = i;
+      break;
+    }
+    firstExpIdx = i + 1;
+  }
   const expRaw = sections.experience.length
     ? [...sections.experience, '', ...sections.projects]
-    : rawLines.slice(Math.min(4, rawLines.length));
+    : nonEmptyLines.slice(firstExpIdx);
   const expLines = expRaw.filter(Boolean);
 
   // First locate every date-range anchor line inside Work Experience
@@ -554,7 +565,12 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
     const dateLine = expLines[dIdx];
     const dateMatch = dateLine.match(DATE_RANGE_RX);
     const dates = dateMatch[0].trim();
-    const restOnDateLine = cleanRolePiece(dateLine.replace(dateMatch[0], ''));
+    const restOnDateLine = cleanRolePiece(
+      dateLine
+        .replace(dateMatch[0], '')
+        .replace(/\(\s*\)/g, '')
+        .replace(/\[\s*\]/g, '')
+    );
 
     let roleTitle = '';
     let company = '';
@@ -581,9 +597,15 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
       !DATE_RANGE_RX.test(nextLine);
 
     if (restOnDateLine) {
-      // Inline format: "Senior Marketing Manager | BrightPath SaaS | 2021 - 2025"
+      // Inline format: "Senior Marketing Manager | BrightPath SaaS | 2021 - 2025" OR "General Manager at Target (2019 - Present)"
       const normalized = restOnDateLine.replace(/\s+l\s+/g, ' | ');
-      if (normalized.includes('|')) {
+      const atMatch = !normalized.includes('|') ? normalized.match(/^(.{2,70}?)\s+at\s+(.{2,70})$/i) : null;
+      if (atMatch) {
+        roleTitle = cleanRolePiece(atMatch[1]);
+        const cl = parseCompanyAndLocation(atMatch[2], location);
+        company = cl.company;
+        roleLoc = cl.location;
+      } else if (normalized.includes('|')) {
         const parts = normalized.split('|').map(cleanRolePiece).filter(Boolean);
         if (LOCATION_SUFFIX_RX.test(parts[1] || '')) {
           company = parts[0] || '';
@@ -682,27 +704,51 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
         role: cleanRolePiece(roleTitle) || headline || 'Role',
         dates,
         isCurrent: isCurrentRole(dates),
-        facts: facts.length ? facts : [{ id: `FACT-${String(factCounter++).padStart(2, '0')}`, text: `Supported key initiatives as ${roleTitle || 'team member'} at ${company || 'the organization'}.` }],
+        facts: facts.length ? facts : [{ id: `FACT-${String(factCounter++).padStart(2, '0')}`, text: `Served as ${roleTitle || 'team member'} at ${company || 'the organization'}.` }],
       });
     }
   }
 
-  // Fallback for resumes without standard date ranges
+  // Fallback for resumes without standard date ranges (NEVER drop real bullets or emit placeholder text!)
   if (!roles.length) {
-    const sentenceFacts = splitParagraphIntoFacts(expLines).slice(0, 12);
+    const bulletOrTextLines = expLines.length ? expLines : nonEmptyLines.slice(1);
+    const firstLine = bulletOrTextLines[0] || '';
+    let fbRole = headline || 'Professional Experience';
+    let fbCompany = 'Organization';
+    let factSourceLines = bulletOrTextLines;
+    const atM = firstLine.match(/^(.{2,70}?)\s+at\s+(.{2,70})$/i);
+    if (atM) {
+      fbRole = cleanRolePiece(atM[1]);
+      fbCompany = parseCompanyAndLocation(atM[2], location).company;
+      factSourceLines = bulletOrTextLines.slice(1);
+    } else if (/\s*[—|]\s*/.test(firstLine) && !/^[\u2022•\-\*▪◦‣]/.test(firstLine)) {
+      const parts = firstLine.split(/\s*[—|]\s*/).map(cleanRolePiece).filter(Boolean);
+      if (parts.length >= 2) {
+        fbRole = parts[0];
+        fbCompany = parts[1];
+        factSourceLines = bulletOrTextLines.slice(1);
+      }
+    }
+    const sentenceFacts = splitParagraphIntoFacts(factSourceLines).slice(0, 12);
     roles.push({
       id: 'role-1',
-      company: 'Previous Organization',
+      company: fbCompany,
       location,
-      role: headline || 'Professional Experience',
-      dates: 'Recent Experience',
-      isCurrent: false,
-      facts: (sentenceFacts.length ? sentenceFacts : ['Uploaded resume content ready for inline editing.']).map((txt, idx) => ({
+      role: fbRole,
+      dates: /\b(present|current)\b/i.test(firstLine) ? 'Current' : 'Experience',
+      isCurrent: /\b(present|current)\b/i.test(firstLine),
+      facts: sentenceFacts.map((txt, idx) => ({
         id: `FACT-${String(idx + 1).padStart(2, '0')}`,
         text: txt,
       })),
     });
   }
+
+  // Clean headline so it never copies a raw "Role at Company (2019 - Present)" line verbatim
+  const cleanHeadline =
+    roles[0]?.role ||
+    (headline && !DATE_RANGE_RX.test(headline) ? headline : '') ||
+    'Career Professional';
 
   const rawProfile = {
     isSample: false,
@@ -716,20 +762,23 @@ export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume
       location,
       linkedin,
       linkedinUrl,
-      headline: headline || roles[0]?.role || 'Career Professional',
+      headline: cleanHeadline,
     },
     summary:
       summary ||
-      `${roles[0]?.role || 'Experienced professional'} with hands-on expertise in ${technicalProficiencies.slice(0, 5).join(', ') || 'cross-functional execution and delivery'}.`,
+      (technicalProficiencies.length
+        ? `${cleanHeadline} with hands-on expertise in ${technicalProficiencies.slice(0, 5).join(', ')}.`
+        : `${cleanHeadline} with verified track record in ${roles[0]?.company ? `${roles[0].role} leadership at ${roles[0].company}` : 'operations and team delivery'}.`),
     certifications,
     coreCompetencies: coreCompetencies.length ? coreCompetencies : technicalProficiencies.slice(0, 6),
-    technicalProficiencies: technicalProficiencies.length ? technicalProficiencies : ['Project Management', 'Stakeholder Alignment', 'Documentation'],
+    // STRICT ZERO FABRICATION: never invent unmentioned skills!
+    technicalProficiencies,
     education,
     unlistedNotes: '',
     experience: roles,
   };
 
-  // Keep authentic uploaded bullet phrasing intact in the Master Profile so Step 3's
+  // Keep authentic uploaded bullet phrasing intact in the Master Profile so Step 4's
   // side-by-side Original vs. Tailored diff clearly shows every editorial & AI upgrade.
   return rawProfile;
 }

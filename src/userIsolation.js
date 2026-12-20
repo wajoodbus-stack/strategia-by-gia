@@ -116,19 +116,32 @@ export function writeUserScopedData(uid, suffix = 'workspace', value, { tabOnly 
   const key = getUserStorageKey(uid, suffix);
   const serialized = JSON.stringify(value);
   if (tabOnly) {
+    let ok = true;
+    let quotaExceeded = false;
     try {
       if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, serialized);
-    } catch {}
+    } catch (err) {
+      ok = false;
+      quotaExceeded = err?.name === 'QuotaExceededError' || err?.code === 22;
+    }
     try {
       // Immediately purge any prior persistent copy from disk localStorage
       localStorage.removeItem(key);
     } catch {}
-    return;
+    return { ok, quotaExceeded };
   }
-  localStorage.setItem(key, serialized);
   try {
-    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key);
-  } catch {}
+    localStorage.setItem(key, serialized);
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key);
+    } catch {}
+    return { ok: true, quotaExceeded: false };
+  } catch (err) {
+    return {
+      ok: false,
+      quotaExceeded: err?.name === 'QuotaExceededError' || err?.code === 22,
+    };
+  }
 }
 
 export function purgePersistentStorageForUser(uid) {

@@ -23,19 +23,21 @@ let activeIdentity = {
   clearances: [],
 };
 
+import { escapeRx } from './constants.js';
+
 // Comprehensive Security Clearance & OPSEC Detectors
 export const CLEARANCE_PHRASE_RX =
-  /\b(?:active\s+|current\s+|eligible\s+for\s+|interim\s+|dod\s+|doe\s+|dhs\s+|ic\s+)?(?:ts\s*\/\s*sci(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|top\s+secret(?:\s*\/\s*sci)?(?:\s+clearance)?(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|secret\s+(?:security\s+)?clearance|active\s+secret\b|confidential\s+(?:security\s+)?clearance|public\s+trust(?:\s+(?:clearance|suitability|tier\s*\d|moderate|high))?|security\s+clearance(?:\s*[:\-]\s*(?:active\s+)?(?:top\s+secret|ts\/sci|secret|public\s+trust|confidential))?|(?:ci|full[- ]?scope|counterintelligence|lifestyle)\s+polygraph|\bq\s+clearance\b|\bl\s+clearance\b|\bsf[- ]?86\b)\b/gi;
+  /\b(?:active\s+|current\s+|eligible\s+for\s+|interim\s+|dod\s+|doe\s+|dhs\s+|ic\s+|nato\s+)?(?:ts\s*\/\s*sci(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|top[- ]secret(?:\s*\/\s*sci)?(?:\s+clearance)?(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|ts\s+clearance|sci[- ]?eligible|ts[- ]?eligible|yankee\s+white(?:\s+clearance)?|sap\s*\/\s*sar(?:\s+program)?(?:\s+access)?|secret[- ]level(?:\s+(?:dod|security))?(?:\s+clearance)?|secret\s+(?:security\s+)?clearance|nato\s+secret(?:\s+clearance)?|active\s+secret\b|confidential\s+(?:security\s+)?clearance|public\s+trust(?:\s+(?:clearance|suitability|tier\s*\d|moderate|high))?|security\s+clearance(?:\s*[:\-]\s*(?:active\s+)?(?:top[- ]secret|ts\/sci|secret|public\s+trust|confidential))?|(?:ci|full[- ]?scope|counterintelligence|lifestyle)\s+polygraph|\b(?:doe\s+)?q[- ]?cleared\b|\b(?:doe\s+)?l[- ]?cleared\b|\bq\s+clearance\b|\bl\s+clearance\b|\bsf[- ]?86\b)\b/gi;
 
 export const CLEARANCE_CERT_RX =
-  /\b(ts\s*\/\s*sci|top\s+secret|secret\s+clearance|active\s+secret|security\s+clearance|public\s+trust|polygraph|q\s+clearance|l\s+clearance|dod\s+clearance|confidential\s+clearance|sf[- ]?86)\b/i;
+  /\b(ts\s*\/\s*sci|top[- ]secret|ts\s+clearance|sci[- ]?eligible|ts[- ]?eligible|yankee\s+white|sap\s*\/\s*sar|secret[- ]level|secret\s+clearance|nato\s+secret|active\s+secret|security\s+clearance|public\s+trust|polygraph|q[- ]?cleared|l[- ]?cleared|q\s+clearance|l\s+clearance|dod\s+clearance|confidential\s+clearance|sf[- ]?86)\b/i;
 
 // Street address & ZIP code detectors
 const STREET_SUFFIX_RX =
   /\b\d{1,6}\s+[A-Za-z0-9.\-'\s]{2,42}\b(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Lane|Ln\.?|Court|Ct\.?|Way|Place|Pl\.?|Circle|Cir\.?|Parkway|Pkwy\.?|Terrace|Ter\.?|Trail|Trl\.?|Highway|Hwy\.?|Pike)\b(?:\s*,?\s*(?:Apt\.?|Apartment|Unit|Suite|Ste\.?|Floor|Fl\.?|#)\s*[A-Za-z0-9-]+)?/gi;
 
 const PO_BOX_RX = /\bP\.?\s*O\.?\s*Box\s+\d+\b/gi;
-const APT_UNIT_RX = /\b(?:Apt\.?|Apartment|Unit|Suite|Ste\.?|#)\s*[A-Za-z0-9-]+\b/gi;
+const APT_UNIT_RX = /\b(?:Apt\.?|Apartment|Unit|Suite|Ste\.?)\s*[A-Za-z0-9-]+\b/gi;
 const ZIP_RX = /\b\d{5}(?:-\d{4})?\b/g;
 // Contextual ZIP matcher for free-text prompts so standards like "ISO 27001" or "NIST 80053" are preserved while real US ZIP codes are always redacted
 const CONTEXTUAL_ZIP_RX =
@@ -46,10 +48,21 @@ const SSN_RX = /\b\d{3}-\d{2}-\d{4}\b/g;
 const DOB_RX = /\b(?:date\s+of\s+birth|d\.?o\.?b\.?)\s*[:\-]?\s*(?:\d{1,2}[\/\-]\d{1,2}[\/\-]\d{2,4}|[A-Za-z]+\s+\d{1,2},?\s+\d{4})/gi;
 const GOV_ID_RX = /\b(?:passport|driver'?s?\s+license|dl|ssn|social\s+security)\s*(?:#|no\.?|number)?\s*[:\-]?\s*[A-Za-z0-9-]{5,18}\b/gi;
 
-// Contact PII patterns for outbound AI scrubbing
+// Contact PII patterns for outbound AI scrubbing (US + international phones)
 const EMAIL_RX = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const PHONE_RX = /\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g;
+const INTL_PHONE_RX = /\+\d{1,3}[\s.-]?(?:\(\d{1,4}\)[\s.-]?)?(?:\d[\s.-]?){7,13}\d\b/g;
 const LINKEDIN_RX = /(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+\/?/gi;
+
+// Strip raw HTML/script tags from uploaded or pasted text so XSS tags never persist in profile fields or plain-text exports
+export function stripHtmlTags(raw = '') {
+  return String(raw || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<\/?[a-z][^>]*>/gi, ' ')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
 
 export function isZeroCloudModeActive() {
   if (memoryZeroCloud) return true;
@@ -343,12 +356,64 @@ export function scanAndSanitizeUploadedProfile(profile) {
   return { sanitizedProfile: cloned, privacyReport };
 }
 
-function escapeRx(s) {
-  return String(s || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Sanitize free-form notes entered in Step 4 Relevant Experience Weaver or Step 1 Gia Editor so clearances, street addresses, and SSNs never bypass Privacy Shield!
+export function sanitizeUserNoteForOpsec(rawText = '') {
+  const htmlClean = stripHtmlTags(rawText);
+  const pii = stripForbiddenPii(htmlClean);
+  let txt = pii.cleaned;
+  let strippedAddress = false;
+  if (STREET_SUFFIX_RX.test(txt) || PO_BOX_RX.test(txt) || APT_UNIT_RX.test(txt)) {
+    strippedAddress = true;
+    STREET_SUFFIX_RX.lastIndex = 0;
+    PO_BOX_RX.lastIndex = 0;
+    APT_UNIT_RX.lastIndex = 0;
+    txt = txt
+      .replace(STREET_SUFFIX_RX, '')
+      .replace(PO_BOX_RX, '')
+      .replace(APT_UNIT_RX, '');
+  }
+  STREET_SUFFIX_RX.lastIndex = 0;
+  PO_BOX_RX.lastIndex = 0;
+  APT_UNIT_RX.lastIndex = 0;
+
+  if (CONTEXTUAL_ZIP_RX.test(txt)) {
+    strippedAddress = true;
+    CONTEXTUAL_ZIP_RX.lastIndex = 0;
+    txt = txt.replace(CONTEXTUAL_ZIP_RX, (_, prefix) => (prefix ? prefix.trim() : ''));
+  }
+  CONTEXTUAL_ZIP_RX.lastIndex = 0;
+
+  const cl = extractAndStripClearances(txt);
+  const cleaned = cl.cleaned
+    .replace(/\bat\s*,\s*/gi, 'in ')
+    .replace(/\b(?:while\s+holding|holding|with)\s+(?:an?\s+)?(?=[.,;\s]|$)/gi, '')
+    .replace(/\s*,\s*,+/g, ',')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;])/g, '$1')
+    .trim();
+
+  const notices = [];
+  if (cl.foundClearances.length) {
+    notices.push(`Security clearance (${cl.foundClearances.join(', ')}) stripped for OPSEC safety — manage clearance visibility only via Privacy Shield / Step 5.`);
+  }
+  if (strippedAddress) {
+    notices.push('Street address / ZIP code removed to protect location privacy.');
+  }
+  if (pii.strippedTypes.length) {
+    notices.push(`Removed sensitive ID (${pii.strippedTypes.join(', ')}).`);
+  }
+  return {
+    cleaned,
+    foundClearances: cl.foundClearances,
+    strippedAddress,
+    strippedForbiddenTypes: pii.strippedTypes,
+    triggered: notices.length > 0,
+    privacyNotice: notices.join(' '),
+  };
 }
 
 // Mandatory Zero-Knowledge Outbound AI Scrubber + Token Map
-// Guarantees Google Gemini NEVER sees full name, email, phone, LinkedIn, street address, ZIP, SSN/DOB, or clearances.
+// Guarantees Google Gemini NEVER sees full name, email, phone, LinkedIn, street address, Apt/Unit, ZIP, SSN/DOB, or clearances.
 export function anonymizePromptForCloudAi(promptText = '', identityOverride = null) {
   const id = identityOverride || activeIdentity;
   let scrubbed = String(promptText || '');
@@ -361,13 +426,15 @@ export function anonymizePromptForCloudAi(promptText = '', identityOverride = nu
     }
   }
 
-  // 2. Strip ALL generic emails, phone numbers, LinkedIn URLs, street addresses, PO boxes, contextual ZIP codes, SSNs, DOBs
+  // 2. Strip ALL generic emails, US & international phone numbers, LinkedIn URLs, street addresses, Apt/Unit, PO boxes, contextual ZIP codes, SSNs, DOBs
   scrubbed = scrubbed
     .replace(EMAIL_RX, '[REDACTED_EMAIL]')
     .replace(PHONE_RX, '[REDACTED_PHONE]')
+    .replace(INTL_PHONE_RX, '[REDACTED_PHONE]')
     .replace(LINKEDIN_RX, '[REDACTED_PROFILE]')
     .replace(STREET_SUFFIX_RX, '[REDACTED_ADDRESS]')
     .replace(PO_BOX_RX, '[REDACTED_ADDRESS]')
+    .replace(APT_UNIT_RX, '[REDACTED_UNIT]')
     .replace(CONTEXTUAL_ZIP_RX, (_, prefix) => (prefix ? `${prefix}[REDACTED_ZIP]` : '[REDACTED_ZIP]'))
     .replace(SSN_RX, '[REDACTED_ID]')
     .replace(DOB_RX, '[REDACTED_DOB]')
@@ -375,9 +442,11 @@ export function anonymizePromptForCloudAi(promptText = '', identityOverride = nu
 
   EMAIL_RX.lastIndex = 0;
   PHONE_RX.lastIndex = 0;
+  INTL_PHONE_RX.lastIndex = 0;
   LINKEDIN_RX.lastIndex = 0;
   STREET_SUFFIX_RX.lastIndex = 0;
   PO_BOX_RX.lastIndex = 0;
+  APT_UNIT_RX.lastIndex = 0;
   CONTEXTUAL_ZIP_RX.lastIndex = 0;
   SSN_RX.lastIndex = 0;
   DOB_RX.lastIndex = 0;
@@ -392,7 +461,7 @@ export function anonymizePromptForCloudAi(promptText = '', identityOverride = nu
   scrubbed = scrubbed.replace(CLEARANCE_PHRASE_RX, '[SECURITY_CREDENTIAL]');
   CLEARANCE_PHRASE_RX.lastIndex = 0;
 
-  // 4. Finally tokenize candidate Full Name / First Name / Last Name (longest first)
+  // 4. Finally tokenize candidate Full Name / First Name / Last Name (including 2-letter names like Li / Wu with case-sensitive word boundary!)
   if (id?.fullName && id.fullName.length >= 3) {
     const rx = new RegExp(escapeRx(id.fullName), 'gi');
     if (rx.test(scrubbed)) {
@@ -400,15 +469,17 @@ export function anonymizePromptForCloudAi(promptText = '', identityOverride = nu
       tokenMap.push({ token: '[CANDIDATE]', value: id.fullName });
     }
   }
-  if (id?.firstName && id.firstName.length >= 3) {
-    const rxFirst = new RegExp(`\\b${escapeRx(id.firstName)}\\b`, 'gi');
+  if (id?.firstName && id.firstName.length >= 2) {
+    const flags = id.firstName.length === 2 ? 'g' : 'gi';
+    const rxFirst = new RegExp(`\\b${escapeRx(id.firstName)}\\b`, flags);
     if (rxFirst.test(scrubbed)) {
       scrubbed = scrubbed.replace(rxFirst, '[CANDIDATE_FIRST]');
       tokenMap.push({ token: '[CANDIDATE_FIRST]', value: id.firstName });
     }
   }
-  if (id?.lastName && id.lastName.length >= 3) {
-    const rxLast = new RegExp(`\\b${escapeRx(id.lastName)}\\b`, 'gi');
+  if (id?.lastName && id.lastName.length >= 2) {
+    const flags = id.lastName.length === 2 ? 'g' : 'gi';
+    const rxLast = new RegExp(`\\b${escapeRx(id.lastName)}\\b`, flags);
     if (rxLast.test(scrubbed)) {
       scrubbed = scrubbed.replace(rxLast, '[CANDIDATE_LAST]');
       tokenMap.push({ token: '[CANDIDATE_LAST]', value: id.lastName });
@@ -428,7 +499,7 @@ export function rehydrateAiResponse(responseText = '', tokenMap = []) {
   // Never leave raw placeholder text visible to user if AI echoed a redacted credential token
   out = out
     .replace(/\[SECURITY_CREDENTIAL\]/g, 'relevant credential')
-    .replace(/\[REDACTED_(?:CONTACT|EMAIL|PHONE|PROFILE|ADDRESS|ID|DOB)\]/g, '');
+    .replace(/\[REDACTED_(?:CONTACT|EMAIL|PHONE|PROFILE|ADDRESS|UNIT|ZIP|ID|DOB)\]/g, '');
   return out;
 }
 

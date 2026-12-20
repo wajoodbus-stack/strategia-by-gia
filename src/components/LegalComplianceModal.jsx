@@ -39,7 +39,7 @@ export default function LegalComplianceModal({
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className="modal-card stack" style={{ maxWidth: 740, maxHeight: '88vh', overflowY: 'auto', gap: 14 }}>
+      <div className="modal-box stack" style={{ maxWidth: 740, maxHeight: '88vh', overflowY: 'auto', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
           <div>
             <span className="badge badge-green">

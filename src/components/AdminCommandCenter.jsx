@@ -131,7 +131,7 @@ export default function AdminCommandCenter({
       const next = { ...(customAvatarAssets || {}), [slotKey]: String(reader.result || '') };
       saveCustomAvatarAssets(next);
       onUpdateCustomAvatarAssets?.(next);
-      notify?.(`Updated 3D Gia slot "${slotKey}" cleanly!`);
+      notify?.(`Updated Gia avatar slot "${slotKey}" cleanly!`);
     };
     reader.readAsDataURL(file);
   };
@@ -513,18 +513,18 @@ export default function AdminCommandCenter({
           )}
         </section>
 
-        {/* 5. 1-CLICK 3D FULL-BODY / CLOSE-UP GIA & GOOGLE FLOW VIDEO SWAPPER */}
+        {/* 5. 1-CLICK 2.5D PARALLAX GIA & OPTIONAL FLOW VIDEO SWAPPER */}
         <section className="card stack">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
             <div>
-              <span className="badge badge-gold">3D Avatar Asset Manager (14 Frames + Flow Video Loops)</span>
-              <h2 style={{ fontSize: '1.2rem', marginTop: 5 }}>Swap / Upload Custom Google Flow Video or 3D Gia Sprites</h2>
+              <span className="badge badge-gold">Avatar Asset Manager (2.5D Cutouts + Optional Video Loops)</span>
+              <h2 style={{ fontSize: '1.2rem', marginTop: 5 }}>Swap / Upload Custom Gia Cutouts or Video Loops</h2>
               <p style={{ fontSize: '0.82rem', color: 'var(--ink-2)', marginTop: 3 }}>
-                Built-in rig runs 5'10" full-body standing gestures when idle and zooms smoothly into close-up phoneme-synced lip movement when talking. Override any frame or Flow video clip below.
+                Built-in interactive 2.5D parallax card uses two transparent PNG cutouts (full-body &amp; portrait) with smooth tilt depth and optional looping video overrides below.
               </p>
             </div>
             <button type="button" className="btn btn-outline btn-sm" onClick={handleResetAvatarDefaults}>
-              <RotateCcw size={13} /> Restore Built-In 3D Sprites
+              <RotateCcw size={13} /> Restore Built-In Cutouts
             </button>
           </div>
 
@@ -557,22 +557,10 @@ export default function AdminCommandCenter({
 
             <div className="grid-2" style={{ flex: '1 1 380px', gap: 8 }}>
               {[
-                ['idleVideo', 'Flow Idle Video Loop (.webm/.mp4)', 'video/webm,video/mp4'],
-                ['talkingVideo', 'Flow Talking Video Loop (.webm/.mp4)', 'video/webm,video/mp4'],
-                ['fullbodyIdle', '5\'10" Full-Body Standing (.png)', 'image/png,image/webp'],
-                ['fullbodyWave', '5\'10" Full-Body Wave (.png)', 'image/png,image/webp'],
-                ['fullbodyListen', '5\'10" Full-Body Listening (.png)', 'image/png,image/webp'],
-                ['fullbodyBlink', '5\'10" Full-Body Blink (.png)', 'image/png,image/webp'],
-                ['fullbodyCelebrating', '5\'10" Full-Body Celebrate (.png)', 'image/png,image/webp'],
-                ['fullbodyDance1', '5\'10" Full-Body Dance Beat 1 (.png)', 'image/png,image/webp'],
-                ['fullbodyDance2', '5\'10" Full-Body Dance Beat 2 (.png)', 'image/png,image/webp'],
-                ['idle', 'Close-Up Idle (.png)', 'image/png,image/webp'],
-                ['blink', 'Close-Up Blink (.png)', 'image/png,image/webp'],
-                ['visemeA', 'Close-Up Lip-Sync "Ah/Eh" (.png)', 'image/png,image/webp'],
-                ['visemeO', 'Close-Up Lip-Sync "Oh/Oo" (.png)', 'image/png,image/webp'],
-                ['visemeM', 'Close-Up Lip-Sync "M/B/P" (.png)', 'image/png,image/webp'],
-                ['thinking', 'Close-Up Thinking (.png)', 'image/png,image/webp'],
-                ['celebrating', 'Close-Up Celebrating (.png)', 'image/png,image/webp'],
+                ['fullbodyIdle', 'Full-Body Parallax Cutout (.png)', 'image/png,image/webp'],
+                ['idle', 'Portrait Close-Up Cutout (.png)', 'image/png,image/webp'],
+                ['idleVideo', 'Optional Idle Video Loop (.webm/.mp4)', 'video/webm,video/mp4'],
+                ['talkingVideo', 'Optional Talking Video Loop (.webm/.mp4)', 'video/webm,video/mp4'],
               ].map(([slot, label, accept]) => (
                 <label
                   key={slot}
@@ -614,20 +602,20 @@ export default function AdminCommandCenter({
         <section className="card">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
             <Sparkles size={15} style={{ color: 'var(--accent)' }} />
-            <strong style={{ fontSize: '0.95rem' }}>Active Specialist Agents Embedded Across Steps 1–6</strong>
+            <strong style={{ fontSize: '0.95rem' }}>Active Specialist Agents Embedded Across Steps 1–7</strong>
           </div>
           <div className="grid-3">
             <div style={{ padding: 13, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
               <strong>Agent 5 · Labor Economist &amp; Future-of-Work</strong>
-              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Powers Tab 1 AI Resilience Scores, Tab 2 General + Resume Career Q&amp;A (with strict career-only guardrail), and Tab 3 Job Qualification Pop-In.</p>
+              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Powers Step 1 AI Resilience Scores, Step 2 General + Resume Career Q&amp;A (with strict career-only guardrail), and Step 3 Job Qualification Pop-In.</p>
             </div>
             <div style={{ padding: 13, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
               <strong>Agent 6 · Truth &amp; Anti-AI Detection Auditor</strong>
-              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Enforces 0 fabricated metrics, 0 em-dashes, 0 bullet semicolons, and 0 banned AI clichés across Tab 4 &amp; Tab 5 outputs.</p>
+              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Enforces 0 fabricated metrics, 0 em-dashes, 0 bullet semicolons, and 0 banned AI clichés across Step 4, Step 5 &amp; Step 6 outputs.</p>
             </div>
             <div style={{ padding: 13, borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)', fontSize: '0.8rem' }}>
               <strong>Agent 7 · Executive Negotiation &amp; Interview Coach</strong>
-              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Harvard PON standard roleplay with 3D Gia, 3-month employment gap scripts, and 1-page STAR Interview Cheat Sheets in Tab 6.</p>
+              <p style={{ color: 'var(--ink-2)', marginTop: 4 }}>Harvard PON standard roleplay with Gia, 3-month employment gap scripts, and 1-page STAR Interview Cheat Sheets in Step 7.</p>
             </div>
           </div>
         </section>

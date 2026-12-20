@@ -10,15 +10,23 @@ import {
   scrubAiGiveaways,
   callGeminiWithGrounding,
 } from '../jobEngine.js';
+import { METRIC_REGEX, DEFAULT_GEMINI_MODEL } from '../constants.js';
 import { sanitizePromptInput } from './securityPrivacyAgent.js';
 
 const DOMAIN_AI_RESILIENCE = {
+  retail: {
+    resilienceScore: 86,
+    growthOutlook: '+8% Multi-Unit & Field Ops Demand',
+    automatable: 'Basic shift scheduling spreadsheets, routine inventory lookups, and standard SOP templates.',
+    humanMoat: 'High-volume team coaching, physical store execution, P&L accountability, shrinkage control, and real-time customer recovery.',
+    upskillingLever: 'Retail analytics dashboards, demand-forecasting tools, and multi-unit field operations playbooks.',
+  },
   proposal: {
     resilienceScore: 84,
-    growthOutlook: '+11% (5-Yr High Demand)',
+    growthOutlook: '+11% 5-Yr High Demand',
     automatable: 'First-draft boilerplate assembly, basic compliance matrix extraction, and manual formatting.',
     humanMoat: 'Cross-functional SME persuasion, color-review strategy, compliance judgment, and win-theme positioning.',
-    upskillingLever: 'AI-assisted RFP knowledge-base orchestration & prompt-driven compliance auditing.',
+    upskillingLever: 'AI-assisted RFP knowledge-base coordination & prompt-driven compliance auditing.',
   },
   healthcare: {
     resilienceScore: 93,
@@ -181,26 +189,27 @@ export function getCareerAiResilience(domainKey, roleTitle = '') {
   };
 }
 
-// Tab 1: Gia's Resume Leverage Audit
+// Step 1: Gia's Resume Leverage Audit
 export function buildResumeLeverageAudit(resume) {
   const allFacts = (resume?.experience || []).flatMap((r) =>
     (r.facts || []).map((f) => ({ id: f.id, text: f.text, role: r.role, company: r.company }))
   );
   const findings = [];
 
-  const noMetricFacts = allFacts.filter((f) => !/\d+%|\$\d|\b\d{2,}\b|\b\d+\+/.test(f.text));
-  if (noMetricFacts.length > Math.max(2, Math.floor(allFacts.length * 0.55))) {
+  const withMetricFacts = allFacts.filter((f) => METRIC_REGEX.test(f.text));
+  const noMetricFacts = allFacts.filter((f) => !METRIC_REGEX.test(f.text));
+  if (allFacts.length === 0 || withMetricFacts.length === 0 || noMetricFacts.length > Math.floor(allFacts.length * 0.55)) {
     findings.push({
       severity: 'high',
       category: 'Undersold Impact (Add Numbers)',
-      title: `${noMetricFacts.length} of ${allFacts.length} bullets have no concrete numbers or scale yet`,
-      detail: `Recruiters scan for scope in 6 seconds. Add truthful scale in your "Unlisted Wins" box (team size, projects per quarter, hours saved, or on-time rate) for facts like ${noMetricFacts.slice(0, 3).map((x) => x.id).join(', ')}.`,
+      title: `${noMetricFacts.length} of ${allFacts.length} bullet${allFacts.length === 1 ? '' : 's'} ${noMetricFacts.length === 1 ? 'has' : 'have'} no concrete numbers or scale yet`,
+      detail: `Recruiters scan for scope in 6 seconds. Add truthful scale in your "Unlisted Wins" box (team size, revenue, projects per quarter, hours saved, or on-time rate) for facts like ${noMetricFacts.slice(0, 3).map((x) => x.id).join(', ') || 'your recent roles'}.`,
     });
   } else {
     findings.push({
       severity: 'good',
       category: 'Strong Quantified Proof',
-      title: `${allFacts.length - noMetricFacts.length} of ${allFacts.length} bullets already carry concrete metrics`,
+      title: `${withMetricFacts.length} of ${allFacts.length} bullet${allFacts.length === 1 ? '' : 's'} already carry concrete metrics`,
       detail: 'Your resume gives hiring managers tangible proof of scale. StrateGia locks these exact figures so AI never alters or invents them.',
     });
   }
@@ -213,7 +222,7 @@ export function buildResumeLeverageAudit(resume) {
       severity: 'medium',
       category: 'Passive Openers Underselling Ownership',
       title: `${weakOpeners.length} bullet${weakOpeners.length > 1 ? 's' : ''} start with soft phrasing ("Working...", "Responsible for...", "Assisted...")`,
-      detail: `Fact${weakOpeners.length > 1 ? 's' : ''} ${weakOpeners.slice(0, 3).map((x) => x.id).join(', ')} will automatically be upgraded to crisp, action-verb-first executive language in Tab 4 without changing your real facts.`,
+      detail: `Fact${weakOpeners.length > 1 ? 's' : ''} ${weakOpeners.slice(0, 3).map((x) => x.id).join(', ')} will automatically be upgraded to crisp, action-verb-first executive language in Step 4 without changing your real facts.`,
     });
   }
 
@@ -232,8 +241,8 @@ export function buildResumeLeverageAudit(resume) {
     findings.push({
       severity: 'medium',
       category: 'Thin ATS Keyword Bank',
-      title: `Only ${skillCount} skills currently listed`,
-      detail: 'Add every real tool, platform, certification, and methodology you genuinely use under Technical & Domain Skills below so Tab 3 matches more 80%+ roles.',
+      title: `Only ${skillCount} verified skill${skillCount === 1 ? '' : 's'} currently listed`,
+      detail: 'Add every real tool, platform, certification, and methodology you genuinely use under Technical & Domain Skills below so Step 3 matches more 80%+ roles.',
     });
   } else {
     findings.push({
@@ -315,8 +324,8 @@ function buildDeterministicGiaResponse(question, resume) {
       `Take a real breath first. When job searching leaves you mentally too drained to even think, the answer is NEVER to push harder for 6 hours a day. It is to cut 80% of the noise and let StrateGia carry the repetitive work for you.\n\n` +
       `Here is a calm, low-stress weekly rhythm built for tired brains:\n` +
       `1. Cap job-search time at 45–60 minutes per day, 4 days a week. Protect your evenings and weekends without guilt.\n` +
-      `2. Ignore giant 200-job feeds. Open Tab 3, filter to 80%+ matches posted in the last 14 days, and queue just 2 strong roles per session.\n` +
-      `3. Let Tab 4 and Tab 5 handle the writing: review the truth-locked bullets in 3 minutes, download your clean PDF, copy the 4-sentence hiring-manager note, and close your laptop.\n` +
+      `2. Ignore giant 200-job feeds. Open Step 3, filter to 80%+ matches posted in the last 14 days, and queue just 2 strong roles per session.\n` +
+      `3. Let Step 4 and Step 5 handle the writing: review the truth-locked bullets in 3 minutes, download your clean PDF, copy the 4-sentence hiring-manager note in Step 6, and close your laptop.\n` +
       `4. You already have ${meta.yearsLabel} of real proof as ${meta.primaryRole}. Quality beats frantic volume every single time.`;
 
     strategyCard = {
@@ -329,32 +338,41 @@ function buildDeterministicGiaResponse(question, resume) {
       milestones: [
         { phase: 'Mon & Tue · 45 Min Precision Queue', focus: `Let StrateGia score live postings and shortlist 2 roles scoring 80%+ across ${strengths.bestFitTitles[0]?.title || meta.primaryRole}.` },
         { phase: 'Wed & Thu · 45 Min Tailored Packets', focus: 'Approve truth-locked bullets, export clean PDFs, send 2 warm 4-sentence hiring-manager notes, then step away.' },
-        { phase: 'Fri · Rest & 20-Min Confidence Check', focus: `Update your calm tracker in Tab 6 and spend 20 minutes practicing one interview story or exploring ${pivots[0]?.title || 'a future pivot'}.` },
+        { phase: 'Fri · Rest & 20-Min Confidence Check', focus: `Update your calm tracker in Step 7 and spend 20 minutes practicing one interview story or exploring ${pivots[0]?.title || 'a future pivot'}.` },
       ],
     };
-  } else if (/compare|pivot/i.test(qLow)) {
+  } else if (/compare|pivot|transition\s+(?:from|into|to)/i.test(qLow)) {
     const p1 = pivots[0] || { title: 'Operations & Enablement Manager', salaryBand: '$115k - $150k', why: 'Direct transferable fit.' };
     const p2 = pivots[1] || { title: 'Program Delivery Lead', salaryBand: '$120k - $155k', why: 'Strong execution overlap.' };
     const r1 = getCareerAiResilience(domain.secondary || 'productOps', p1.title);
     const r2 = getCareerAiResilience(domain.primary, p2.title);
+    const intoMatch = String(question || '').match(/\b(?:into|to)\s+([a-zA-Z0-9&/\s-]{3,50}?)(?:\?|\.|,|$)/i);
+    const requestedTarget = intoMatch ? intoMatch[1].trim() : '';
+    const outlookClean = String(resilience.growthOutlook || '').replace(/^\(|\)$/g, '');
+    const skillsLabel = meta.topSkills.slice(0, 4).join(', ') || 'team leadership, P&L execution, and operational delivery';
     reply =
-      `Let's compare your core track against your top two realistic pivot paths based strictly on your ${meta.yearsLabel} background:\n\n` +
-      `• Current Core Track (${meta.primaryRole}): AI Resilience ${resilience.resilienceScore}/100 (${resilience.growthOutlook}). Fastest time-to-offer because recruiters immediately recognize your title and tools (${meta.topSkills.slice(0, 4).join(', ')}).\n` +
+      (requestedTarget
+        ? `Here is a concrete roadmap to pivot from ${meta.primaryRole} into ${requestedTarget} using your real ${meta.yearsLabel} track record:\n\n` +
+          `1. Translate your operational proof into ${requestedTarget} language: highlight budget/P&L scale, headcount leadership, process audits, and measurable efficiency gains (${skillsLabel}).\n` +
+          `2. Target bridge titles first — such as ${p1.title} (${p1.salaryBand}) or ${p2.title} (${p2.salaryBand}) — where hiring managers actively recruit proven operators.\n` +
+          `3. Use Step 4's Relevant Experience panel to spotlight any corporate cross-functional projects, SOP rollouts, or analytics reporting you already led.\n\n`
+        : `Let's compare your core track against your top two realistic pivot paths based strictly on your ${meta.yearsLabel} background:\n\n`) +
+      `• Current Core Track (${meta.primaryRole}): AI Resilience ${resilience.resilienceScore}/100 · ${outlookClean}. Fastest time-to-offer because recruiters immediately recognize your title and strengths (${skillsLabel}).\n` +
       `• Pivot Option 1 (${p1.title}, ${p1.salaryBand}): AI Resilience ${r1.resilienceScore}/100. ${p1.why}\n` +
       `• Pivot Option 2 (${p2.title}, ${p2.salaryBand}): AI Resilience ${r2.resilienceScore}/100. ${p2.why}\n\n` +
-      `My calm recommendation: run a 70/30 split. Put 70% of your applications into your core track for interview speed, and 30% into ${p1.title} for long-term upside.`;
+      `My calm recommendation: run a 70/30 split — 70% into high-match roles for interview speed, and 30% into ${requestedTarget || p1.title} for long-term upside.`;
 
     strategyCard = {
       id: `card-${Date.now()}`,
-      type: 'Career Comparison Matrix',
-      title: `Core Track vs. Top 2 Pivots (${meta.firstName})`,
+      type: requestedTarget ? `Pivot Roadmap → ${requestedTarget}` : 'Career Comparison Matrix',
+      title: requestedTarget ? `${meta.primaryRole} → ${requestedTarget} Pivot Plan` : `Core Track vs. Top 2 Pivots (${meta.firstName})`,
       createdAt: new Date().toISOString(),
       horizon: '2026–2031 Outlook',
       aiResilienceScore: Math.max(resilience.resilienceScore, r1.resilienceScore),
       milestones: [
-        { phase: `Core: ${meta.primaryRole}`, focus: `AI Resilience ${resilience.resilienceScore}/100 · ${resilience.growthOutlook} · Fastest interview velocity.` },
-        { phase: `Pivot 1: ${p1.title}`, focus: `Band ${p1.salaryBand} · AI Resilience ${r1.resilienceScore}/100 · ${p1.why}` },
-        { phase: `Pivot 2: ${p2.title}`, focus: `Band ${p2.salaryBand} · AI Resilience ${r2.resilienceScore}/100 · ${p2.why}` },
+        { phase: `Core: ${meta.primaryRole}`, focus: `AI Resilience ${resilience.resilienceScore}/100 · ${outlookClean} · Fastest interview velocity.` },
+        { phase: `Bridge 1: ${p1.title}`, focus: `Band ${p1.salaryBand} · AI Resilience ${r1.resilienceScore}/100 · ${p1.why}` },
+        { phase: `Bridge 2: ${p2.title}`, focus: `Band ${p2.salaryBand} · AI Resilience ${r2.resilienceScore}/100 · ${p2.why}` },
       ],
     };
   } else if (/^(hi|hey|hello|good morning|good afternoon|good evening|help|where do i start)/i.test(qLow)) {
@@ -362,8 +380,9 @@ function buildDeterministicGiaResponse(question, resume) {
       `Hi ${meta.firstName}, take a breath. You do not have to figure out your whole career in one sitting.\n\n` +
       `You can ask me general career questions (like which careers are thriving alongside AI, how to pivot without another degree, or how to negotiate pay) OR resume-specific questions grounded in your ${domain.label} background. Tell me what is weighing on you most today and we will break it into one calm next step.`;
   } else {
+    const outlookClean = String(resilience.growthOutlook || '').replace(/^\(|\)$/g, '');
     reply =
-      `Here is a calm, clear 2026–2031 read grounded in labor-market shifts and your track in ${domain.label} (5-Year AI Resilience Score: ${resilience.resilienceScore}/100, ${resilience.growthOutlook}):\n\n` +
+      `Here is a calm, clear 2026–2031 read grounded in labor-market shifts and your track in ${domain.label} (5-Year AI Resilience Score: ${resilience.resilienceScore}/100 · ${outlookClean}):\n\n` +
       `• What AI is automating fast: ${resilience.automatable}\n` +
       `• What makes humans irreplaceable (your moat): ${resilience.humanMoat}\n` +
       `• Your highest-ROI move right now: pair your verified strengths (${meta.topSkills.slice(0, 4).join(', ') || 'cross-functional execution'}) with ${resilience.upskillingLever}. Employers pay a premium for people who supervise AI workflows while owning stakeholder judgment and final accountability.`;
@@ -505,8 +524,8 @@ Return ONLY valid JSON (no markdown fences) with this exact structure:
   }
 }
 
-// Tab 3: "Ask Gia: Why Am I Qualified?" Animated Coach Pop-In on Every Job Card
-export async function explainJobQualificationWithGia({ job, resume, apiKey = '', model = 'gemini-3.5-flash-lite', uid = '' }) {
+// Step 3: "Ask Gia: Why Am I Qualified?" Animated Coach Pop-In on Every Job Card
+export async function explainJobQualificationWithGia({ job, resume, apiKey = '', model = DEFAULT_GEMINI_MODEL, uid = '' }) {
   const meta = getProfileMeta(resume);
   const matched = (job?.matchedSkills || []).slice(0, 6);
   const missing = (job?.missingSkills || []).slice(0, 4);
@@ -521,7 +540,7 @@ export async function explainJobQualificationWithGia({ job, resume, apiKey = '',
       false
     ),
     positioningTip: scrubAiGiveaways(
-      `In your tailored summary and top two bullets, lead with your verified wins in ${matched.slice(0, 3).join(', ') || meta.topSkills.slice(0, 3).join(', ')}. ${job.roleType === 'Pivot' ? 'Frame this openly as a natural transferable expansion rather than a cold jump.' : 'Mirror their exact workflow vocabulary without adding anything you have not done.'}`,
+      `In your tailored summary and top two bullets, lead with your verified wins in ${matched.slice(0, 3).join(', ') || meta.topSkills.slice(0, 3).join(', ')}. ${job.roleType === 'Career Pivot' ? 'Frame this openly as a natural transferable expansion rather than a cold jump.' : 'Mirror their exact workflow vocabulary without adding anything you have not done.'}`,
       false
     ),
     honestGapNote: scrubAiGiveaways(

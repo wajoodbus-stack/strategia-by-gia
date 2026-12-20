@@ -17,8 +17,8 @@ export default function ShareJobModal({
   const [statusTone, setStatusTone] = useState('info'); // 'info' | 'success' | 'warn'
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
-  const [location, setLocation] = useState('United States');
-  const [salary, setSalary] = useState('See posting');
+  const [location, setLocation] = useState('');
+  const [salary, setSalary] = useState('');
   const [applyUrl, setApplyUrl] = useState('');
   const [source, setSource] = useState('Shared Job Link');
   const [description, setDescription] = useState('');
@@ -34,8 +34,8 @@ export default function ShareJobModal({
       if (res.ok && res.job) {
         setTitle(res.job.title || '');
         setCompany(res.job.company || '');
-        setLocation(res.job.location || 'United States');
-        setSalary(res.job.salary || 'See posting');
+        setLocation(res.job.location && res.job.location !== 'United States' ? res.job.location : '');
+        setSalary(res.job.salary && res.job.salary !== 'See posting' ? res.job.salary : '');
         setApplyUrl(res.job.applyUrl || extractFirstUrl(clean));
         setSource(res.job.source || 'Shared Job Link');
         setDescription(res.job.description || '');
@@ -47,7 +47,7 @@ export default function ShareJobModal({
         const p = res.partialJob || {};
         if (p.title) setTitle(p.title);
         if (p.company) setCompany(p.company);
-        if (p.location) setLocation(p.location);
+        if (p.location && p.location !== 'United States') setLocation(p.location);
         if (p.applyUrl) setApplyUrl(p.applyUrl);
         if (p.source) setSource(p.source);
         setStatusTone('warn');
@@ -89,16 +89,24 @@ export default function ShareJobModal({
     setRawLink('');
     setTitle('');
     setCompany('');
-    setLocation('United States');
-    setSalary('See posting');
+    setLocation('');
+    setSalary('');
     setApplyUrl('');
     setDescription('');
     setStatusMsg('');
   };
 
   return (
-    <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="Tailor From Any Job Link">
-      <div className="modal-panel stack" style={{ maxWidth: 680 }}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tailor From Any Job Link"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose?.();
+      }}
+    >
+      <div className="modal-panel stack" style={{ maxWidth: 680, maxHeight: '88vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 14 }}>
           <div style={{ display: 'flex', gap: 13, alignItems: 'center' }}>
             <GiaCartoonAvatar

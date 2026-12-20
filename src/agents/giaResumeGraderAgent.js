@@ -6,6 +6,7 @@
 import { estimateResumePageCount } from './giaResumeEditorAgent.js';
 import { isCurrentRole, normalizeBulletEditorial } from '../editorialEngine.js';
 import { scrubAiGiveaways } from '../jobEngine.js';
+import { METRIC_REGEX } from '../constants.js';
 
 export const TAILORING_MODES = [
   {
@@ -24,8 +25,6 @@ export const TAILORING_MODES = [
     desc: 'Translates your verified accomplishments into the target field\'s native vocabulary.',
   },
 ];
-
-const METRIC_REGEX = /\d+%|\$\d|\b\d+\s*(?:hours?|hrs?|days?|weeks?|months?|years?|teams?|squads?|people|engineers?|clients?|customers?|projects?|products?|releases?|initiatives?|stakeholders?|departments?|markets?|regions?|sites?|vendors?)\b|\b\d{2,}\b|\b\d+\+/i;
 
 // Applies an instant deterministic tailoring-mode reframe (zero fabrication, zero AI trace)
 export function applyTailoringModeToPacket(packet, job, resume, modeId = 'balanced') {

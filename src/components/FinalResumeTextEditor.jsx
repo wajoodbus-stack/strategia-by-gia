@@ -1,8 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
   Check,
-  Download,
-  FileText,
   Pencil,
   Plus,
   RotateCcw,
@@ -431,21 +429,19 @@ export default function FinalResumeTextEditor({
         </div>
       )}
 
-      {/* Instant Export Footer */}
+      {/* Clean Done Editing Footer (PDF/Word export lives in the Step 5 toolbar above) */}
       <div
         style={{
           display: 'flex',
           gap: 8,
+          justifyContent: 'flex-end',
           flexWrap: 'wrap',
           paddingTop: 10,
           borderTop: '1px solid var(--border)',
         }}
       >
-        <button type="button" className="btn btn-primary btn-sm" style={{ flex: '1 1 130px' }} onClick={onDownloadPdf}>
-          <Download size={13} /> Download PDF
-        </button>
-        <button type="button" className="btn btn-outline btn-sm" style={{ flex: '1 1 130px' }} onClick={onDownloadDocx}>
-          <FileText size={13} /> Word (.docx)
+        <button type="button" className="btn btn-primary btn-sm" onClick={onClose}>
+          <Check size={13} /> Done Editing
         </button>
       </div>
     </aside>

@@ -7,10 +7,49 @@
 
 import { cleanAtsHtml } from './atsDirectory.js';
 import { sanitizeUrl } from './urlUtils.js';
+import { isZeroCloudModeActive } from './privacyShield.js';
 
 export function extractFirstUrl(rawText = '') {
-  const m = String(rawText || '').match(/https?:\/\/[^\s<>"')\]]+/i);
+  const m = String(rawText || '').match(/https:\/\/[^\s<>"')\]]+/i);
   return m ? m[0].replace(/[.,;!?]+$/, '') : '';
+}
+
+export function isBlockedClientJobUrl(rawUrl = '') {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    return true;
+  }
+  if (parsed.protocol !== 'https:') return true;
+  if (parsed.username || parsed.password) return true;
+  if (parsed.port && parsed.port !== '443') return true;
+  const h = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  if (
+    !h ||
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal') ||
+    h === '::1' ||
+    h === '::' ||
+    h.startsWith('::ffff:') ||
+    /^(?:fc|fd|fe[89ab])/i.test(h) ||
+    h.startsWith('127.') ||
+    h.startsWith('10.') ||
+    h.startsWith('192.168.') ||
+    h.startsWith('169.254.') ||
+    h.startsWith('0.') ||
+    /^\d+$/.test(h) ||
+    /^0x[0-9a-f]+$/i.test(h)
+  ) {
+    return true;
+  }
+  const m172 = h.match(/^172\.(\d+)\./);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  const m100 = h.match(/^100\.(\d+)\./);
+  if (m100 && Number(m100[1]) >= 64 && Number(m100[1]) <= 127) return true;
+  return false;
 }
 
 function titleCase(str = '') {
@@ -184,7 +223,34 @@ export async function importJobFromUrl(rawInput, { useServerProxy = false } = {}
     return {
       ok: false,
       needsManualPaste: true,
-      error: 'Only secure https:// job links are allowed.',
+      error: 'Only public https:// job links are allowed.',
+    };
+  }
+
+  if (isBlockedClientJobUrl(clues.safeUrl)) {
+    return {
+      ok: false,
+      needsManualPaste: true,
+      error: 'Blocked unsafe local or private network URL. Only public https:// employer links are permitted.',
+    };
+  }
+
+  // Zero-Cloud Local-Only Mode: NEVER send external requests to r.jina.ai or remote servers!
+  if (isZeroCloudModeActive()) {
+    return {
+      ok: false,
+      needsManualPaste: true,
+      partialJob: {
+        title: clues.title || '',
+        company: clues.company || '',
+        location: '',
+        salary: '',
+        description: '',
+        applyUrl: clues.safeUrl,
+        source: clues.source,
+      },
+      error:
+        'Zero-Cloud Local Mode is ON — external link fetching is disabled so 0 bytes leave your browser. Copy-paste the job description below to tailor 100% locally.',
     };
   }
 

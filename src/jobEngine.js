@@ -18,31 +18,9 @@ import {
   getPrivacySafeStorage,
   stripStreetAddressToCityState,
 } from './privacyShield.js';
+import { BANNED_AI_WORDS, escapeRx } from './constants.js';
 
-export const BANNED_AI_WORDS = [
-  'delve',
-  'spearheaded',
-  'spearhead',
-  'tapestry',
-  'testament',
-  'leverage',
-  'leveraged',
-  'leveraging',
-  'synergy',
-  'dynamic',
-  'thrilled',
-  'orchestrated',
-  'orchestrate',
-  'pioneered',
-  'pioneer',
-  'results-driven',
-  'cutting-edge',
-  'fostered',
-  'foster',
-  'landscape',
-  'beacon',
-  'unwavering',
-];
+export { BANNED_AI_WORDS };
 
 const REPLACEMENT_RULES = [
   [/\bresults-driven\b/gi, 'experienced'],
@@ -61,7 +39,10 @@ const REPLACEMENT_RULES = [
   [/\bdelv(?:e|ed|es|ing)\s+into\b/gi, 'examine'],
   [/\bdelv(?:e|ed|es|ing)\b/gi, 'examine'],
   [/\btapestry\b/gi, 'mix'],
+  [/\ba\s+testament\s+to\b/gi, 'proof of'],
+  [/\btestament\s+to\b/gi, 'proof of'],
   [/\btestament\b/gi, 'proof'],
+  [/\bsynergies\b/gi, 'collaboration'],
   [/\bsynergy\b/gi, 'alignment'],
   [/\bdynamic\b/gi, 'evolving'],
   [/\bthrilled\b/gi, 'glad'],
@@ -104,6 +85,11 @@ export function auditHumanTone(texts, bulletTexts = []) {
 
 // Broad multi-industry skill vocabulary for transparent hard-skill extraction
 export const SKILL_VOCAB = [
+  // Retail, Hospitality & Multi-Unit Store Operations
+  'Retail Operations', 'Store Management', 'General Management', 'Multi-Unit Management', 'P&L Management',
+  'P&L Ownership', 'Inventory Control', 'Inventory Management', 'Shrinkage Reduction', 'Loss Prevention',
+  'Visual Merchandising', 'Merchandising', 'District Management', 'Staff Scheduling', 'Team Leadership',
+  'Store Operations', 'Hospitality Management', 'Customer Experience', 'Workforce Planning',
   // Proposals, Bids, Capture, GovCon & Grants
   'Proposal Management', 'Proposal Coordination', 'Proposal Production', 'Proposal Writing', 'Proposal Operations',
   'RFP Analysis', 'RFP', 'RFI', 'RFQ', 'Compliance Matrix', 'Compliance Matrices', 'Color Review Coordination',
@@ -171,10 +157,6 @@ export const SKILL_VOCAB = [
   // Specialized Enterprise / Embedded
   'Apex', 'Lightning Web Components', 'MuleSoft', 'Embedded Systems', 'RTOS',
 ];
-
-function escapeRx(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 const SHORT_OR_BOUNDARY_SKILLS = new Set([
   'java', 'go', 'ai', 'qa', 'uat', 'sql', 'crm', 'seo', 'ehr', 'etl', 'gcp', 'aws', 'sap',
@@ -396,6 +378,13 @@ const DOMAIN_SIGNALS = {
     bodyRx: /\b(customer success|gainsight|zendesk|client implementation|renewal|churn|nps|qbr|client onboarding|solutions consulting|saas implementation|account retention|enablement)\b/gi,
     museCategory: 'Account Management',
     searchTerms: ['Customer Success', 'Implementation', 'Account Manager'],
+  },
+  retail: {
+    label: 'Retail, Hospitality & Multi-Unit Operations',
+    titleRx: /\b(general manager|store manager|store director|district manager|regional manager|retail manager|assistant store manager|multi-unit|restaurant manager|hospitality manager|branch manager|area manager)\b/i,
+    bodyRx: /\b(store revenue|retail|associates|inventory shrinkage|cycle-count|merchandising|loss prevention|p&l|store operations|district|guest experience|shift scheduling|target|walmart|home depot|costco|starbucks|hospitality|multi-unit|foot traffic)\b/gi,
+    museCategory: 'Retail',
+    searchTerms: ['Regional Operations Manager', 'District Manager', 'Retail Operations Manager'],
   },
 };
 
@@ -1062,6 +1051,18 @@ export function buildDynamicStrengths(resume) {
       { title: 'Solutions Architect / Technical Account Manager', salaryBand: '$125k - $165k', why: 'Higher-comp path for client leaders who enjoy pairing business advice with systems depth.' },
       { title: 'Change Management & Adoption Consultant', salaryBand: '$115k - $155k', why: 'Your training, office hours, and stakeholder alignment directly match enterprise adoption roles.' },
       { title: 'Partner Success & Alliances Manager', salaryBand: '$115k - $152k', why: 'Applies account nurturing and joint execution to strategic partner ecosystems.' },
+    ]);
+  } else if (domain.primary === 'retail') {
+    pushUnique(bestFitTitles, [
+      { title: 'Multi-Unit / District Operations Manager', salaryBand: '$115k - $155k', why: 'Directly scales your P&L ownership, team leadership, and store execution across multiple locations.' },
+      { title: 'Regional Retail Operations Manager', salaryBand: '$110k - $150k', why: 'Matches your operational audits, shrinkage reduction, labor planning, and customer satisfaction metrics.' },
+      { title: 'Store Director / Flagship General Manager', salaryBand: '$105k - $145k', why: 'Direct match to managing high-volume annual store revenue, large associate teams, and hiring pipelines.' },
+    ]);
+    pushUnique(hiddenHighMatchRoles, [
+      { title: 'Corporate Field Operations & Retail Strategy Manager', salaryBand: '$120k - $160k', why: 'HQ retail & consumer brands hire experienced store GMs to design operational playbooks and nationwide rollouts.' },
+      { title: 'Regional Area Operations Manager (Logistics / Fulfillment)', salaryBand: '$115k - $155k', why: 'Managing 50–100+ associates, inventory controls, and daily throughput transfers directly into logistics and fulfillment leadership.' },
+      { title: 'Merchandising & Supply Chain Operations Manager', salaryBand: '$110k - $148k', why: 'Your cycle-count accuracy, inventory shrinkage control, and demand execution fit corporate merchandising ops.' },
+      { title: 'Workforce Enablement & Field Training Manager', salaryBand: '$105k - $140k', why: 'Hiring, coaching, and elevating dozens of associates prepares you to lead regional training and retention programs.' },
     ]);
   } else {
     // Truly dynamic general fallback grounded in the candidate's actual roles & skills (never hardcoded SaaS/RevOps!)

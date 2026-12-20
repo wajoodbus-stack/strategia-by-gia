@@ -37,7 +37,7 @@ export default function PrivacyShieldModal({
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
-      <div className="modal-card stack" style={{ maxWidth: 660, gap: 14 }}>
+      <div className="modal-box stack" style={{ maxWidth: 660, maxHeight: '88vh', overflowY: 'auto', gap: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
           <div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
