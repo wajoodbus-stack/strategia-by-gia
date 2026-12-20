@@ -10,6 +10,12 @@ import {
 } from './editorialEngine.js';
 import { fetchDirectAtsJobs, isAggregatorUrl, formatFreshnessLabel } from './atsDirectory.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
+import {
+  anonymizePromptForCloudAi,
+  rehydrateAiResponse,
+  isZeroCloudModeActive,
+  stripStreetAddressToCityState,
+} from './privacyShield.js';
 
 export const BANNED_AI_WORDS = [
   'delve',
@@ -1094,7 +1100,7 @@ export function buildDynamicLaunchers(resume, maxAgeDays = 7) {
   const skills = meta.topSkills.slice(0, 2);
   const titleBool = `(${titles.map((t) => `"${t}"`).join(' OR ')})`;
   const skillBool = skills.length ? ` AND (${skills.map((s) => `"${s}"`).join(' OR ')})` : '';
-  const loc = meta.location || 'United States';
+  const loc = stripStreetAddressToCityState(meta.location || '').cleaned || 'United States';
   const cityToken = loc.split(',')[0].trim() || 'Remote';
 
   const days = maxAgeDays <= 7 ? 7 : maxAgeDays <= 14 ? 14 : 30;
@@ -2248,8 +2254,20 @@ export async function callGeminiWithGrounding(
   apiKey,
   { preferredModel = 'gemini-3.5-flash-lite', useGoogleSearch = false, expectJson = true, uid = '' } = {}
 ) {
+  // HARD ZERO-CLOUD PRIVACY GATE: When Zero-Cloud Local-Only Mode is active,
+  // ZERO bytes ever leave the user's browser to Google Gemini or /api/gemini.
+  if (isZeroCloudModeActive()) {
+    const blocked = new Error('Zero-Cloud Local-Only Mode is active — 0 bytes sent to external AI.');
+    blocked.code = 'ZERO_CLOUD_BLOCKED';
+    throw blocked;
+  }
+
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('No Gemini API key configured.');
+
+  // MANDATORY ZERO-KNOWLEDGE ANONYMIZATION: Strip full name, email, phone, street address,
+  // LinkedIn, SSN/DOB, and ALL security clearances BEFORE any prompt leaves the browser!
+  const { scrubbedPrompt, tokenMap } = anonymizePromptForCloudAi(prompt);
 
   // 1. Vercel server-side proxy mode (platform key stays 100% hidden on server)
   if (key === VERCEL_PROXY_TOKEN) {
@@ -2260,7 +2278,7 @@ export async function callGeminiWithGrounding(
         ...(uid ? { 'x-strategia-uid': uid } : {}),
       },
       body: JSON.stringify({
-        prompt,
+        prompt: scrubbedPrompt,
         model: preferredModel || 'gemini-2.5-flash-lite',
         responseMimeType: expectJson ? 'application/json' : 'text/plain',
         useGoogleSearch,
@@ -2275,7 +2293,7 @@ export async function callGeminiWithGrounding(
       if (res.status === 429 && !err.code) err.code = 'DAILY_QUOTA_EXCEEDED';
       throw err;
     }
-    const rawText = String(data?.text || '');
+    const rawText = rehydrateAiResponse(String(data?.text || ''), tokenMap);
     return {
       rawText,
       parsed: expectJson ? safeParseJsonBlock(rawText) : null,
@@ -2303,7 +2321,7 @@ export async function callGeminiWithGrounding(
     for (const withSearch of searchAttempts) {
       try {
         const body = {
-          contents: [{ parts: [{ text: prompt }] }],
+          contents: [{ parts: [{ text: scrubbedPrompt }] }],
           ...(withSearch ? { tools: [{ googleSearch: {} }] } : {}),
           ...(expectJson && !withSearch ? { generationConfig: { responseMimeType: 'application/json' } } : {}),
         };
@@ -2331,7 +2349,7 @@ export async function callGeminiWithGrounding(
           }
           throw lastErr;
         }
-        const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        const rawText = rehydrateAiResponse(data?.candidates?.[0]?.content?.parts?.[0]?.text || '', tokenMap);
         const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || [];
         const groundingSources = chunks
           .map((c) => c?.web)

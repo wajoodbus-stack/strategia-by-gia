@@ -101,6 +101,10 @@ export function getUserStorageKey(uid, suffix = 'workspace') {
 export function readUserScopedData(uid, suffix = 'workspace', fallback = null) {
   try {
     const key = getUserStorageKey(uid, suffix);
+    if (typeof sessionStorage !== 'undefined') {
+      const sessRaw = sessionStorage.getItem(key);
+      if (sessRaw) return JSON.parse(sessRaw);
+    }
     const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : fallback;
   } catch {
@@ -108,12 +112,26 @@ export function readUserScopedData(uid, suffix = 'workspace', fallback = null) {
   }
 }
 
-export function writeUserScopedData(uid, suffix = 'workspace', value) {
+export function writeUserScopedData(uid, suffix = 'workspace', value, { tabOnly = false } = {}) {
   const key = getUserStorageKey(uid, suffix);
-  localStorage.setItem(key, JSON.stringify(value));
+  const serialized = JSON.stringify(value);
+  if (tabOnly) {
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(key, serialized);
+    } catch {}
+    try {
+      // Immediately purge any prior persistent copy from disk localStorage
+      localStorage.removeItem(key);
+    } catch {}
+    return;
+  }
+  localStorage.setItem(key, serialized);
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(key);
+  } catch {}
 }
 
-export function clearUserScopedData(uid) {
+export function purgePersistentStorageForUser(uid) {
   try {
     const prefix = `${WORKSPACE_PREFIX}${String(uid || '').replace(/[^a-zA-Z0-9_-]/g, '')}::`;
     const toRemove = [];
@@ -123,6 +141,39 @@ export function clearUserScopedData(uid) {
     }
     toRemove.forEach((k) => localStorage.removeItem(k));
   } catch {}
+}
+
+export function clearUserScopedData(uid) {
+  try {
+    const prefix = `${WORKSPACE_PREFIX}${String(uid || '').replace(/[^a-zA-Z0-9_-]/g, '')}::`;
+    for (const store of [localStorage, typeof sessionStorage !== 'undefined' ? sessionStorage : null]) {
+      if (!store) continue;
+      const toRemove = [];
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i);
+        if (k && k.startsWith(prefix)) toRemove.push(k);
+      }
+      toRemove.forEach((k) => store.removeItem(k));
+    }
+  } catch {}
+}
+
+// 1-Click Panic Wipe: removes ALL StrateGia user data, workspaces, and API keys from both localStorage & sessionStorage
+export function wipeAllBrowserUserData() {
+  for (const store of [
+    typeof localStorage !== 'undefined' ? localStorage : null,
+    typeof sessionStorage !== 'undefined' ? sessionStorage : null,
+  ]) {
+    if (!store) continue;
+    try {
+      const toRemove = [];
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i);
+        if (k && /^strategia_/i.test(k)) toRemove.push(k);
+      }
+      toRemove.forEach((k) => store.removeItem(k));
+    } catch {}
+  }
 }
 
 // Strict Cross-Tenant Authorization Guard used by both UI and Security Agent tests
@@ -135,6 +186,6 @@ export function authorizeUserRecordAccess(actingUid, recordOwnerUid) {
 export function getSupabaseConfigStatus() {
   return {
     configured: false,
-    mode: 'Isolated Local Browser Storage (Single-Device)',
+    mode: 'Isolated Local Browser Storage (Single-Device / Optional Tab-Only Auto-Wipe)',
   };
 }

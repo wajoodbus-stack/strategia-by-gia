@@ -55,7 +55,12 @@ export function buildExportData(resume, packet, layoutOverride = null) {
     }
   }
 
-  const finalCerts = ov.certifications !== undefined ? ov.certifications : (resume.certifications || []);
+  const baseCerts = ov.certifications !== undefined ? ov.certifications : (resume.certifications || []);
+  const localVaultClearances = Array.isArray(resume.localClearanceVault) ? resume.localClearanceVault : [];
+  const finalCerts =
+    packet?.includeClearanceOnExport && localVaultClearances.length
+      ? [...new Set([...baseCerts, ...localVaultClearances])]
+      : baseCerts;
   const finalEdu = ov.education !== undefined ? String(ov.education).trim() : (resume.education || '').trim();
 
   return {
@@ -103,7 +108,8 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
   const compact = Boolean(spec.compact);
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter', compress: true });
-  doc.setProperties({ title: d.documentTitle, author: d.fullName });
+  // Metadata-scrubbed properties: never embed hidden author/creator PII inside PDF metadata
+  doc.setProperties({ title: 'Resume', author: '', creator: '' });
 
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
@@ -700,7 +706,7 @@ export function buildResumeDocxPackage(resume, packet, layoutOverride = null) {
   const docRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`;
-  const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>${xmlEsc(d.documentTitle)}</dc:title><dc:creator>${xmlEsc(d.fullName)}</dc:creator></cp:coreProperties>`;
+  const coreXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Resume</dc:title></cp:coreProperties>`;
 
   const bytes = buildZipBytes([
     { name: '[Content_Types].xml', content: contentTypes },

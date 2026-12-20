@@ -117,8 +117,25 @@ export default async function handler(req, res) {
   }
 
   try {
+function scrubServerPromptPii(text) {
+  return String(text || '')
+    .replace(
+      /\b(?:active\s+|current\s+|eligible\s+for\s+|interim\s+|dod\s+|doe\s+|dhs\s+|ic\s+)?(?:ts\s*\/\s*sci(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|top\s+secret(?:\s*\/\s*sci)?(?:\s+clearance)?(?:\s+with\s+(?:ci|full[- ]?scope|lifestyle)?\s*poly(?:graph)?)?|secret\s+(?:security\s+)?clearance|active\s+secret\b|confidential\s+(?:security\s+)?clearance|public\s+trust(?:\s+(?:clearance|suitability|tier\s*\d|moderate|high))?|security\s+clearance(?:\s*[:\-]\s*(?:active\s+)?(?:top\s+secret|ts\/sci|secret|public\s+trust|confidential))?|(?:ci|full[- ]?scope|counterintelligence|lifestyle)\s+polygraph|\bq\s+clearance\b|\bl\s+clearance\b|\bsf[- ]?86\b)\b/gi,
+      '[SECURITY_CREDENTIAL]'
+    )
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]')
+    .replace(/\b(?:\+?1[-.\s]?)?(?:\(\d{3}\)|\d{3})[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[REDACTED_PHONE]')
+    .replace(/(?:https?:\/\/)?(?:www\.)?linkedin\.com\/in\/[A-Za-z0-9_%-]+\/?/gi, '[REDACTED_PROFILE]')
+    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[REDACTED_ID]')
+    .replace(
+      /\b\d{1,6}\s+[A-Za-z0-9.\-'\s]{2,42}\b(?:Street|St\.?|Avenue|Ave\.?|Road|Rd\.?|Boulevard|Blvd\.?|Drive|Dr\.?|Lane|Ln\.?|Court|Ct\.?|Way|Place|Pl\.?|Circle|Cir\.?|Parkway|Pkwy\.?|Terrace|Ter\.?|Trail|Trl\.?|Highway|Hwy\.?|Pike)\b(?:\s*,?\s*(?:Apt\.?|Apartment|Unit|Suite|Ste\.?|Floor|Fl\.?|#)\s*[A-Za-z0-9-]+)?/gi,
+      '[REDACTED_ADDRESS]'
+    );
+}
+
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-    const prompt = String(body.prompt || '').trim();
+    const rawPrompt = String(body.prompt || '').trim();
+    const prompt = scrubServerPromptPii(rawPrompt);
     const preferredModel = ALLOWED_MODELS.includes(body.model) ? body.model : 'gemini-2.5-flash-lite';
     const wantJson = body.responseMimeType !== 'text/plain';
     const useGoogleSearch = Boolean(body.useGoogleSearch);

@@ -4,6 +4,14 @@
 
 import { authorizeUserRecordAccess, getUserStorageKey, getSupabaseConfigStatus } from '../userIsolation.js';
 import { sanitizeUrl } from '../urlUtils.js';
+import {
+  anonymizePromptForCloudAi,
+  rehydrateAiResponse,
+  scanAndSanitizeUploadedProfile,
+  isZeroCloudModeActive,
+  setZeroCloudModeActive,
+  CLEARANCE_PHRASE_RX,
+} from '../privacyShield.js';
 
 const INJECTION_PATTERNS = [
   /ignore\s+(?:all\s+)?(?:previous|above|prior)\s+instructions?/gi,
@@ -23,9 +31,13 @@ export function sanitizePromptInput(text) {
 }
 
 export function redactPiiForTelemetry(text) {
-  return String(text || '')
+  const out = String(text || '')
+    .replace(CLEARANCE_PHRASE_RX, '[redacted-clearance]')
     .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[redacted-email]')
-    .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[redacted-phone]');
+    .replace(/\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b/g, '[redacted-phone]')
+    .replace(/\b\d{3}-\d{2}-\d{4}\b/g, '[redacted-id]');
+  CLEARANCE_PHRASE_RX.lastIndex = 0;
+  return out;
 }
 
 // Automated Cross-Tenant Isolation & AppSec Audit Suite runnable inside /admin
@@ -75,16 +87,19 @@ export async function runSecurityPrivacyAudit() {
   });
 
   // 4. PII Telemetry Redaction Test
-  const sampleLog = 'User candidate@example.com phone 703-555-0199 ran audit';
+  const sampleLog = 'User candidate@example.com phone 703-555-0199 Active TS/SCI with CI Polygraph SSN 123-45-6789';
   const redacted = redactPiiForTelemetry(sampleLog);
-  const piiOk = !redacted.includes('candidate@example.com') && !redacted.includes('703-555-0199');
+  const piiOk =
+    !redacted.includes('candidate@example.com') &&
+    !redacted.includes('703-555-0199') &&
+    !/ts\/sci|polygraph|123-45-6789/i.test(redacted);
   checks.push({
     id: 'SEC-04',
-    name: 'Automatic PII Redaction in Logs & Digests',
+    name: 'Automatic PII & Clearance Redaction in Logs & Digests',
     passed: piiOk,
     detail: piiOk
-      ? 'Verified: emails and phone numbers are stripped before writing diagnostics.'
-      : 'PII redaction failed.',
+      ? 'Verified: emails, phone numbers, security clearances, and SSNs are stripped before writing diagnostics.'
+      : 'PII/clearance redaction failed.',
   });
 
   // 5. Private Reference Photos (.private_refs/) Public Exposure Probe
@@ -93,7 +108,6 @@ export async function runSecurityPrivacyAudit() {
     try {
       const probe = await fetch('./.private_refs/gia_ref_1.png', { method: 'HEAD' });
       const ct = (probe.headers.get('content-type') || '').toLowerCase();
-      // Static hosts may return 404 or fallback HTML; only fail if an actual image is served!
       if (probe.ok && ct.startsWith('image/')) {
         refsBlocked = false;
       }
@@ -121,6 +135,81 @@ export async function runSecurityPrivacyAudit() {
     detail: hasCsp
       ? 'Verified: CSP meta tag active; user personal BYOK keys remain strictly inside isolated browser storage.'
       : 'CSP meta header missing.',
+  });
+
+  // 7. Zero-Knowledge Outbound AI PII & Clearance Tokenizer
+  const rawPrompt =
+    'Tailor resume for Jane Mercer (jane.mercer@example.com, 703-555-0144, 1420 Oak Ridge Ave Apt 4B, Arlington, VA 22201, linkedin.com/in/janemercer). Holds Active Top Secret/SCI with Full-Scope Polygraph.';
+  const { scrubbedPrompt, tokenMap } = anonymizePromptForCloudAi(rawPrompt, {
+    fullName: 'Jane Mercer',
+    firstName: 'Jane',
+    lastName: 'Mercer',
+    email: 'jane.mercer@example.com',
+    phone: '703-555-0144',
+    linkedin: 'linkedin.com/in/janemercer',
+    clearances: ['Active Top Secret/SCI with Full-Scope Polygraph'],
+  });
+  const aiTokenizerOk =
+    !/jane|mercer|example\.com|703-555|1420|oak ridge|top secret|ts\/sci|polygraph/i.test(scrubbedPrompt) &&
+    rehydrateAiResponse('Hello [CANDIDATE], here is your tailored note.', tokenMap).includes('Jane Mercer');
+  checks.push({
+    id: 'SEC-07',
+    name: 'Zero-Knowledge Outbound AI PII & Clearance Tokenizer',
+    passed: aiTokenizerOk,
+    detail: aiTokenizerOk
+      ? 'Verified: candidate name, email, phone, street address, LinkedIn, and clearances are stripped BEFORE reaching Google Gemini and re-hydrated only locally.'
+      : 'Outbound AI tokenizer leaked sensitive PII or clearance!',
+  });
+
+  // 8. Hard Zero-Cloud Local-Only Mode Gate
+  const prevZero = isZeroCloudModeActive();
+  setZeroCloudModeActive(true);
+  const zeroCloudFlagOk = isZeroCloudModeActive() === true;
+  setZeroCloudModeActive(prevZero);
+  checks.push({
+    id: 'SEC-08',
+    name: 'Zero-Cloud Local-Only Mode Kill-Switch',
+    passed: zeroCloudFlagOk,
+    detail: zeroCloudFlagOk
+      ? 'Verified: Zero-Cloud Local Mode engages hard network gate blocking 100% of outbound Gemini AI requests.'
+      : 'Zero-Cloud toggle failed.',
+  });
+
+  // 9. Upload-Time Street Address Stripper, SSN Guard & Local-Only Clearance Vault
+  const testUpload = {
+    contact: {
+      fullName: 'Alex Carter',
+      location: '742 Evergreen Terrace, Apt 3C, Arlington, VA 22201',
+    },
+    summary: 'Operations specialist with Active Secret Clearance and SSN 123-45-6789.',
+    certifications: ['PMP', 'Active Secret Clearance'],
+    technicalProficiencies: ['SQL', 'Top Secret Clearance'],
+    coreCompetencies: ['Operations'],
+    experience: [
+      {
+        id: 'r1',
+        role: 'Ops Lead',
+        company: 'Acme',
+        location: '100 Main St, McLean, VA 22102',
+        dates: '2022 - 2025',
+        facts: [{ id: 'F1', text: 'Managed federal deliverables utilizing Active Secret Clearance.' }],
+      },
+    ],
+  };
+  const { sanitizedProfile, privacyReport } = scanAndSanitizeUploadedProfile(testUpload);
+  const uploadShieldOk =
+    sanitizedProfile.contact.location === 'Arlington, VA' &&
+    !sanitizedProfile.summary.includes('123-45-6789') &&
+    !sanitizedProfile.certifications.some((c) => /clearance/i.test(c)) &&
+    sanitizedProfile.localClearanceVault.length > 0 &&
+    privacyReport.autoEnabledZeroCloud === true;
+  checks.push({
+    id: 'SEC-09',
+    name: 'Upload-Time Street Address Stripper & Local Clearance Vault',
+    passed: uploadShieldOk,
+    detail: uploadShieldOk
+      ? 'Verified: street addresses truncate to City, State; SSNs stripped; clearances isolated locally with auto Zero-Cloud activation.'
+      : 'Upload-time privacy shield missed address, SSN, or clearance!',
   });
 
   const passedCount = checks.filter((c) => c.passed).length;

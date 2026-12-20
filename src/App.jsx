@@ -90,13 +90,25 @@ import {
   buildGiaHonestResumeCritique,
 } from './agents/giaResumeGraderAgent.js';
 import { loadCustomAvatarAssets } from './brand/brandSystem.js';
+import PrivacyShieldModal from './components/PrivacyShieldModal.jsx';
+import {
+  scanAndSanitizeUploadedProfile,
+  isZeroCloudModeActive,
+  setZeroCloudModeActive,
+  isTabOnlyStorageActive,
+  setTabOnlyStorageActive,
+  setActivePrivacyIdentity,
+  clearActivePrivacyIdentity,
+} from './privacyShield.js';
 import {
   getOrCreateActiveUser,
   listLocalUsers,
   switchOrCreateIsolatedUser,
   readUserScopedData,
   writeUserScopedData,
+  purgePersistentStorageForUser,
   clearUserScopedData,
+  wipeAllBrowserUserData,
 } from './userIsolation.js';
 import {
   getDailyQuotaState,
@@ -584,27 +596,37 @@ export default function App() {
     };
   }, []);
 
-  // Persist workspace strictly scoped to the active user's isolated UID
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
+  const [zeroCloudMode, setZeroCloudMode] = useState(() => isZeroCloudModeActive());
+  const [tabOnlyStorage, setTabOnlyStorage] = useState(() => isTabOnlyStorageActive());
+  const [lastPrivacyReport, setLastPrivacyReport] = useState(null);
+
+  // Keep in-memory Zero-Knowledge tokenizer synced with active candidate identity (never transmitted)
+  useEffect(() => {
+    setActivePrivacyIdentity(state.resume);
+  }, [state.resume]);
+
+  // Persist workspace strictly scoped to the active user's isolated UID (tab-only sessionStorage when Private Mode is ON)
   useEffect(() => {
     try {
-      writeUserScopedData(activeUser.uid, 'workspace', state);
+      writeUserScopedData(activeUser.uid, 'workspace', state, { tabOnly: tabOnlyStorage });
     } catch {}
-  }, [state, activeUser.uid]);
+  }, [state, activeUser.uid, tabOnlyStorage]);
 
   useEffect(() => {
     try {
       if (geminiApiKey) {
         sessionStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
-        if (rememberDevice) localStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
+        if (rememberDevice && !tabOnlyStorage) localStorage.setItem(SS_GEMINI_KEY, geminiApiKey);
         else localStorage.removeItem(SS_GEMINI_KEY);
       } else {
         sessionStorage.removeItem(SS_GEMINI_KEY);
         localStorage.removeItem(SS_GEMINI_KEY);
       }
       sessionStorage.setItem(SS_GEMINI_MODEL, geminiModel);
-      localStorage.setItem(SS_GEMINI_MODEL, geminiModel);
+      if (!tabOnlyStorage) localStorage.setItem(SS_GEMINI_MODEL, geminiModel);
     } catch {}
-  }, [geminiApiKey, geminiModel, rememberDevice]);
+  }, [geminiApiKey, geminiModel, rememberDevice, tabOnlyStorage]);
 
   // Detect incoming job link from mobile Web Share Target (Share -> StrateGia) or ?jobUrl= deep link
   useEffect(() => {
@@ -628,7 +650,8 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key !== 'Escape') return;
-      if (shareJobModalOpen) setShareJobModalOpen(false);
+      if (privacyModalOpen) setPrivacyModalOpen(false);
+      else if (shareJobModalOpen) setShareJobModalOpen(false);
       else if (quotaModalOpen) setQuotaModalOpen(false);
       else if (uploadModalOpen) setUploadModalOpen(false);
       else if (settingsOpen) setSettingsOpen(false);
@@ -638,12 +661,94 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shareJobModalOpen, quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
+  }, [privacyModalOpen, shareJobModalOpen, quotaModalOpen, uploadModalOpen, settingsOpen, applyDrawerJobId, cheatSheetJobId, resumeModalJobId]);
 
   const notify = (msg) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, msg }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  };
+
+  const handleToggleZeroCloud = (enabled) => {
+    const next = Boolean(enabled);
+    setZeroCloudMode(next);
+    setZeroCloudModeActive(next);
+    notify(
+      next
+        ? 'Zero-Cloud Local-Only Mode ON — 0 bytes will be sent to Google Gemini.'
+        : 'Anonymized Cloud AI enabled — names, addresses, contacts & clearances remain strictly masked before Google.'
+    );
+  };
+
+  const handleToggleTabOnlyStorage = (enabled) => {
+    const next = Boolean(enabled);
+    setTabOnlyStorage(next);
+    setTabOnlyStorageActive(next);
+    if (next) {
+      purgePersistentStorageForUser(activeUser.uid);
+      writeUserScopedData(activeUser.uid, 'workspace', state, { tabOnly: true });
+      notify('Tab-Only Auto-Wipe Storage ON — persistent disk copy erased; closing this tab wipes all data.');
+    } else {
+      notify('Saved-on-device local storage re-enabled for this browser.');
+    }
+  };
+
+  const handleRemoveClearancePermanently = () => {
+    setState((prev) => ({
+      ...prev,
+      resume: { ...prev.resume, localClearanceVault: [] },
+      packets: Object.fromEntries(
+        Object.entries(prev.packets || {}).map(([k, p]) => [k, { ...p, includeClearanceOnExport: false }])
+      ),
+    }));
+    setLastPrivacyReport((prev) => (prev ? { ...prev, hadClearance: false, detectedClearances: [] } : prev));
+    notify('Permanently removed clearance from this workspace and all exports.');
+  };
+
+  const handleWipeAllDataNow = () => {
+    wipeAllBrowserUserData();
+    clearActivePrivacyIdentity();
+    setZeroCloudMode(false);
+    setZeroCloudModeActive(false);
+    setTabOnlyStorage(false);
+    setTabOnlyStorageActive(false);
+    setGeminiApiKey('');
+    setLastPrivacyReport(null);
+    setPrivacyModalOpen(false);
+    setSettingsOpen(false);
+    setState(buildStateForResume(SAMPLE_RESUME, SAMPLE_JOBS));
+    setStep(1);
+    notify('Wiped 100% of your resume data, sessions, and keys from this browser.');
+  };
+
+  const applyUploadedProfileWithPrivacyShield = (parsedProfile) => {
+    const { sanitizedProfile, privacyReport } = scanAndSanitizeUploadedProfile(parsedProfile);
+    if (privacyReport?.autoEnabledZeroCloud) {
+      setZeroCloudMode(true);
+      setZeroCloudModeActive(true);
+    }
+    if (privacyReport?.autoEnabledTabOnlyStorage) {
+      setTabOnlyStorage(true);
+      setTabOnlyStorageActive(true);
+      purgePersistentStorageForUser(activeUser.uid);
+    }
+    setActivePrivacyIdentity(sanitizedProfile);
+    setLastPrivacyReport(privacyReport);
+    autoAiAttemptedRef.current.clear();
+    const nextState = buildStateForResume(sanitizedProfile);
+    setState(nextState);
+    setVerifiedOnly(false);
+    setLiveStatus('');
+    setUploadModalOpen(false);
+    setStep(1);
+    const factCount = sanitizedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
+    if (privacyReport?.triggered) {
+      setPrivacyModalOpen(true);
+      notify(`Privacy Shield protected sensitive details & loaded ${factCount} verified facts!`);
+    } else {
+      notify(`Loaded ${sanitizedProfile.contact.fullName}'s resume (${factCount} verified facts)! Scanning live employers now...`);
+    }
+    handleFetchLive(30, sanitizedProfile);
   };
 
   const copyField = async (text, label) => {
@@ -682,16 +787,7 @@ export default function App() {
     try {
       const rawText = await extractTextFromFile(file);
       const parsedProfile = parseResumeTextToProfile(rawText, file.name);
-      autoAiAttemptedRef.current.clear();
-      const nextState = buildStateForResume(parsedProfile);
-      setState(nextState);
-      setVerifiedOnly(false);
-      setLiveStatus('');
-      setUploadModalOpen(false);
-      setStep(1);
-      const factCount = parsedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
-      notify(`Loaded ${parsedProfile.contact.fullName}'s resume (${factCount} verified facts)! Scanning live employers now...`);
-      handleFetchLive(30, parsedProfile);
+      applyUploadedProfileWithPrivacyShield(parsedProfile);
     } catch (err) {
       setUploadError(err?.message || 'Could not parse that file. Try saving as .docx/.pdf or paste your resume text.');
     } finally {
@@ -708,17 +804,8 @@ export default function App() {
     setUploadError('');
     try {
       const parsedProfile = parseResumeTextToProfile(raw, 'Pasted Resume');
-      autoAiAttemptedRef.current.clear();
-      const nextState = buildStateForResume(parsedProfile);
-      setState(nextState);
-      setVerifiedOnly(false);
-      setLiveStatus('');
       setPastedResumeText('');
-      setUploadModalOpen(false);
-      setStep(1);
-      const factCount = parsedProfile.experience.reduce((s, r) => s + r.facts.length, 0);
-      notify(`Loaded ${parsedProfile.contact.fullName}'s resume (${factCount} verified facts)! Scanning live employers now...`);
-      handleFetchLive(30, parsedProfile);
+      applyUploadedProfileWithPrivacyShield(parsedProfile);
     } catch (err) {
       setUploadError(err?.message || 'Could not parse pasted text.');
     }
@@ -1218,12 +1305,13 @@ export default function App() {
     notify('Removed that communicated experience from this tailored resume.');
   };
 
-  // Hard free-tier safety shutoff: returns '' while AI session is in cooldown so zero paid calls can ever fire
-  const effectiveGeminiKey = quotaState.exhausted
-    ? ''
-    : serverProxyActive
-      ? VERCEL_PROXY_TOKEN
-      : geminiApiKey.trim();
+  // Hard privacy & free-tier safety shutoff: returns '' in Zero-Cloud Local Mode OR AI cooldown so 0 external AI calls fire
+  const effectiveGeminiKey =
+    zeroCloudMode || quotaState.exhausted
+      ? ''
+      : serverProxyActive
+        ? VERCEL_PROXY_TOKEN
+        : geminiApiKey.trim();
 
   const isPlaceholderBlueprint = (j) => {
     if (!j) return false;
@@ -1730,6 +1818,19 @@ export default function App() {
               }}
             >
               <Share2 size={13} /> Send Relief
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${zeroCloudMode ? 'btn-soft' : 'btn-outline'}`}
+              style={
+                zeroCloudMode
+                  ? { background: 'var(--green-bg)', borderColor: 'var(--green-border)', color: 'var(--green-text)' }
+                  : undefined
+              }
+              title="Open Zero-Knowledge Privacy & OPSEC Shield (Zero-Cloud Local Mode, Clearance Vault, Tab-Only Storage, Wipe Data)"
+              onClick={() => setPrivacyModalOpen(true)}
+            >
+              <ShieldCheck size={13} /> {zeroCloudMode ? 'Local-Only (0 Cloud)' : 'Privacy Shield'}
             </button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setSettingsOpen(true)}>
               <SlidersHorizontal size={13} /> Settings
@@ -3604,6 +3705,41 @@ export default function App() {
                 </div>
               </div>
 
+              {/* OPT-IN LOCAL CLEARANCE TOGGLE FOR CLEARED ROLES ONLY (OFF BY DEFAULT FOR CIVILIAN ROLES) */}
+              {(state.resume.localClearanceVault || []).length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    padding: '10px 14px',
+                    borderRadius: 12,
+                    background: 'var(--amber-bg)',
+                    border: '1px solid var(--amber-border)',
+                    fontSize: '0.8rem',
+                  }}
+                >
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, color: 'var(--ink)' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(activePacket.includeClearanceOnExport)}
+                      onChange={(e) =>
+                        updatePacket(activeJob.id, (p) => ({
+                          ...p,
+                          includeClearanceOnExport: e.target.checked,
+                        }))
+                      }
+                    />
+                    Include local clearance ({state.resume.localClearanceVault.join(', ')}) on THIS {activeJob.company} PDF/Word export (off by default for civilian roles)
+                  </label>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setPrivacyModalOpen(true)}>
+                    <ShieldCheck size={12} /> Manage in Privacy Shield
+                  </button>
+                </div>
+              )}
+
               {/* 40 INDUSTRY-APPROVED ATS RESUME STYLES */}
               <TemplatePickerGallery
                 activeTemplateId={activePacket.template || 'executive'}
@@ -4570,6 +4706,20 @@ export default function App() {
         serverProxyActive={serverProxyActive}
         customAvatarAssets={customAvatarAssets}
         onImportAndTailor={handleImportSharedJobAndTailor}
+      />
+
+      {/* ZERO-KNOWLEDGE PRIVACY & OPSEC SHIELD MODAL */}
+      <PrivacyShieldModal
+        open={privacyModalOpen}
+        onClose={() => setPrivacyModalOpen(false)}
+        zeroCloudMode={zeroCloudMode}
+        onToggleZeroCloud={handleToggleZeroCloud}
+        tabOnlyStorage={tabOnlyStorage}
+        onToggleTabOnlyStorage={handleToggleTabOnlyStorage}
+        localClearances={state.resume.localClearanceVault || []}
+        lastPrivacyReport={lastPrivacyReport}
+        onRemoveClearancePermanently={handleRemoveClearancePermanently}
+        onWipeAllDataNow={handleWipeAllDataNow}
       />
 
       {/* CLAUDE / CHATGPT-STYLE AI SESSION COOLDOWN MODAL */}
