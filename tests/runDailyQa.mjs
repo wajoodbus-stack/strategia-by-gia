@@ -119,10 +119,16 @@ try {
   console.log(`Industry-Approved ATS Templates: ${templates.RESUME_LAYOUTS.length}/40 unique (${templatesOk ? 'PASS' : 'FAIL'})`);
   console.log(`Automatic Gia Quality Grader & Advanced Tailoring Modes: ${graderOk ? 'PASS' : 'FAIL'} (Grade=${autoGrade?.grade} ${autoGrade?.score}/100)`);
 
+  console.log(`Compliance & Organization Audit: ${digest.reports.compliance.passedCount}/${digest.reports.compliance.totalChecks} passed (Compliance=${digest.reports.compliance.complianceScore}/100, Org=${digest.reports.compliance.organizationScore}/100)`);
+  for (const c of digest.reports.compliance.checks) {
+    console.log(`  - [${c.passed ? 'PASS' : 'FAIL'}] ${c.id} (${c.pillar}) ${c.name}`);
+  }
+
   const ok =
     digest.status === 'HEALTHY' &&
     digest.reports.qa.passed &&
     digest.reports.security.passed &&
+    digest.reports.compliance.passed &&
     digest.reports.branding.passed &&
     guardrailOk &&
     editorOk &&
@@ -139,7 +145,7 @@ try {
     console.error('DAILY QA ASSERTION FAILED');
     process.exitCode = 1;
   } else {
-    console.log('\nALL AUTOMATED QA, GIA EDITOR, 40 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST SECURITY CHECKS PASSED!');
+    console.log('\nALL AUTOMATED QA, COMPLIANCE & ORG, GIA EDITOR, 40 TEMPLATES, AUTO GRADER, COMPANY DIVERSITY & ZERO-TRUST SECURITY CHECKS PASSED!');
   }
 } finally {
   await server.close();

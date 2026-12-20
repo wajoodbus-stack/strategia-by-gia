@@ -19,6 +19,7 @@ import { StrateGiaLogo } from './StrateGiaLogo.jsx';
 import { runSiteManagerOperationsDigest } from '../agents/siteManagerAgent.js';
 import { runSyntheticUnemployedQaSuite } from '../agents/qaEmpathyAgent.js';
 import { runSecurityPrivacyAudit } from '../agents/securityPrivacyAgent.js';
+import { runComplianceOrganizationAudit } from '../agents/complianceOrganizationAgent.js';
 import { runBrandingSeoAudit, STRATEGIA_MARKETING_PLAN } from '../agents/brandingGrowthAgent.js';
 import { saveCustomAvatarAssets } from '../brand/brandSystem.js';
 
@@ -52,6 +53,7 @@ export default function AdminCommandCenter({
   const [digest, setDigest] = useState(null);
   const [qaReport, setQaReport] = useState(null);
   const [secReport, setSecReport] = useState(null);
+  const [complianceReport, setComplianceReport] = useState(null);
   const [brandReport, setBrandReport] = useState(null);
   const [busy, setBusy] = useState('');
   const [previewState, setPreviewState] = useState('idle');
@@ -100,6 +102,7 @@ export default function AdminCommandCenter({
       setDigest(res);
       setQaReport(res.reports.qa);
       setSecReport(res.reports.security);
+      setComplianceReport(res.reports.compliance);
       setBrandReport(res.reports.branding);
       notify?.(`Site Manager Digest complete: ${res.status} (${res.overallHealth}/100).`);
     } finally {
@@ -461,6 +464,50 @@ export default function AdminCommandCenter({
                 </div>
               ))}
             </div>
+          )}
+        </section>
+
+        {/* 4B. COMPLIANCE & ORGANIZATION AGENT */}
+        <section className="card stack">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <span className="badge badge-gold">Agent 8 · Compliance &amp; Organization Agent (CCO / Principal IA)</span>
+              <h2 style={{ fontSize: '1.2rem', marginTop: 5 }}>GDPR/CCPA/OPSEC Compliance &amp; Structural Organization Audit</h2>
+            </div>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => {
+                const r = runComplianceOrganizationAudit({ activeResume, activePacket });
+                setComplianceReport(r);
+                notify?.(`Compliance & Organization Audit: ${r.passedCount}/${r.totalChecks} checks passed.`);
+              }}
+            >
+              <ShieldCheck size={13} /> Run Compliance &amp; Org Audit
+            </button>
+          </div>
+
+          {complianceReport && (
+            <>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <span className="badge badge-green">Compliance: {complianceReport.complianceScore}/100</span>
+                <span className="badge badge-green">Organization: {complianceReport.organizationScore}/100</span>
+                <span className="badge badge-gray">Subprocessors Tracked: {complianceReport.subprocessors?.length || 0}</span>
+              </div>
+              <div className="grid-2">
+                {complianceReport.checks.map((c) => (
+                  <div key={c.id} style={{ padding: '11px 13px', borderRadius: 12, background: 'var(--surface-tint)', border: '1px solid var(--border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <strong style={{ fontSize: '0.84rem' }}>{c.id} · {c.name}</strong>
+                      <span className={`badge ${c.passed ? 'badge-green' : 'badge-amber'}`}>
+                        {c.passed ? '✓ PASS' : 'FLAG'}
+                      </span>
+                    </div>
+                    <p style={{ fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: 4 }}>{c.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
         </section>
 

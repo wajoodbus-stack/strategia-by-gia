@@ -5,6 +5,7 @@
 
 import { runSyntheticUnemployedQaSuite } from './qaEmpathyAgent.js';
 import { runSecurityPrivacyAudit } from './securityPrivacyAgent.js';
+import { runComplianceOrganizationAudit } from './complianceOrganizationAgent.js';
 import { runBrandingSeoAudit, STRATEGIA_MARKETING_PLAN } from './brandingGrowthAgent.js';
 import { auditAllApplicationText } from './truthAuditorAgent.js';
 import { getPlatformQuotaTelemetry, DAILY_FREE_AI_LIMIT } from '../quotaEngine.js';
@@ -21,6 +22,7 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     runSyntheticUnemployedQaSuite(),
     runSecurityPrivacyAudit(),
   ]);
+  const compliance = runComplianceOrganizationAudit({ activeResume, activePacket });
   const branding = runBrandingSeoAudit();
   const truth = activePacket && activeResume ? auditAllApplicationText(activePacket, activeResume) : null;
   const telemetry = getPlatformQuotaTelemetry();
@@ -29,10 +31,11 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
   const schemaValidations = [
     { agent: 'QA & Empathy Agent', valid: validateAgentSchema(qa, ['passed', 'score', 'personaReports']) },
     { agent: 'Security & Zero-Trust Agent', valid: validateAgentSchema(security, ['passed', 'score', 'checks']) },
+    { agent: 'Compliance & Organization Agent', valid: validateAgentSchema(compliance, ['passed', 'score', 'checks', 'subprocessors']) },
     { agent: 'Brand Strategist & Growth Agent', valid: validateAgentSchema(branding, ['passed', 'score', 'marketingPlan', 'campaigns']) },
   ];
 
-  const scores = [qa.score, security.score, branding.score, ...(truth ? [truth.score] : [])].filter(
+  const scores = [qa.score, security.score, compliance.score, branding.score, ...(truth ? [truth.score] : [])].filter(
     (n) => typeof n === 'number' && Number.isFinite(n)
   );
   const overallHealth = Math.round(scores.reduce((s, n) => s + n, 0) / Math.max(1, scores.length));
@@ -54,9 +57,9 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     brandPurity: 'Standalone "StrateGia" brand enforced ("by Gia" removed across UI, logo, metadata & campaigns).',
     deliveredBySoftwareAgent: [
       'Quiet Luxury Relief Sanctuary palette (Warm Linen #F7F3EE, Botanical Charcoal #1C2421, Mulberry Rose #8F3D56, Eucalyptus Sage #2D6A4F)',
-      '5\'10" Full-Body 3D Pixar-style Gia standing companion with lifelike idle arm/posture animations even when muted',
-      'Smooth camera zoom-in to Close-Up 3D Gia with real sound-synced phoneme-to-viseme lip movement when speaking',
-      'Ask Gia upgraded to handle general career & AI-transition questions while strictly keeping off-topic chats out of session limits',
+      'Interactive 2.5D layered 3D parallax Gia companion card with smooth cursor tilt and idle float',
+      'Zero-Knowledge Privacy & OPSEC Shield (Zero-Cloud Local Mode, street-address & clearance vaulting, tab-only auto-wipe)',
+      'Compliance & Organization Agent governing GDPR/CCPA/EU AI Act/DCSA OPSEC controls & 40-style template taxonomy',
       'Auto-fetches live US roles across 4 Direct ATS networks (Greenhouse, Ashby, Lever & SmartRecruiters) immediately on resume upload',
     ],
   };
@@ -66,7 +69,7 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     timestamp: new Date().toISOString(),
     durationMs: Date.now() - startedAt,
     overallHealth,
-    status: overallHealth >= 90 && security.passed && qa.passed ? 'HEALTHY' : 'NEEDS_ATTENTION',
+    status: overallHealth >= 90 && security.passed && compliance.passed && qa.passed ? 'HEALTHY' : 'NEEDS_ATTENTION',
     schemaValidations,
     allSchemasValid: schemaValidations.every((s) => s.valid),
     founderCostStatus,
@@ -74,12 +77,13 @@ export async function runSiteManagerOperationsDigest({ activePacket = null, acti
     reports: {
       qa,
       security,
+      compliance,
       branding,
       truth,
     },
     executiveSummary:
-      overallHealth >= 90 && security.passed && qa.passed
-        ? `All 7 Ivy-League agents healthy (${overallHealth}/100). Brand Strategist → Site Manager Quiet Luxury Relief redesign live under standalone "StrateGia", founder cost locked at $0/mo, and 3/3 unemployed synthetic personas passed.`
+      overallHealth >= 90 && security.passed && compliance.passed && qa.passed
+        ? `All 8 Ivy-League agents healthy (${overallHealth}/100). Compliance & Organization (${compliance.score}/100), Security (${security.score}/100), and 3/3 unemployed synthetic personas passed at $0/mo founder cost.`
         : `Attention needed (${overallHealth}/100): inspect flagged checks below.`,
   };
 }
