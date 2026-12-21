@@ -369,6 +369,7 @@ export default function App() {
 
   const fileInputRef = useRef(null);
   const backupInputRef = useRef(null);
+  const step5WorkspaceRef = useRef(null);
   const autoAiAttemptedRef = useRef(new Set());
   const inFlightAiRef = useRef(false);
   const skipPersistAfterWipeRef = useRef(false);
@@ -3642,7 +3643,19 @@ export default function App() {
                   <button
                     type="button"
                     className={`btn btn-sm ${finalTextEditMode ? 'btn-primary' : 'btn-outline'}`}
-                    onClick={() => setFinalTextEditMode((v) => !v)}
+                    onClick={() => {
+                      const next = !finalTextEditMode;
+                      setFinalTextEditMode(next);
+                      if (next) {
+                        setPaperEditMode(true);
+                        notify('Live Text Editor opened — edit any section in the panel or click directly on the resume.');
+                        requestAnimationFrame(() => {
+                          setTimeout(() => {
+                            step5WorkspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }, 40);
+                        });
+                      }
+                    }}
                   >
                     <Pencil size={13} /> {finalTextEditMode ? 'Done Editing Text' : 'Edit Text Before PDF'}
                   </button>
@@ -3735,12 +3748,9 @@ export default function App() {
 
               {/* SIDE-BY-SIDE: DIRECT CLICK-TO-EDIT FINAL RESUME PAPER + SIDEBAR EDITOR OR PAGE TRIMMER */}
               <div
-                className="final-resume-grid"
-                style={
-                  finalTextEditMode
-                    ? { gridTemplateColumns: 'minmax(0, 1.3fr) minmax(330px, 440px)' }
-                    : undefined
-                }
+                ref={step5WorkspaceRef}
+                className={`final-resume-grid ${finalTextEditMode ? 'final-resume-grid-editing' : ''}`.trim()}
+                style={{ scrollMarginTop: 84 }}
               >
                 <div style={{ background: 'var(--bg-soft)', padding: 16, borderRadius: 16, overflowX: 'auto', border: '1px solid var(--border)' }}>
                   <div
@@ -3795,6 +3805,14 @@ export default function App() {
                       )}
                       <button
                         type="button"
+                        className={`btn btn-sm ${finalTextEditMode ? 'btn-primary' : 'btn-outline'}`}
+                        style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                        onClick={() => setFinalTextEditMode((v) => !v)}
+                      >
+                        <Pencil size={12} /> {finalTextEditMode ? 'Close Text Panel' : 'Side Text Editor'}
+                      </button>
+                      <button
+                        type="button"
                         className="btn btn-soft btn-sm"
                         style={{ padding: '4px 10px', fontSize: '0.74rem' }}
                         onClick={() => setPaperEditMode((v) => !v)}
@@ -3844,6 +3862,8 @@ export default function App() {
                           notify('Reverted direct Step 5 text edits cleanly.');
                         }
                       }}
+                      onExportPdf={() => notify(`Downloaded ${exportResumePdf(state.resume, activePacket)}`)}
+                      onExportDocx={() => notify(`Downloaded ${exportResumeDocx(state.resume, activePacket)}`)}
                       onClose={() => setFinalTextEditMode(false)}
                     />
                   ) : (

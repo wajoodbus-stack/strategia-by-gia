@@ -3,30 +3,68 @@ import { RESUME_LAYOUTS, TEMPLATE_CATEGORIES, getTemplateSpec } from './resumeTe
 
 export { RESUME_LAYOUTS, TEMPLATE_CATEGORIES, getTemplateSpec };
 
+export function sanitizeResumeText(s) {
+  return String(s ?? '')
+    .normalize('NFKC')
+    // Strip illegal XML 1.0 control chars, zero-width spaces, directional marks, soft hyphens
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD\uFFFE\uFFFF]/g, '')
+    // Explicit ligature fallback
+    .replace(/\uFB00/g, 'ff')
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl')
+    .replace(/[\uFB05\uFB06]/g, 'st')
+    // Normalize exotic spaces
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    // Normalize smart quotes and dashes
+    .replace(/[\u2018\u2019\u201A\u2032]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u2033]/g, '"')
+    .replace(/[\u2010\u2011\u2012\u2013\u2212]/g, '-')
+    .replace(/\s*[\u2014\u2015]\s*/g, ', ')
+    // Replace inline arrows cleanly with comma separator (never "to", which produces "to reduced")
+    .replace(/\s*[\u2192\u2794\u279C\u27A4\u21D2]\s*/g, ', ')
+    // Strip stray decorative symbols / emojis / checkmarks that corrupt PDF standard fonts
+    .replace(/[\u2713\u2714\u2715\u2716\u2717\u2718\u2705\u274C\u25AA\u25AB\u25CF\u25CB\u25A0\u25A1\u25B8\u25BA\u2022\u2023\u2043\u2605\u2606]/g, '')
+    // Clean punctuation glitches
+    .replace(/\s+,/g, ',')
+    .replace(/,\s*,+/g, ',')
+    .replace(/,\s*\./g, '.')
+    .replace(/\.{2,}/g, '.')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function normBulletKey(text) {
+  return sanitizeResumeText(text).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 export function buildExportData(resume, packet, layoutOverride = null) {
   const c = resume.contact || {};
   const spec = getTemplateSpec(layoutOverride || packet?.template || 'executive');
 
   const ov = packet?.textOverrides || {};
-  const fullName = String(ov.fullName !== undefined ? ov.fullName : (c.fullName || 'Candidate')).trim() || 'Candidate';
+  const fullName = sanitizeResumeText(ov.fullName !== undefined ? ov.fullName : (c.fullName || 'Candidate')) || 'Candidate';
   const nameSlug = fullName.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'Candidate';
   const cleanComp = packet?.company ? packet.company.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '') : '';
   const compSlug = cleanComp ? '_' + cleanComp : '';
 
-  const roles = (packet?.tailoredRoles || []).length
+  const rawRoles = (packet?.tailoredRoles || []).length
     ? packet.tailoredRoles.map((r) => ({
-        role: r.role,
-        company: r.company,
-        location: r.location,
-        dates: r.dates,
-        bullets: r.bullets.map((b) => (b.useTailored ? b.tailored : b.original)),
+        role: sanitizeResumeText(r.role),
+        company: sanitizeResumeText(r.company),
+        location: sanitizeResumeText(r.location),
+        dates: sanitizeResumeText(r.dates),
+        bullets: (r.bullets || [])
+          .map((b) => sanitizeResumeText(b.useTailored ? b.tailored : b.original))
+          .filter(Boolean),
       }))
     : (resume.experience || []).map((r) => ({
-        role: r.role,
-        company: r.company,
-        location: r.location,
-        dates: r.dates,
-        bullets: (r.facts || []).map((f) => f.text),
+        role: sanitizeResumeText(r.role),
+        company: sanitizeResumeText(r.company),
+        location: sanitizeResumeText(r.location),
+        dates: sanitizeResumeText(r.dates),
+        bullets: (r.facts || []).map((f) => sanitizeResumeText(f.text)).filter(Boolean),
       }));
 
   const hidden = packet?.hiddenSections || {};
@@ -35,44 +73,92 @@ export function buildExportData(resume, packet, layoutOverride = null) {
     (c.headline || '').trim() ||
     (resume.experience?.[0]?.role || '').trim() ||
     '';
-  const verifiedHeadline = ov.headline !== undefined ? String(ov.headline).trim() : defaultHeadline;
+  const verifiedHeadline = sanitizeResumeText(ov.headline !== undefined ? ov.headline : defaultHeadline);
 
   const defaultContactLine = [c.phone, c.email, c.location, c.linkedin].filter(Boolean).join('  |  ');
-  const contactLine = ov.contactLine !== undefined ? String(ov.contactLine).trim() : defaultContactLine;
+  const contactLine = sanitizeResumeText(ov.contactLine !== undefined ? ov.contactLine : defaultContactLine);
 
-  const baseCore = ov.coreCompetencies !== undefined
+  const baseCore = (ov.coreCompetencies !== undefined
     ? ov.coreCompetencies
-    : (packet?.trimmedCoreCompetencies || resume.coreCompetencies || []);
+    : (packet?.trimmedCoreCompetencies || resume.coreCompetencies || [])
+  ).map(sanitizeResumeText).filter(Boolean);
 
-  const baseTech = ov.technicalProficiencies !== undefined
+  const baseTech = (ov.technicalProficiencies !== undefined
     ? ov.technicalProficiencies
-    : (resume.technicalProficiencies || []);
+    : (resume.technicalProficiencies || [])
+  ).map(sanitizeResumeText).filter(Boolean);
   const addedSkills = ov.technicalProficiencies !== undefined ? [] : (packet?.addedSkills || []);
   const mergedTech = [...baseTech];
   for (const sk of addedSkills) {
-    if (sk && !mergedTech.some((x) => x.toLowerCase() === sk.toLowerCase()) && !baseCore.some((x) => x.toLowerCase() === sk.toLowerCase())) {
-      mergedTech.unshift(sk);
+    const cleanSk = sanitizeResumeText(sk);
+    if (cleanSk && !mergedTech.some((x) => x.toLowerCase() === cleanSk.toLowerCase()) && !baseCore.some((x) => x.toLowerCase() === cleanSk.toLowerCase())) {
+      mergedTech.unshift(cleanSk);
     }
   }
 
-  const baseCerts = ov.certifications !== undefined ? ov.certifications : (resume.certifications || []);
+  const baseCerts = (ov.certifications !== undefined ? ov.certifications : (resume.certifications || []))
+    .map(sanitizeResumeText)
+    .filter(Boolean);
   const localVaultClearances = Array.isArray(resume.localClearanceVault) ? resume.localClearanceVault : [];
   const finalCerts =
     packet?.includeClearanceOnExport && localVaultClearances.length
-      ? [...new Set([...baseCerts, ...localVaultClearances])]
+      ? [...new Set([...baseCerts, ...localVaultClearances.map(sanitizeResumeText).filter(Boolean)])]
       : baseCerts;
-  const finalEdu = ov.education !== undefined ? String(ov.education).trim() : (resume.education || '').trim();
+  const finalEdu = sanitizeResumeText(ov.education !== undefined ? ov.education : (resume.education || ''));
+
+  // Prevent verbatim bullet duplication between Selected Impact Highlights & Work Experience!
+  // For showHighlights templates on rich resumes (>= 6 bullets), promote up to 3 top highlights from roles
+  // that still retain >= 2 bullets below; any user-edited custom highlight that doesn't match a role bullet
+  // is always preserved as-is.
+  const totalRoleBullets = rawRoles.reduce((sum, r) => sum + r.bullets.length, 0);
+  const rawHighlights = (packet?.keyHighlights || []).map((h) => sanitizeResumeText(h.text)).filter(Boolean);
+
+  let finalHighlights = [];
+  const promotedKeys = new Set();
+  const roles = rawRoles.map((r) => ({ ...r, bullets: [...r.bullets] }));
+
+  if (spec.showHighlights && rawHighlights.length > 0 && totalRoleBullets >= 5) {
+    const roleBulletCounts = roles.map((r) => r.bullets.length);
+    for (const hl of rawHighlights) {
+      if (finalHighlights.length >= 3) break;
+      const key = normBulletKey(hl);
+      if (!key || promotedKeys.has(key)) continue;
+      // Check if this highlight is a verbatim match to a role bullet
+      let matchRoleIdx = -1;
+      let matchBulletIdx = -1;
+      for (let ri = 0; ri < roles.length; ri++) {
+        const bi = roles[ri].bullets.findIndex((b) => normBulletKey(b) === key);
+        if (bi !== -1) {
+          matchRoleIdx = ri;
+          matchBulletIdx = bi;
+          break;
+        }
+      }
+      if (matchRoleIdx === -1) {
+        // Distinct custom highlight — keep without touching role bullets
+        finalHighlights.push(hl);
+        promotedKeys.add(key);
+      } else if (roleBulletCounts[matchRoleIdx] >= 3) {
+        // Promote out of the role so it appears ONCE (in Selected Impact Highlights), never duplicated verbatim!
+        finalHighlights.push(hl);
+        promotedKeys.add(key);
+        roles[matchRoleIdx].bullets.splice(matchBulletIdx, 1);
+        roleBulletCounts[matchRoleIdx] -= 1;
+      }
+    }
+  }
 
   return {
     fullName,
     headline: verifiedHeadline,
     contactLine,
-    summary: hidden.summary ? '' : (packet?.tailoredSummary ?? resume.summary ?? ''),
+    summary: hidden.summary ? '' : sanitizeResumeText(packet?.tailoredSummary ?? resume.summary ?? ''),
     certifications: hidden.certifications ? [] : finalCerts,
     coreCompetencies: hidden.coreCompetencies ? [] : baseCore,
     technicalProficiencies: hidden.technicalProficiencies ? [] : mergedTech,
-    keyHighlights: (packet?.keyHighlights || []).map((h) => h.text),
+    keyHighlights: finalHighlights,
     roles,
+    rawRoles,
     education: hidden.education ? '' : finalEdu,
     layout: spec.id,
     templateSpec: spec,
@@ -82,17 +168,46 @@ export function buildExportData(resume, packet, layoutOverride = null) {
   };
 }
 
+// Strict WinAnsi-safe sanitizer for jsPDF built-in Helvetica / Times / Courier fonts.
+// Guarantees jsPDF NEVER drops into broken UTF-16BE mojibake rendering!
 function pdfSafe(s) {
-  return String(s || '')
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/\u2013/g, '-')
-    .replace(/\u2192/g, 'to')
-    .replace(/\s*\u2014\s*/g, ', ')
-    .replace(/\u2022/g, '-')
-    .replace(/\s+,/g, ',')
-    .replace(/\s+/g, ' ')
+  return sanitizeResumeText(s)
+    // Strip any character outside WinAnsi / ISO-8859-1 printable range (0x20-0x7E, 0xA1-0xFF)
+    // and transliterate remaining accented glyphs cleanly if needed while keeping standard Latin-1 accents
+    .replace(/[^\x20-\x7E\xA1-\xFF]/g, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+// Wraps a pipe-delimited line (such as Contact Info or Skills) cleanly at segment boundaries
+// so a line NEVER ends with a dangling "|" character!
+function splitPipeLines(doc, text, maxW) {
+  const clean = pdfSafe(text);
+  if (!clean) return [];
+  if (doc.getTextWidth(clean) <= maxW) return [clean];
+  if (!clean.includes('|')) return doc.splitTextToSize(clean, maxW);
+
+  const segs = clean.split(/\s*\|\s*/).map((p) => p.trim()).filter(Boolean);
+  const sep = '  |  ';
+  const lines = [];
+  let cur = '';
+  for (const seg of segs) {
+    const candidate = cur ? `${cur}${sep}${seg}` : seg;
+    if (doc.getTextWidth(candidate) <= maxW) {
+      cur = candidate;
+    } else {
+      if (cur) lines.push(cur);
+      if (doc.getTextWidth(seg) <= maxW) {
+        cur = seg;
+      } else {
+        const wrapped = doc.splitTextToSize(seg, maxW);
+        lines.push(...wrapped.slice(0, -1));
+        cur = wrapped[wrapped.length - 1] || '';
+      }
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
 }
 
 export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
@@ -110,13 +225,15 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'letter', compress: true });
   // Metadata-scrubbed properties: never embed hidden author/creator PII inside PDF metadata
   doc.setProperties({ title: 'Resume', author: '', creator: '' });
+  const lhFactor = 1.28;
+  doc.setLineHeightFactor(lhFactor);
 
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
   const mX = compact ? 38 : 46;
   const maxW = pageW - mX * 2;
-  const lineH = compact ? 11.2 : 12.4;
-  const bottomMargin = compact ? 38 : 46;
+  const lineH = (compact ? 8.6 : 9.2) * lhFactor;
+  const bottomMargin = compact ? 42 : 48;
   let y = compact ? 38 : 46;
 
   const ensure = (h) => {
@@ -130,59 +247,78 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
   if (spec.ruleStyle === 'topBand') {
     doc.setFillColor(ar, ag, ab);
     doc.rect(0, 0, pageW, 7, 'F');
-    y += 4;
+    y += 5;
   }
 
-  // Optional soft tinted header banner for headerTint templates
-  const headerStartY = y;
+  // Pre-measure ALL header text using the EXACT font and size that will be rendered (fixes 16pt mismeasurement!)
+  const headerInnerW = maxW - (spec.ruleStyle === 'headerTint' ? 16 : 0);
+  const nameSize = compact ? 17.5 : 19.5;
+  const nameLineH = compact ? 19 : 21.5;
+  const headlineSize = compact ? 9.4 : 10.1;
+  const headlineLineH = compact ? 11.5 : 13;
+  const contactSize = compact ? 8.1 : 8.6;
+  const contactLineH = compact ? 10 : 11;
+
   const nameText = spec.headerStyle === 'uppercaseTrack' ? pdfSafe(d.fullName).toUpperCase() : pdfSafe(d.fullName);
-  const contactLines = doc.splitTextToSize(pdfSafe(d.contactLine), maxW - (spec.ruleStyle === 'headerTint' ? 20 : 0));
-  const headerEstH =
-    (compact ? 16 : 19) +
-    (d.headline ? (compact ? 13 : 14) : 0) +
-    contactLines.length * (compact ? 10 : 11) +
-    14;
+  doc.setFont(headingFont, 'bold');
+  doc.setFontSize(nameSize);
+  const nameLines = doc.splitTextToSize(nameText, headerInnerW);
+
+  doc.setFont(bodyFont, 'normal');
+  doc.setFontSize(headlineSize);
+  const headlineLines = d.headline ? doc.splitTextToSize(pdfSafe(d.headline), headerInnerW) : [];
+
+  doc.setFont(metaFont, 'normal');
+  doc.setFontSize(contactSize);
+  const contactLines = splitPipeLines(doc, d.contactLine, headerInnerW);
+
+  const headerStartY = y;
+  const headerContentH =
+    nameLines.length * nameLineH +
+    (headlineLines.length ? headlineLines.length * headlineLineH + 2 : 0) +
+    contactLines.length * contactLineH +
+    8;
 
   if (spec.ruleStyle === 'headerTint') {
+    const boxTop = headerStartY - 18;
+    const boxH = headerContentH + 10;
     doc.setFillColor(tr, tg, tb);
-    doc.roundedRect(mX - 10, headerStartY - 16, maxW + 20, headerEstH + 8, 4, 4, 'F');
+    doc.roundedRect(mX - 10, boxTop, maxW + 20, boxH, 4, 4, 'F');
     doc.setDrawColor(ar, ag, ab);
     doc.setLineWidth(1.2);
-    doc.line(mX - 10, headerStartY - 16 + headerEstH + 8, pageW - mX + 10, headerStartY - 16 + headerEstH + 8);
+    doc.line(mX - 10, boxTop + boxH, pageW - mX + 10, boxTop + boxH);
     y += 2;
   } else if (spec.headerStyle === 'framed') {
     doc.setDrawColor(ar, ag, ab);
     doc.setLineWidth(0.9);
-    doc.line(mX, headerStartY - 15, pageW - mX, headerStartY - 15);
+    doc.line(mX, headerStartY - 16, pageW - mX, headerStartY - 16);
     y += 2;
   }
 
-  // Candidate Name
+  // Candidate Name (zero charSpace so PDF text extractors NEVER split letters!)
   doc.setFont(headingFont, 'bold');
-  doc.setFontSize(compact ? 17.5 : 19.5);
+  doc.setFontSize(nameSize);
   doc.setTextColor(ar, ag, ab);
-  const nameOpts = {
-    ...(isCentered ? { align: 'center' } : {}),
-    ...(spec.headerStyle === 'uppercaseTrack' ? { charSpace: 1.1 } : {}),
-  };
-  doc.text(nameText, isCentered ? pageW / 2 : mX, y, nameOpts);
-  y += compact ? 13.5 : 15.5;
+  doc.text(nameLines, isCentered ? pageW / 2 : mX, y, isCentered ? { align: 'center' } : undefined);
+  y += (nameLines.length - 1) * nameLineH + (compact ? 14 : 16);
 
-  // Verified Headline
-  if (d.headline) {
+  // Verified Headline (properly wrapped inside margins!)
+  if (headlineLines.length) {
     doc.setFont(bodyFont, 'normal');
-    doc.setFontSize(compact ? 9.4 : 10.1);
+    doc.setFontSize(headlineSize);
     doc.setTextColor(58, 65, 76);
-    doc.text(pdfSafe(d.headline), isCentered ? pageW / 2 : mX, y, isCentered ? { align: 'center' } : undefined);
-    y += compact ? 11.5 : 13;
+    doc.text(headlineLines, isCentered ? pageW / 2 : mX, y, isCentered ? { align: 'center' } : undefined);
+    y += headlineLines.length * headlineLineH + 1;
   }
 
-  // Contact Info Line(s)
-  doc.setFont(metaFont, 'normal');
-  doc.setFontSize(compact ? 8.1 : 8.6);
-  doc.setTextColor(76, 84, 96);
-  doc.text(contactLines, isCentered ? pageW / 2 : mX, y, isCentered ? { align: 'center' } : undefined);
-  y += contactLines.length * (compact ? 9.8 : 10.8) + (compact ? 4 : 6);
+  // Contact Info Line(s) (measured at exact metaFont/contactSize, wrapped cleanly at pipe boundaries!)
+  if (contactLines.length) {
+    doc.setFont(metaFont, 'normal');
+    doc.setFontSize(contactSize);
+    doc.setTextColor(76, 84, 96);
+    doc.text(contactLines, isCentered ? pageW / 2 : mX, y, isCentered ? { align: 'center' } : undefined);
+    y += contactLines.length * contactLineH + (compact ? 4 : 6);
+  }
 
   // Header bottom rule (when not headerTint)
   if (spec.ruleStyle !== 'headerTint' && spec.ruleStyle !== 'minimalNoRule') {
@@ -195,16 +331,17 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
       y += 2.6;
     }
   } else if (spec.ruleStyle === 'headerTint') {
-    y += 4;
+    y = Math.max(y + 4, headerStartY - 18 + headerContentH + 14);
   }
   y += compact ? 13 : 16;
 
-  // Section heading renderer supporting all 8 layout styles + orphan protection
+  // Section heading renderer supporting all layout styles + strong orphan protection
+  // Zero charSpace so Gemini & ATS parsers extract intact words (never "S U M M A R Y")!
   const drawSection = (title) => {
-    ensure(54);
+    ensure(68);
     const label = pdfSafe(title).toUpperCase();
     doc.setFont(headingFont, 'bold');
-    doc.setFontSize(compact ? 8.8 : 9.4);
+    doc.setFontSize(compact ? 8.9 : 9.5);
     doc.setTextColor(ar, ag, ab);
 
     if (spec.ruleStyle === 'shadedBand') {
@@ -212,21 +349,21 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
       doc.rect(mX, y - 10, maxW, 14.5, 'F');
       doc.setFillColor(ar, ag, ab);
       doc.rect(mX, y - 10, 2.8, 14.5, 'F');
-      doc.text(label, mX + 7, y, { charSpace: 0.5 });
+      doc.text(label, mX + 7, y);
       y += compact ? 15 : 17;
     } else if (spec.ruleStyle === 'leftBar') {
       doc.setFillColor(ar, ag, ab);
       doc.rect(mX, y - 8.2, 2.8, 10.2, 'F');
-      doc.text(label, mX + 7.5, y, { charSpace: 0.4 });
+      doc.text(label, mX + 7.5, y);
       doc.setDrawColor(214, 218, 224);
       doc.setLineWidth(0.5);
       doc.line(mX, y + 3.8, pageW - mX, y + 3.8);
       y += compact ? 13.5 : 15.5;
     } else if (spec.ruleStyle === 'minimalNoRule') {
-      doc.text(label, mX, y, { charSpace: 0.9 });
-      y += compact ? 12 : 14;
+      doc.text(label, mX, y);
+      y += compact ? 12.5 : 14.5;
     } else {
-      doc.text(label, mX, y, { charSpace: 0.5 });
+      doc.text(label, mX, y);
       doc.setDrawColor(
         spec.ruleStyle === 'subtle' ? 196 : ar,
         spec.ruleStyle === 'subtle' ? 200 : ag,
@@ -244,10 +381,12 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
 
   // Vector bullet helper (clean round dot or modern square dot — zero crude ASCII dashes!)
   const drawBulletLine = (text) => {
+    const clean = pdfSafe(text);
+    if (!clean) return;
     doc.setFont(bodyFont, 'normal');
     doc.setFontSize(compact ? 8.5 : 9.1);
     doc.setTextColor(30, 34, 42);
-    const ls = doc.splitTextToSize(pdfSafe(text), maxW - 13);
+    const ls = doc.splitTextToSize(clean, maxW - 13);
     ensure(ls.length * lineH + 3.5);
     doc.setFillColor(ar, ag, ab);
     if (spec.bulletStyle === 'square') {
@@ -277,7 +416,7 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
       doc.setFont(bodyFont, 'normal');
       doc.setFontSize(compact ? 8.6 : 9.1);
       doc.setTextColor(32, 36, 44);
-      const lines = doc.splitTextToSize(pdfSafe(d.coreCompetencies.join('  |  ')), maxW);
+      const lines = splitPipeLines(doc, d.coreCompetencies.join('  |  '), maxW);
       ensure(lines.length * lineH + 6);
       doc.text(lines, mX, y);
       y += lines.length * lineH + (compact ? 6 : 9);
@@ -287,7 +426,7 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
       doc.setFont(bodyFont, 'normal');
       doc.setFontSize(compact ? 8.5 : 9.0);
       doc.setTextColor(32, 36, 44);
-      const lines = doc.splitTextToSize(pdfSafe(d.technicalProficiencies.join('  |  ')), maxW);
+      const lines = splitPipeLines(doc, d.technicalProficiencies.join('  |  '), maxW);
       ensure(lines.length * lineH + 6);
       doc.text(lines, mX, y);
       y += lines.length * lineH + (compact ? 6 : 9);
@@ -318,7 +457,7 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
     doc.setFont(bodyFont, 'bold');
     doc.setFontSize(compact ? 8.6 : 9.1);
     doc.setTextColor(32, 36, 44);
-    const lines = doc.splitTextToSize(pdfSafe(d.certifications.join('   |   ')), maxW);
+    const lines = splitPipeLines(doc, d.certifications.join('   |   '), maxW);
     ensure(lines.length * lineH + 6);
     doc.text(lines, mX, y);
     y += lines.length * lineH + (compact ? 6 : 9);
@@ -329,7 +468,8 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
   if (d.roles.length) {
     drawSection(spec.experienceTitle || 'Work Experience');
     for (const r of d.roles) {
-      ensure(48);
+      // Strong orphan guard: keep role title + company/location + at least 1 bullet together on the same page
+      ensure(62);
 
       // Measure dates width so a long job title NEVER collides with right-aligned dates
       const cleanDates = pdfSafe(r.dates || '');
@@ -349,13 +489,18 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
         doc.setTextColor(76, 84, 96);
         doc.text(cleanDates, pageW - mX, y, { align: 'right' });
       }
-      y += roleLines.length * (compact ? 11 : 12.4);
+      y += roleLines.length * (compact ? 11.2 : 12.6);
 
-      doc.setFont(bodyFont, spec.fontFamily === 'serif' ? 'italic' : 'bold');
-      doc.setFontSize(compact ? 8.8 : 9.2);
-      doc.setTextColor(ar, ag, ab);
-      doc.text(pdfSafe([r.company, r.location].filter(Boolean).join(', ')), mX, y);
-      y += compact ? 11.2 : 12.6;
+      // Wrap company + location so long organization names NEVER overflow the right margin
+      const companyLoc = pdfSafe([r.company, r.location].filter(Boolean).join(', '));
+      if (companyLoc) {
+        doc.setFont(bodyFont, spec.fontFamily === 'serif' ? 'italic' : 'bold');
+        doc.setFontSize(compact ? 8.8 : 9.2);
+        doc.setTextColor(ar, ag, ab);
+        const compLines = doc.splitTextToSize(companyLoc, maxW);
+        doc.text(compLines, mX, y);
+        y += compLines.length * (compact ? 11.2 : 12.6);
+      }
 
       for (const b of r.bullets || []) drawBulletLine(b);
       y += compact ? 5 : 7.5;
@@ -373,7 +518,7 @@ export function buildResumePdfDoc(resume, packet, layoutOverride = null) {
       doc.setFont(metaFont, 'normal');
       doc.setFontSize(7.8);
       doc.setTextColor(125, 132, 142);
-      doc.text(`${pdfSafe(d.fullName)}  |  Page ${p} of ${totalPages}`, pageW - mX, pageH - 20, { align: 'right' });
+      doc.text(`${pdfSafe(d.fullName)}  |  Page ${p} of ${totalPages}`, pageW - mX, pageH - 22, { align: 'right' });
     }
   }
 
@@ -403,7 +548,8 @@ export function triggerBlobDownload(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-// Pure-JS Uncompressed ZIP builder for Editable Word (.docx)
+// Pure-JS Standards-Compliant Uncompressed ZIP builder for Editable Word (.docx)
+// Sets UTF-8 general-purpose bit flag (0x0800) and valid DOS timestamp for strict Word/Docs/Gemini parsers.
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -425,6 +571,10 @@ function buildZipBytes(files) {
   const local = [];
   const central = [];
   let off = 0;
+  const dosTime = 0x0000;
+  const dosDate = 0x5995; // 2024-12-21 valid DOS date
+  const utf8Flag = 0x0800;
+
   for (const f of files) {
     const nb = enc.encode(f.name);
     const db = enc.encode(f.content);
@@ -433,6 +583,9 @@ function buildZipBytes(files) {
     const lv = new DataView(lh.buffer);
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true);
+    lv.setUint16(6, utf8Flag, true);
+    lv.setUint16(10, dosTime, true);
+    lv.setUint16(12, dosDate, true);
     lv.setUint32(14, crc, true);
     lv.setUint32(18, db.length, true);
     lv.setUint32(22, db.length, true);
@@ -445,6 +598,9 @@ function buildZipBytes(files) {
     cv.setUint32(0, 0x02014b50, true);
     cv.setUint16(4, 20, true);
     cv.setUint16(6, 20, true);
+    cv.setUint16(8, utf8Flag, true);
+    cv.setUint16(12, dosTime, true);
+    cv.setUint16(14, dosDate, true);
     cv.setUint32(16, crc, true);
     cv.setUint32(20, db.length, true);
     cv.setUint32(24, db.length, true);
@@ -476,6 +632,7 @@ function buildZipBytes(files) {
 
 function xmlEsc(s) {
   return String(s ?? '')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\uFFFE\uFFFF]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

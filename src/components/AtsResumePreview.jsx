@@ -135,9 +135,8 @@ export default function AtsResumePreview({
   const isMinimalNoRule = rule === 'minimalNoRule';
   const bulletListType = spec.bulletStyle === 'square' ? 'square' : 'disc';
 
-  // Only show Selected Impact Highlights when the candidate has at least 4 bullets total (avoids duplicating a 1-bullet resume!)
-  const totalRoleBullets = (d.roles || []).reduce((sum, r) => sum + (r.bullets?.length || 0), 0);
-  const shouldShowHighlights = Boolean(spec.showHighlights && d.keyHighlights.length > 0 && totalRoleBullets >= 4);
+  // buildExportData already deduplicates & promotes highlights cleanly for showHighlights templates
+  const shouldShowHighlights = Boolean(spec.showHighlights && d.keyHighlights.length > 0);
 
   // Real-time packet mutators (all mirror FinalResumeTextEditor so exports & preview stay 100% synced!)
   const setOverride = (key, val) => {
@@ -614,91 +613,113 @@ export default function AtsResumePreview({
                 }}
               />
               <ul style={{ margin: 0, paddingLeft: canEdit ? 4 : 18, listStyleType: canEdit ? 'none' : bulletListType }}>
-                {r.bullets.map((b, bi) => {
-                  const isDrop = dropTarget?.scope === scopeKey && dropTarget?.idx === bi;
-                  const bKey = rawRole?.bullets?.[bi]?.factId || `${i}-${bi}`;
-                  return (
-                    <li
-                      key={bKey}
-                      className={`${canEdit ? 'ats-bullet-row' : ''} ${isDrop ? 'reorder-drop-target' : ''}`.trim()}
-                      style={{ marginBottom: compact ? 1.8 : 2.8 }}
-                      draggable={canEdit}
-                      onDragStart={(e) => {
-                        if (!canEdit) return;
-                        setDragState({ scope: scopeKey, fromIdx: bi });
-                        e.dataTransfer.effectAllowed = 'move';
-                      }}
-                      onDragOver={(e) => {
-                        if (!canEdit || dragState?.scope !== scopeKey) return;
-                        e.preventDefault();
-                        setDropTarget({ scope: scopeKey, idx: bi });
-                      }}
-                      onDrop={(e) => {
-                        if (!canEdit || dragState?.scope !== scopeKey) return;
-                        e.preventDefault();
-                        reorderRoleBullet(i, dragState.fromIdx, bi);
-                        setDragState(null);
-                        setDropTarget(null);
-                      }}
-                      onDragEnd={() => {
-                        setDragState(null);
-                        setDropTarget(null);
-                      }}
-                    >
-                      {canEdit ? (
-                        <>
-                          <span className="ats-drag-handle no-print" title="Drag bullet to reorder" aria-hidden="true">
-                            <GripVertical size={12} />
-                          </span>
-                          <span className="ats-bullet-dot" aria-hidden="true">{spec.bulletStyle === 'square' ? '▪' : '•'}</span>
-                          <EditableText
-                            as="span"
-                            editable
-                            ariaLabel={`Role ${i + 1} bullet ${bi + 1}`}
-                            value={b}
-                            onChange={(val) => updateBulletText(i, bi, val)}
-                            style={{ flex: 1, minWidth: 0 }}
-                          />
-                          <span className="ats-bullet-tools no-print">
-                            <button
-                              type="button"
-                              className="ats-mini-btn"
-                              title="Move bullet up"
-                              aria-label={`Move role ${i + 1} bullet ${bi + 1} up`}
-                              disabled={bi === 0}
-                              onClick={() => reorderRoleBullet(i, bi, bi - 1)}
-                            >
-                              <ArrowUp size={11} />
-                            </button>
-                            <button
-                              type="button"
-                              className="ats-mini-btn"
-                              title="Move bullet down"
-                              aria-label={`Move role ${i + 1} bullet ${bi + 1} down`}
-                              disabled={bi === r.bullets.length - 1}
-                              onClick={() => reorderRoleBullet(i, bi, bi + 1)}
-                            >
-                              <ArrowDown size={11} />
-                            </button>
-                            {r.bullets.length > 1 && (
+                {(() => {
+                  const usedRawIdx = new Set();
+                  const mappedBullets = r.bullets.map((b, bi) => {
+                    const normB = b.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+                    let rawIdx = -1;
+                    if (rawRole?.bullets) {
+                      rawIdx = rawRole.bullets.findIndex((rb, rbi) => {
+                        if (usedRawIdx.has(rbi)) return false;
+                        const txt = String(rb.useTailored ? rb.tailored : rb.original || '')
+                          .toLowerCase()
+                          .replace(/[^a-z0-9]+/g, ' ')
+                          .trim();
+                        return txt === normB;
+                      });
+                    }
+                    if (rawIdx === -1) rawIdx = bi;
+                    usedRawIdx.add(rawIdx);
+                    return { text: b, bi, rawIdx, key: rawRole?.bullets?.[rawIdx]?.factId || `${i}-${rawIdx}` };
+                  });
+
+                  return mappedBullets.map((item, visiblePos) => {
+                    const isDrop = dropTarget?.scope === scopeKey && dropTarget?.idx === item.rawIdx;
+                    const prevRawIdx = visiblePos > 0 ? mappedBullets[visiblePos - 1].rawIdx : item.rawIdx;
+                    const nextRawIdx = visiblePos < mappedBullets.length - 1 ? mappedBullets[visiblePos + 1].rawIdx : item.rawIdx;
+                    return (
+                      <li
+                        key={item.key}
+                        className={`${canEdit ? 'ats-bullet-row' : ''} ${isDrop ? 'reorder-drop-target' : ''}`.trim()}
+                        style={{ marginBottom: compact ? 1.8 : 2.8 }}
+                        draggable={canEdit}
+                        onDragStart={(e) => {
+                          if (!canEdit) return;
+                          setDragState({ scope: scopeKey, fromIdx: item.rawIdx });
+                          e.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragOver={(e) => {
+                          if (!canEdit || dragState?.scope !== scopeKey) return;
+                          e.preventDefault();
+                          setDropTarget({ scope: scopeKey, idx: item.rawIdx });
+                        }}
+                        onDrop={(e) => {
+                          if (!canEdit || dragState?.scope !== scopeKey) return;
+                          e.preventDefault();
+                          reorderRoleBullet(i, dragState.fromIdx, item.rawIdx);
+                          setDragState(null);
+                          setDropTarget(null);
+                        }}
+                        onDragEnd={() => {
+                          setDragState(null);
+                          setDropTarget(null);
+                        }}
+                      >
+                        {canEdit ? (
+                          <>
+                            <span className="ats-drag-handle no-print" title="Drag bullet to reorder" aria-hidden="true">
+                              <GripVertical size={12} />
+                            </span>
+                            <span className="ats-bullet-dot" aria-hidden="true">{spec.bulletStyle === 'square' ? '▪' : '•'}</span>
+                            <EditableText
+                              as="span"
+                              editable
+                              ariaLabel={`Role ${i + 1} bullet ${visiblePos + 1}`}
+                              value={item.text}
+                              onChange={(val) => updateBulletText(i, item.rawIdx, val)}
+                              style={{ flex: 1, minWidth: 0 }}
+                            />
+                            <span className="ats-bullet-tools no-print">
                               <button
                                 type="button"
-                                className="ats-mini-btn ats-mini-del"
-                                title="Delete bullet"
-                                aria-label={`Delete role ${i + 1} bullet ${bi + 1}`}
-                                onClick={() => removeRoleBullet(i, bi)}
+                                className="ats-mini-btn"
+                                title="Move bullet up"
+                                aria-label={`Move role ${i + 1} bullet ${visiblePos + 1} up`}
+                                disabled={visiblePos === 0}
+                                onClick={() => reorderRoleBullet(i, item.rawIdx, prevRawIdx)}
                               >
-                                <Trash2 size={11} />
+                                <ArrowUp size={11} />
                               </button>
-                            )}
-                          </span>
-                        </>
-                      ) : (
-                        b
-                      )}
-                    </li>
-                  );
-                })}
+                              <button
+                                type="button"
+                                className="ats-mini-btn"
+                                title="Move bullet down"
+                                aria-label={`Move role ${i + 1} bullet ${visiblePos + 1} down`}
+                                disabled={visiblePos === mappedBullets.length - 1}
+                                onClick={() => reorderRoleBullet(i, item.rawIdx, nextRawIdx)}
+                              >
+                                <ArrowDown size={11} />
+                              </button>
+                              {r.bullets.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="ats-mini-btn ats-mini-del"
+                                  title="Delete bullet"
+                                  aria-label={`Delete role ${i + 1} bullet ${visiblePos + 1}`}
+                                  onClick={() => removeRoleBullet(i, item.rawIdx)}
+                                >
+                                  <Trash2 size={11} />
+                                </button>
+                              )}
+                            </span>
+                          </>
+                        ) : (
+                          item.text
+                        )}
+                      </li>
+                    );
+                  });
+                })()}
               </ul>
               {canEdit && (
                 <button type="button" className="ats-add-inline no-print" onClick={() => addRoleBullet(i)}>

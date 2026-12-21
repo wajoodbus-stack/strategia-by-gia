@@ -200,7 +200,17 @@ const PRESENT_CLAUSE_FIXES = [
 
 // Truth-locked deterministic normalizer for a single resume bullet
 export function normalizeBulletEditorial(text, roleDates, isCurrentFlag = null) {
-  let out = tightenExecutiveProse(scrubAiGiveaways(text, true));
+  const preClean = String(text || '')
+    .normalize('NFKC')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+    .replace(/\uFB00/g, 'ff')
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl')
+    .replace(/\s*[\u2192\u2794\u279C\u27A4\u21D2]\s*/g, ', ')
+    .replace(/[\u2713\u2714\u2705\u25AA\u25CF\u2022]/g, '');
+  let out = tightenExecutiveProse(scrubAiGiveaways(preClean, true));
   const changes = [];
   const wantCurrent = isCurrentRole(roleDates, isCurrentFlag);
 
@@ -209,6 +219,8 @@ export function normalizeBulletEditorial(text, roleDates, isCurrentFlag = null) 
   out = out
     .replace(/\bin the developing,\s*/gi, 'in developing, ')
     .replace(/\.\.+/g, '.')
+    .replace(/,\s*,+/g, ',')
+    .replace(/,\s*\./g, '.')
     .replace(/\s+,/g, ',')
     .trim();
   if (out !== beforeGrammar) {
@@ -281,6 +293,28 @@ export function normalizeBulletEditorial(text, roleDates, isCurrentFlag = null) 
   });
   if (out !== beforeCoord) {
     changes.push(wantCurrent ? 'Aligned coordinated second-clause verb to present tense.' : 'Aligned coordinated second-clause verb to past tense.');
+  }
+
+  // 2a2. For current roles, convert trailing ", reduced/cut/improved/saved/increased ..." result clauses to natural participles (", reducing ...")
+  if (wantCurrent) {
+    const PARTICIPLE_MAP = {
+      reduced: 'reducing',
+      improved: 'improving',
+      increased: 'increasing',
+      decreased: 'decreasing',
+      saved: 'saving',
+      cut: 'cutting',
+      eliminated: 'eliminating',
+      accelerated: 'accelerating',
+      boosted: 'boosting',
+      lowered: 'lowering',
+      streamlined: 'streamlining',
+    };
+    const beforePart = out;
+    out = out.replace(/,\s+(reduced|improved|increased|decreased|saved|cut|eliminated|accelerated|boosted|lowered|streamlined)\b/g, (_, v) => `, ${PARTICIPLE_MAP[v]}`);
+    if (out !== beforePart) {
+      changes.push('Polished result clause into natural present-tense participle.');
+    }
   }
 
   // 2b. Fix relative-clause verbs symmetrically for past vs current roles
@@ -887,7 +921,7 @@ export function auditFinalResumeCraft(packet, resume) {
   const truthScore = inventedMetrics.length === 0 ? 15 : Math.max(0, 15 - inventedMetrics.length * 5);
 
   // Scale base 6 pillars cleanly into an 8-pillar 100-point Executive Publication Rubric
-  const pMap = new Map((baseAudit.pillars || []).map((p) => [p.name, p]));
+  const pMap = new Map((baseAudit.pillars || []).map((p) => [p.label || p.name, p]));
   const tenseP = pMap.get('Verb Tense Accuracy') || { score: 25, max: 25 };
   const toneP = pMap.get('Human Tone & Zero AI Trace') || { score: 20, max: 20 };
   const verbP = pMap.get('Action Verbs & Variety') || { score: 15, max: 15 };

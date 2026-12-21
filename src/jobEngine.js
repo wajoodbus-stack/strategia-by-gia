@@ -1987,12 +1987,32 @@ export function buildTailoredPacket(job, resume) {
     ? topMatched.join(', ')
     : meta.topSkills.join(', ') || 'cross-functional coordination and structured delivery';
 
-  const cleanTargetRole = String(scored.title || '')
-    .split(/\s*(?:,|—|–|\s-\s|\||\(|\bat\b)\s*/i)[0]
-    .trim() || meta.primaryRole;
-  const certClause = meta.certShort ? ` Credentials include ${meta.certShort}.` : '';
+  const cleanPrimaryRole = String(meta.primaryRole || '')
+    .split(/\s*(?:\u2014|\u2013|\s-\s|\||\(|\bat\b)\s*/i)[0]
+    .trim() || 'Professional';
+  const distinctEmployers = [
+    ...new Set(
+      (resume.experience || [])
+        .map((r) => String(r.company || '').trim())
+        .filter((c) => c && !/^(organization|company|employer|previous organizations)$/i.test(c))
+    ),
+  ].slice(0, 2);
+  const employerClause =
+    distinctEmployers.length >= 2
+      ? ` at ${distinctEmployers[0]} and ${distinctEmployers[1]}`
+      : distinctEmployers.length === 1
+        ? ` at ${distinctEmployers[0]}`
+        : '';
+
+  const skillList = topMatched.length ? topMatched.slice(0, 5) : meta.topSkills.slice(0, 5);
+  const formattedSkills =
+    skillList.length >= 2
+      ? `${skillList.slice(0, -1).join(', ')}, and ${skillList[skillList.length - 1]}`
+      : skillList[0] || 'cross-functional coordination and structured delivery';
+
+  // Keep summary crisp (2 sentences), human, and non-redundant (never repeat Certifications section right above Certifications!)
   const tailoredSummary = scrubAiGiveaways(
-    `${meta.primaryRole} with ${meta.yearsLabel} of experience across organizations including ${meta.primaryEmployer}, delivering dependable outcomes aligned with ${cleanTargetRole} priorities.${certClause} Hands-on background in ${toolPhrase}, known for clear cross-functional alignment and practical execution.`,
+    `${cleanPrimaryRole} with ${meta.yearsLabel} of experience${employerClause}. Hands-on background in ${formattedSkills}, recognized for clear cross-functional alignment and dependable execution.`,
     false
   );
 

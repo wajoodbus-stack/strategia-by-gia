@@ -355,6 +355,87 @@ Qualifications
 
   const giaUpdaterOk = naturalJobOk && officialPostingPullOk && zeroCloudPostingLookupBlocked;
 
+  // 7i. Export Quality & PDF/DOCX Round-Trip Extraction Audit (0 mojibake, 0 spaced headings, 0 duplicate bullets, valid OOXML, real craft grader)
+  const exportersMod = await server.ssrLoadModule('/src/exporters.js');
+  const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const { default: JSZip } = await import('jszip');
+
+  const messyUnicodeResume = {
+    ...sample.SAMPLE_RESUME,
+    contact: {
+      ...sample.SAMPLE_RESUME.contact,
+      headline: 'Senior Enterprise Program & Transformation Operations Manager | Cross-Functional Launch Readiness, Governance & Analytics',
+    },
+    experience: [
+      {
+        id: 'r1',
+        company: 'Global Infrastructure & Enterprise Cloud Transformation Holdings LLC (North America Division)',
+        location: 'San Francisco, CA / Hybrid',
+        role: 'Principal Technical Program & Operations Lead — Enterprise Readiness',
+        dates: 'Jan 2022 – Present',
+        isCurrent: true,
+        facts: [
+          { id: 'F1', text: 'Deﬁned ﬂexible cross-functional workﬂows\u200B for 14 teams — cutting release delays by 35% ✓' },
+          { id: 'F2', text: 'Built executive KPI dashboards (SQL, Tableau) → reduced manual status prep by 6 hrs/week.' },
+        ],
+      },
+    ],
+  };
+  const messyPkt = jobEngine.buildTailoredPacket(sampleJob, messyUnicodeResume);
+  const { doc: messyPdf } = exportersMod.buildResumePdfDoc(messyUnicodeResume, messyPkt, 'github-minimal');
+  const messyPdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(messyPdf.output('arraybuffer')), useSystemFonts: true }).promise;
+  let messyExtracted = '';
+  let messyOverflowCount = 0;
+  for (let p = 1; p <= messyPdfDoc.numPages; p++) {
+    const pg = await messyPdfDoc.getPage(p);
+    const tc = await pg.getTextContent();
+    messyExtracted += tc.items.map((it) => it.str).join('') + '\n';
+    messyOverflowCount += tc.items.filter((it) => it.str.trim() && it.transform[4] + it.width > 590).length;
+  }
+  const pdfCleanUnicodeOk =
+    /Define flexible cross-functional workflows for 14 teams, cutting release delays by 35%\./.test(messyExtracted) &&
+    /Build executive KPI dashboards \(SQL, Tableau\), reducing manual status prep by 6 hrs\/week\./.test(messyExtracted) &&
+    !/to reduced|D eû|across organizations including|Credentials include/.test(messyExtracted) &&
+    !/(?:[A-Z] ){4,}/.test(messyExtracted) &&
+    messyOverflowCount === 0;
+
+  // Verify zero duplicate bullets across all 40 templates & valid DOCX ZIP/XML
+  let dupBulletTemplates = 0;
+  for (const l of exportersMod.RESUME_LAYOUTS) {
+    const plain = exportersMod.buildPlainAtsText(sample.SAMPLE_RESUME, samplePacket, l.id);
+    const bullets = plain.split('\n').filter((line) => line.startsWith('- '));
+    if (new Set(bullets).size < bullets.length) dupBulletTemplates += 1;
+  }
+  const docxPkg = exportersMod.buildResumeDocxPackage(messyUnicodeResume, messyPkt, 'impact');
+  const unzippedDocx = await JSZip.loadAsync(docxPkg.bytes);
+  const docxDocXml = await unzippedDocx.file('word/document.xml')?.async('string');
+  const docxValidOk =
+    Boolean(docxDocXml) &&
+    docxDocXml.includes('Define flexible cross-functional workflows') &&
+    !/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(docxDocXml) &&
+    Boolean(unzippedDocx.file('[Content_Types].xml')) &&
+    Boolean(unzippedDocx.file('word/styles.xml'));
+
+  // Verify auditFinalResumeCraft reflects real tense & AI-buzzword deductions (p.label fix)
+  const flawedPacket = {
+    ...samplePacket,
+    tailoredSummary: 'Results-driven leader who spearheaded synergistic dynamic initiatives.',
+    tailoredRoles: samplePacket.tailoredRoles.map((r) => ({
+      ...r,
+      dates: '2019 - 2021',
+      isCurrent: false,
+      bullets: r.bullets.map((b) => ({
+        ...b,
+        tailored: 'Lead weekly syncs and spearhead dynamic synergy across teams.',
+        useTailored: true,
+      })),
+    })),
+  };
+  const flawedCraft = editorialMod.auditFinalResumeCraft(flawedPacket, sample.SAMPLE_RESUME);
+  const craftGraderRealOk = flawedCraft.score < 75 && flawedCraft.tenseErrors > 0 && flawedCraft.readyToExport === false;
+
+  const exportQualityOk = pdfCleanUnicodeOk && dupBulletTemplates === 0 && docxValidOk && craftGraderRealOk;
+
   const stressRegressionsOk =
     vercelWildcardBlocked &&
     trailingDotBlocked &&
@@ -366,7 +447,8 @@ Qualifications
     editorialScrubOk &&
     leverageMathOk &&
     repoCleanOk &&
-    giaUpdaterOk;
+    giaUpdaterOk &&
+    exportQualityOk;
 
   console.log(`Origin Lock (*.vercel.app blocked) & Trailing-Dot SSRF: ${vercelWildcardBlocked && trailingDotBlocked ? 'PASS' : 'FAIL'}`);
   console.log(`Client Job-URL Loopback & Zero-Cloud Guard: ${clientLoopbackBlocked && zeroCloudUrlBlocked ? 'PASS' : 'FAIL'}`);
@@ -376,6 +458,7 @@ Qualifications
   console.log(`Leverage Audit Zero-Metric Threshold: ${leverageMathOk ? 'PASS' : 'FAIL'}`);
   console.log(`Zero modal-card Drift, package.json Brand & Orphan Cleanup: ${repoCleanOk ? 'PASS' : 'FAIL'}`);
   console.log(`Step 1 Gia Updater & Official Job Posting Bullet Puller: ${giaUpdaterOk ? 'PASS' : 'FAIL'} (natural=${naturalJobOk}, officialPull=${officialPostingPullOk}, zeroCloud=${zeroCloudPostingLookupBlocked})`);
+  console.log(`PDF/DOCX Export Round-Trip Audit & Real Executive Grader: ${exportQualityOk ? 'PASS' : 'FAIL'} (pdfClean=${pdfCleanUnicodeOk}, dupTemplates=${dupBulletTemplates}, docxValid=${docxValidOk}, realGrader=${craftGraderRealOk} [flawedScore=${flawedCraft.score}])`);
 
   const activeAvatarsOk =
     avatarFiles.length === 2 &&

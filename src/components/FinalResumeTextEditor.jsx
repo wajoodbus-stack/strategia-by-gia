@@ -3,6 +3,8 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Download,
+  FileText,
   GripVertical,
   Pencil,
   Plus,
@@ -33,6 +35,8 @@ export default function FinalResumeTextEditor({
   canReset = false,
   onUpdatePacket,
   onResetDirectEdits,
+  onExportPdf,
+  onExportDocx,
   onClose,
 }) {
   const [sectionTab, setSectionTab] = useState('experience'); // 'header' | 'experience' | 'skills'
@@ -171,13 +175,14 @@ export default function FinalResumeTextEditor({
 
   return (
     <aside
-      className="card stack"
+      id="final-resume-text-editor"
+      aria-label="Live Final Text Editor"
+      className="card stack final-editor-panel"
       style={{
         gap: 12,
         background: 'linear-gradient(160deg, #FFFFFF 0%, #FAF6F2 100%)',
         borderColor: 'var(--accent)',
-        maxHeight: 820,
-        overflowY: 'auto',
+        boxShadow: '0 8px 28px rgba(143, 61, 86, 0.12)',
       }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
@@ -203,6 +208,21 @@ export default function FinalResumeTextEditor({
           </button>
         </div>
       </div>
+
+      {(onExportPdf || onExportDocx) && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
+          {onExportPdf && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={onExportPdf}>
+              <Download size={12} /> Download PDF Now
+            </button>
+          )}
+          {onExportDocx && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={onExportDocx}>
+              <FileText size={12} /> Word (.docx)
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Section Switcher Tabs */}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

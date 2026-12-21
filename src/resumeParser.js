@@ -429,7 +429,18 @@ function parseCompanyAndLocation(rawLine, fallbackLoc) {
 
 // Structured deterministic parser converting ANY raw resume text (1-col or 2-col) into a StrateGia Master Profile
 export function parseResumeTextToProfile(rawText, sourceLabel = 'Uploaded Resume') {
-  const text = stripHtmlTags(String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n'));
+  const normalizedRaw = String(rawText || '')
+    .normalize('NFKC')
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B-\u200F\u202A-\u202E\u2060\uFEFF\u00AD]/g, '')
+    .replace(/\uFB00/g, 'ff')
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl')
+    .replace(/[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g, ' ')
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n');
+  const text = stripHtmlTags(normalizedRaw);
   const textLower = text.toLowerCase();
   const rawLines = text
     .split('\n')
