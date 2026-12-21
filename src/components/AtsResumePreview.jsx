@@ -1,7 +1,116 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from 'lucide-react';
 import { buildExportData } from '../exporters.js';
 
-export default function AtsResumePreview({ resume, packet, layoutOverride = null }) {
+function moveArrayItem(arr, fromIdx, toIdx) {
+  const list = Array.isArray(arr) ? [...arr] : [];
+  if (fromIdx < 0 || toIdx < 0 || fromIdx >= list.length || toIdx >= list.length || fromIdx === toIdx) {
+    return list;
+  }
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, moved);
+  return list;
+}
+
+function parseListField(raw) {
+  return String(raw || '')
+    .split(/\s*[|;\n]\s*|\s*,\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+// Smooth, cursor-safe real-time inline text editor directly on the formatted resume paper
+function EditableText({
+  value,
+  onChange,
+  editable,
+  as: Tag = 'span',
+  singleLine = false,
+  placeholder = '',
+  ariaLabel = '',
+  style = {},
+  className = '',
+}) {
+  const ref = useRef(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (document.activeElement !== el) {
+      const next = String(value ?? '');
+      if (el.textContent !== next) {
+        el.textContent = next;
+      }
+    }
+  }, [value, editable]);
+
+  if (!editable) {
+    return (
+      <Tag className={className} style={style}>
+        {value}
+      </Tag>
+    );
+  }
+
+  return (
+    <Tag
+      ref={ref}
+      contentEditable
+      suppressContentEditableWarning
+      spellCheck
+      role="textbox"
+      aria-label={ariaLabel || placeholder || 'Editable resume text'}
+      aria-multiline={!singleLine}
+      data-placeholder={placeholder}
+      className={`ats-editable ${className}`.trim()}
+      style={style}
+      onInput={(e) => {
+        const raw = e.currentTarget.textContent || '';
+        const cleaned = singleLine ? raw.replace(/[\r\n]+/g, ' ') : raw;
+        onChange?.(cleaned);
+      }}
+      onBlur={(e) => {
+        const raw = e.currentTarget.textContent || '';
+        const cleaned = (singleLine ? raw.replace(/[\r\n]+/g, ' ') : raw).trim();
+        if (cleaned !== value) onChange?.(cleaned);
+      }}
+      onKeyDown={(e) => {
+        if (singleLine && e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      onPaste={(e) => {
+        e.preventDefault();
+        const plain = (e.clipboardData?.getData('text/plain') || '').replace(singleLine ? /[\r\n]+/g : /\r/g, singleLine ? ' ' : '');
+        if (typeof document.execCommand === 'function') {
+          document.execCommand('insertText', false, plain);
+        } else {
+          const sel = window.getSelection();
+          if (sel?.rangeCount) {
+            sel.deleteFromDocument();
+            sel.getRangeAt(0).insertNode(document.createTextNode(plain));
+            sel.collapseToEnd();
+          }
+          const raw = e.currentTarget.textContent || '';
+          onChange?.(singleLine ? raw.replace(/[\r\n]+/g, ' ') : raw);
+        }
+      }}
+    />
+  );
+}
+
+export default function AtsResumePreview({
+  resume,
+  packet,
+  layoutOverride = null,
+  editable = false,
+  onUpdatePacket = null,
+}) {
+  const canEdit = Boolean(editable && typeof onUpdatePacket === 'function');
+  const [dragState, setDragState] = useState(null); // { scope: 'role-0' | 'highlights', fromIdx: number }
+  const [dropTarget, setDropTarget] = useState(null); // { scope: string, idx: number }
+
   const d = buildExportData(resume, packet, layoutOverride);
   const spec = d.templateSpec;
   const isSerif = spec.fontFamily === 'serif';
@@ -30,6 +139,140 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
   const totalRoleBullets = (d.roles || []).reduce((sum, r) => sum + (r.bullets?.length || 0), 0);
   const shouldShowHighlights = Boolean(spec.showHighlights && d.keyHighlights.length > 0 && totalRoleBullets >= 4);
 
+  // Real-time packet mutators (all mirror FinalResumeTextEditor so exports & preview stay 100% synced!)
+  const setOverride = (key, val) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      textOverrides: { ...(p.textOverrides || {}), [key]: val },
+    }));
+  };
+
+  const updateSummary = (val) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({ ...p, tailoredSummary: val }));
+  };
+
+  const updateRoleField = (roleIdx, field, val) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      tailoredRoles: (p.tailoredRoles || []).map((r, i) => (i === roleIdx ? { ...r, [field]: val } : r)),
+    }));
+  };
+
+  const updateRoleCompanyLocation = (roleIdx, rawVal) => {
+    if (!canEdit) return;
+    const parts = String(rawVal || '').split(',');
+    const company = (parts[0] || '').trim();
+    const location = parts.slice(1).join(',').trim();
+    onUpdatePacket((p) => ({
+      ...p,
+      tailoredRoles: (p.tailoredRoles || []).map((r, i) =>
+        i === roleIdx ? { ...r, company, location } : r
+      ),
+    }));
+  };
+
+  const updateBulletText = (roleIdx, bulletIdx, val) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      tailoredRoles: (p.tailoredRoles || []).map((r, i) =>
+        i === roleIdx
+          ? {
+              ...r,
+              bullets: (r.bullets || []).map((b, bi) =>
+                bi === bulletIdx ? { ...b, tailored: val, useTailored: true } : b
+              ),
+            }
+          : r
+      ),
+    }));
+  };
+
+  const reorderRoleBullet = (roleIdx, fromIdx, toIdx) => {
+    if (!canEdit || fromIdx === toIdx) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      tailoredRoles: (p.tailoredRoles || []).map((r, i) =>
+        i === roleIdx ? { ...r, bullets: moveArrayItem(r.bullets || [], fromIdx, toIdx) } : r
+      ),
+    }));
+  };
+
+  const removeRoleBullet = (roleIdx, bulletIdx) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      tailoredRoles: (p.tailoredRoles || []).map((r, i) =>
+        i === roleIdx ? { ...r, bullets: (r.bullets || []).filter((_, bi) => bi !== bulletIdx) } : r
+      ),
+    }));
+  };
+
+  const addRoleBullet = (roleIdx) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      tailoredRoles: (p.tailoredRoles || []).map((r, i) =>
+        i === roleIdx
+          ? {
+              ...r,
+              bullets: [
+                ...(r.bullets || []),
+                {
+                  factId: `EDIT-${Date.now().toString().slice(-4)}`,
+                  original: 'Click to type your accomplishment.',
+                  tailored: 'Delivered measurable cross-functional results aligned with team priorities.',
+                  useTailored: true,
+                  source: 'direct_edit',
+                  reason: 'Added directly on Step 5 before export.',
+                  keywordHits: [],
+                  relevance: 2,
+                },
+              ],
+            }
+          : r
+      ),
+    }));
+  };
+
+  const updateHighlight = (idx, val) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      keyHighlights: (p.keyHighlights || []).map((h, i) => (i === idx ? { ...h, text: val } : h)),
+    }));
+  };
+
+  const reorderHighlight = (fromIdx, toIdx) => {
+    if (!canEdit || fromIdx === toIdx) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      keyHighlights: moveArrayItem(p.keyHighlights || [], fromIdx, toIdx),
+    }));
+  };
+
+  const removeHighlight = (idx) => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      keyHighlights: (p.keyHighlights || []).filter((_, i) => i !== idx),
+    }));
+  };
+
+  const addHighlight = () => {
+    if (!canEdit) return;
+    onUpdatePacket((p) => ({
+      ...p,
+      keyHighlights: [
+        ...(p.keyHighlights || []),
+        { factId: `HL-${Date.now().toString().slice(-4)}`, text: 'Delivered key business outcome aligned with role goals.', relevance: 3 },
+      ],
+    }));
+  };
+
   const secStyle = {
     fontFamily: headingFont,
     fontSize: compact ? '8.6pt' : '9.1pt',
@@ -56,7 +299,15 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
     d.education ? (
       <section>
         <h3 style={secStyle}>Education</h3>
-        <p style={{ margin: '0 0 4px' }}>{d.education}</p>
+        <EditableText
+          as="p"
+          editable={canEdit}
+          singleLine
+          ariaLabel="Education"
+          value={d.education}
+          onChange={(val) => setOverride('education', val)}
+          style={{ margin: '0 0 4px' }}
+        />
       </section>
     ) : null;
 
@@ -65,13 +316,27 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
       {d.coreCompetencies.length > 0 && (
         <section>
           <h3 style={secStyle}>Core Competencies</h3>
-          <p style={{ margin: '0 0 4px' }}>{d.coreCompetencies.join('  |  ')}</p>
+          <EditableText
+            as="p"
+            editable={canEdit}
+            ariaLabel="Core Competencies"
+            value={d.coreCompetencies.join('  |  ')}
+            onChange={(val) => setOverride('coreCompetencies', parseListField(val))}
+            style={{ margin: '0 0 4px' }}
+          />
         </section>
       )}
       {d.technicalProficiencies.length > 0 && (
         <section>
           <h3 style={secStyle}>Technical Proficiencies</h3>
-          <p style={{ margin: '0 0 4px' }}>{d.technicalProficiencies.join(' | ')}</p>
+          <EditableText
+            as="p"
+            editable={canEdit}
+            ariaLabel="Technical Proficiencies"
+            value={d.technicalProficiencies.join(' | ')}
+            onChange={(val) => setOverride('technicalProficiencies', parseListField(val))}
+            style={{ margin: '0 0 4px' }}
+          />
         </section>
       )}
     </>
@@ -90,7 +355,7 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
 
   return (
     <article
-      className="ats-paper"
+      className={`ats-paper ${canEdit ? 'ats-paper-editable' : ''}`.trim()}
       style={{
         fontFamily: bodyFont,
         fontSize: compact ? '9.1pt' : '9.75pt',
@@ -126,7 +391,13 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
           borderBottom: headerBorderBottom,
         }}
       >
-        <h2
+        <EditableText
+          as="h2"
+          editable={canEdit}
+          singleLine
+          ariaLabel="Full Name"
+          value={d.fullName}
+          onChange={(val) => setOverride('fullName', val)}
           style={{
             fontFamily: headingFont,
             fontSize: compact ? '16.5pt' : '18.5pt',
@@ -136,42 +407,141 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
             letterSpacing: headerStyle === 'uppercaseTrack' ? '0.07em' : '0.01em',
             margin: '0 0 3px',
           }}
-        >
-          {d.fullName}
-        </h2>
-        {d.headline && (
-          <div style={{ fontSize: compact ? '9.3pt' : '9.9pt', color: '#374151', fontWeight: 500, marginBottom: 4 }}>
-            {d.headline}
-          </div>
+        />
+        {(d.headline || canEdit) && (
+          <EditableText
+            as="div"
+            editable={canEdit}
+            singleLine
+            ariaLabel="Resume Headline"
+            placeholder="Add optional headline..."
+            value={d.headline}
+            onChange={(val) => setOverride('headline', val)}
+            style={{ fontSize: compact ? '9.3pt' : '9.9pt', color: '#374151', fontWeight: 500, marginBottom: 4 }}
+          />
         )}
-        <div
+        <EditableText
+          as="div"
+          editable={canEdit}
+          singleLine
+          ariaLabel="Contact Line"
+          value={d.contactLine}
+          onChange={(val) => setOverride('contactLine', val)}
           style={{
             fontFamily: metaFont,
             fontSize: isMonoAccent ? (compact ? '7.8pt' : '8.2pt') : compact ? '8.3pt' : '8.8pt',
             color: '#4b5563',
           }}
-        >
-          {d.contactLine}
-        </div>
+        />
       </header>
 
-      {d.summary && (
+      {(d.summary || canEdit) && (
         <section>
           <h3 style={secStyle}>{spec.summaryTitle || 'Professional Summary'}</h3>
-          <p style={{ margin: '0 0 4px' }}>{d.summary}</p>
+          <EditableText
+            as="p"
+            editable={canEdit}
+            ariaLabel="Professional Summary"
+            placeholder="Click to write your professional summary..."
+            value={d.summary}
+            onChange={updateSummary}
+            style={{ margin: '0 0 4px' }}
+          />
         </section>
       )}
 
       {shouldShowHighlights && (
         <section>
           <h3 style={secStyle}>Selected Impact Highlights</h3>
-          <ul style={{ margin: 0, paddingLeft: 18, listStyleType: bulletListType }}>
-            {d.keyHighlights.map((h, i) => (
-              <li key={i} style={{ marginBottom: compact ? 2 : 3 }}>
-                {h}
-              </li>
-            ))}
+          <ul style={{ margin: 0, paddingLeft: canEdit ? 4 : 18, listStyleType: canEdit ? 'none' : bulletListType }}>
+            {d.keyHighlights.map((h, i) => {
+              const isDrop = dropTarget?.scope === 'highlights' && dropTarget?.idx === i;
+              return (
+                <li
+                  key={packet?.keyHighlights?.[i]?.factId || i}
+                  className={`${canEdit ? 'ats-bullet-row' : ''} ${isDrop ? 'reorder-drop-target' : ''}`.trim()}
+                  style={{ marginBottom: compact ? 2 : 3 }}
+                  draggable={canEdit}
+                  onDragStart={(e) => {
+                    if (!canEdit) return;
+                    setDragState({ scope: 'highlights', fromIdx: i });
+                    e.dataTransfer.effectAllowed = 'move';
+                  }}
+                  onDragOver={(e) => {
+                    if (!canEdit || dragState?.scope !== 'highlights') return;
+                    e.preventDefault();
+                    setDropTarget({ scope: 'highlights', idx: i });
+                  }}
+                  onDrop={(e) => {
+                    if (!canEdit || dragState?.scope !== 'highlights') return;
+                    e.preventDefault();
+                    reorderHighlight(dragState.fromIdx, i);
+                    setDragState(null);
+                    setDropTarget(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragState(null);
+                    setDropTarget(null);
+                  }}
+                >
+                  {canEdit ? (
+                    <>
+                      <span className="ats-drag-handle no-print" title="Drag to reorder highlight" aria-hidden="true">
+                        <GripVertical size={12} />
+                      </span>
+                      <span className="ats-bullet-dot" aria-hidden="true">{spec.bulletStyle === 'square' ? '▪' : '•'}</span>
+                      <EditableText
+                        as="span"
+                        editable
+                        ariaLabel={`Impact highlight ${i + 1}`}
+                        value={h}
+                        onChange={(val) => updateHighlight(i, val)}
+                        style={{ flex: 1, minWidth: 0 }}
+                      />
+                      <span className="ats-bullet-tools no-print">
+                        <button
+                          type="button"
+                          className="ats-mini-btn"
+                          title="Move highlight up"
+                          aria-label={`Move highlight ${i + 1} up`}
+                          disabled={i === 0}
+                          onClick={() => reorderHighlight(i, i - 1)}
+                        >
+                          <ArrowUp size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          className="ats-mini-btn"
+                          title="Move highlight down"
+                          aria-label={`Move highlight ${i + 1} down`}
+                          disabled={i === d.keyHighlights.length - 1}
+                          onClick={() => reorderHighlight(i, i + 1)}
+                        >
+                          <ArrowDown size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          className="ats-mini-btn ats-mini-del"
+                          title="Delete highlight"
+                          aria-label={`Delete highlight ${i + 1}`}
+                          onClick={() => removeHighlight(i)}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </span>
+                    </>
+                  ) : (
+                    h
+                  )}
+                </li>
+              );
+            })}
           </ul>
+          {canEdit && (
+            <button type="button" className="ats-add-inline no-print" onClick={addHighlight}>
+              <Plus size={11} /> Add highlight
+            </button>
+          )}
         </section>
       )}
 
@@ -181,7 +551,14 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
         <section>
           <h3 style={secStyle}>Certifications &amp; Credentials</h3>
           <p style={{ margin: '0 0 4px' }}>
-            <strong>{d.certifications.join('   |   ')}</strong>
+            <EditableText
+              as="strong"
+              editable={canEdit}
+              singleLine
+              ariaLabel="Certifications and Credentials"
+              value={d.certifications.join('   |   ')}
+              onChange={(val) => setOverride('certifications', parseListField(val))}
+            />
           </p>
         </section>
       )}
@@ -190,42 +567,147 @@ export default function AtsResumePreview({ resume, packet, layoutOverride = null
 
       <section>
         <h3 style={secStyle}>{spec.experienceTitle || 'Work Experience'}</h3>
-        {d.roles.map((r, i) => (
-          <div key={i} style={{ marginBottom: compact ? 8 : 11 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
-              <strong style={{ color: '#111827' }}>{r.role}</strong>
-              <span
+        {d.roles.map((r, i) => {
+          const scopeKey = `role-${i}`;
+          const rawRole = packet?.tailoredRoles?.[i];
+          return (
+            <div key={rawRole?.roleId || i} style={{ marginBottom: compact ? 8 : 11 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 }}>
+                <EditableText
+                  as="strong"
+                  editable={canEdit}
+                  singleLine
+                  ariaLabel={`Role ${i + 1} title`}
+                  value={r.role}
+                  onChange={(val) => updateRoleField(i, 'role', val)}
+                  style={{ color: '#111827' }}
+                />
+                <EditableText
+                  as="span"
+                  editable={canEdit}
+                  singleLine
+                  ariaLabel={`Role ${i + 1} dates`}
+                  value={r.dates}
+                  onChange={(val) => updateRoleField(i, 'dates', val)}
+                  style={{
+                    fontFamily: metaFont,
+                    fontSize: isMonoAccent ? (compact ? '7.8pt' : '8.2pt') : compact ? '8.4pt' : '8.9pt',
+                    color: '#4b5563',
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                  }}
+                />
+              </div>
+              <EditableText
+                as="div"
+                editable={canEdit}
+                singleLine
+                ariaLabel={`Role ${i + 1} company and location`}
+                value={[r.company, r.location].filter(Boolean).join(', ')}
+                onChange={(val) => updateRoleCompanyLocation(i, val)}
                 style={{
-                  fontFamily: metaFont,
-                  fontSize: isMonoAccent ? (compact ? '7.8pt' : '8.2pt') : compact ? '8.4pt' : '8.9pt',
-                  color: '#4b5563',
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
+                  fontSize: compact ? '8.9pt' : '9.3pt',
+                  color: accent,
+                  fontStyle: isSerif ? 'italic' : 'normal',
+                  fontWeight: isSerif ? 400 : 600,
+                  marginBottom: compact ? 2.5 : 4,
                 }}
-              >
-                {r.dates}
-              </span>
+              />
+              <ul style={{ margin: 0, paddingLeft: canEdit ? 4 : 18, listStyleType: canEdit ? 'none' : bulletListType }}>
+                {r.bullets.map((b, bi) => {
+                  const isDrop = dropTarget?.scope === scopeKey && dropTarget?.idx === bi;
+                  const bKey = rawRole?.bullets?.[bi]?.factId || `${i}-${bi}`;
+                  return (
+                    <li
+                      key={bKey}
+                      className={`${canEdit ? 'ats-bullet-row' : ''} ${isDrop ? 'reorder-drop-target' : ''}`.trim()}
+                      style={{ marginBottom: compact ? 1.8 : 2.8 }}
+                      draggable={canEdit}
+                      onDragStart={(e) => {
+                        if (!canEdit) return;
+                        setDragState({ scope: scopeKey, fromIdx: bi });
+                        e.dataTransfer.effectAllowed = 'move';
+                      }}
+                      onDragOver={(e) => {
+                        if (!canEdit || dragState?.scope !== scopeKey) return;
+                        e.preventDefault();
+                        setDropTarget({ scope: scopeKey, idx: bi });
+                      }}
+                      onDrop={(e) => {
+                        if (!canEdit || dragState?.scope !== scopeKey) return;
+                        e.preventDefault();
+                        reorderRoleBullet(i, dragState.fromIdx, bi);
+                        setDragState(null);
+                        setDropTarget(null);
+                      }}
+                      onDragEnd={() => {
+                        setDragState(null);
+                        setDropTarget(null);
+                      }}
+                    >
+                      {canEdit ? (
+                        <>
+                          <span className="ats-drag-handle no-print" title="Drag bullet to reorder" aria-hidden="true">
+                            <GripVertical size={12} />
+                          </span>
+                          <span className="ats-bullet-dot" aria-hidden="true">{spec.bulletStyle === 'square' ? '▪' : '•'}</span>
+                          <EditableText
+                            as="span"
+                            editable
+                            ariaLabel={`Role ${i + 1} bullet ${bi + 1}`}
+                            value={b}
+                            onChange={(val) => updateBulletText(i, bi, val)}
+                            style={{ flex: 1, minWidth: 0 }}
+                          />
+                          <span className="ats-bullet-tools no-print">
+                            <button
+                              type="button"
+                              className="ats-mini-btn"
+                              title="Move bullet up"
+                              aria-label={`Move role ${i + 1} bullet ${bi + 1} up`}
+                              disabled={bi === 0}
+                              onClick={() => reorderRoleBullet(i, bi, bi - 1)}
+                            >
+                              <ArrowUp size={11} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ats-mini-btn"
+                              title="Move bullet down"
+                              aria-label={`Move role ${i + 1} bullet ${bi + 1} down`}
+                              disabled={bi === r.bullets.length - 1}
+                              onClick={() => reorderRoleBullet(i, bi, bi + 1)}
+                            >
+                              <ArrowDown size={11} />
+                            </button>
+                            {r.bullets.length > 1 && (
+                              <button
+                                type="button"
+                                className="ats-mini-btn ats-mini-del"
+                                title="Delete bullet"
+                                aria-label={`Delete role ${i + 1} bullet ${bi + 1}`}
+                                onClick={() => removeRoleBullet(i, bi)}
+                              >
+                                <Trash2 size={11} />
+                              </button>
+                            )}
+                          </span>
+                        </>
+                      ) : (
+                        b
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {canEdit && (
+                <button type="button" className="ats-add-inline no-print" onClick={() => addRoleBullet(i)}>
+                  <Plus size={11} /> Add bullet to {r.company || `Role ${i + 1}`}
+                </button>
+              )}
             </div>
-            <div
-              style={{
-                fontSize: compact ? '8.9pt' : '9.3pt',
-                color: accent,
-                fontStyle: isSerif ? 'italic' : 'normal',
-                fontWeight: isSerif ? 400 : 600,
-                marginBottom: compact ? 2.5 : 4,
-              }}
-            >
-              {[r.company, r.location].filter(Boolean).join(', ')}
-            </div>
-            <ul style={{ margin: 0, paddingLeft: 18, listStyleType: bulletListType }}>
-              {r.bullets.map((b, bi) => (
-                <li key={bi} style={{ marginBottom: compact ? 1.8 : 2.8 }}>
-                  {b}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
+          );
+        })}
       </section>
 
       {!spec.skillsTop && renderSkills()}

@@ -26,8 +26,20 @@ import {
   RotateCcw,
   GitMerge,
   Pencil,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
+  Eye,
 } from 'lucide-react';
 import { DEFAULT_GEMINI_MODEL, METRIC_REGEX } from './constants.js';
+
+function moveArrayItem(arr, fromIdx, toIdx) {
+  const list = Array.isArray(arr) ? [...arr] : [];
+  if (fromIdx < 0 || toIdx < 0 || fromIdx >= list.length || toIdx >= list.length || fromIdx === toIdx) return list;
+  const [moved] = list.splice(fromIdx, 1);
+  list.splice(toIdx, 0, moved);
+  return list;
+}
 import { SAMPLE_RESUME, SAMPLE_JOBS } from './sampleProfile.js';
 import { getCompanyIntelligence, diversifyAndRankJobs } from './companyIntelligence.js';
 import { sanitizeUrl } from './urlUtils.js';
@@ -317,7 +329,10 @@ export default function App() {
   const [editorialBusy, setEditorialBusy] = useState(false);
   const [preTrimPackets, setPreTrimPackets] = useState({});
   const [finalTextEditMode, setFinalTextEditMode] = useState(false);
+  const [paperEditMode, setPaperEditMode] = useState(true);
   const [preDirectEditPackets, setPreDirectEditPackets] = useState({});
+  const [bulletDrag, setBulletDrag] = useState(null);
+  const [bulletDrop, setBulletDrop] = useState(null);
   const [rememberDevice, setRememberDevice] = useState(false);
   const [serverProxyActive, setServerProxyActive] = useState(false);
   const [trackerFilter, setTrackerFilter] = useState('All');
@@ -2549,75 +2564,140 @@ export default function App() {
                       </div>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {role.facts.map((f, fi) => (
-                        <div key={f.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                          <span
-                            style={{
-                              fontFamily: 'var(--mono)',
-                              fontSize: '0.7rem',
-                              fontWeight: 700,
-                              color: 'var(--accent)',
-                              background: '#fff',
-                              border: '1px solid var(--border)',
-                              padding: '3px 7px',
-                              borderRadius: 6,
-                              marginTop: 4,
-                              flexShrink: 0,
+                      {role.facts.map((f, fi) => {
+                        const scope = `s1-role-${ri}`;
+                        const isDrop = bulletDrop?.scope === scope && bulletDrop?.idx === fi;
+                        const reorderStep1Bullet = (fromIdx, toIdx) => {
+                          if (fromIdx === toIdx) return;
+                          setState((p) => ({
+                            ...p,
+                            resume: {
+                              ...p.resume,
+                              experience: p.resume.experience.map((r, rIdx) =>
+                                rIdx === ri ? { ...r, facts: moveArrayItem(r.facts, fromIdx, toIdx) } : r
+                              ),
+                            },
+                            packets: {},
+                          }));
+                        };
+                        return (
+                          <div
+                            key={f.id}
+                            className={isDrop ? 'reorder-drop-target' : ''}
+                            style={{ display: 'flex', gap: 8, alignItems: 'flex-start', borderRadius: 10, padding: 2 }}
+                            draggable
+                            onDragStart={(e) => {
+                              setBulletDrag({ scope, fromIdx: fi });
+                              e.dataTransfer.effectAllowed = 'move';
+                            }}
+                            onDragOver={(e) => {
+                              if (bulletDrag?.scope !== scope) return;
+                              e.preventDefault();
+                              setBulletDrop({ scope, idx: fi });
+                            }}
+                            onDrop={(e) => {
+                              if (bulletDrag?.scope !== scope) return;
+                              e.preventDefault();
+                              reorderStep1Bullet(bulletDrag.fromIdx, fi);
+                              setBulletDrag(null);
+                              setBulletDrop(null);
+                            }}
+                            onDragEnd={() => {
+                              setBulletDrag(null);
+                              setBulletDrop(null);
                             }}
                           >
-                            {f.id}
-                          </span>
-                          <textarea
-                            className="textarea"
-                            rows={2}
-                            style={{ fontSize: '0.84rem' }}
-                            value={f.text}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setState((p) => ({
-                                ...p,
-                                resume: {
-                                  ...p.resume,
-                                  experience: p.resume.experience.map((r, rIdx) =>
-                                    rIdx === ri ? { ...r, facts: r.facts.map((x, fIdx) => (fIdx === fi ? { ...x, text: val } : x)) } : r
-                                  ),
-                                },
-                              }));
-                            }}
-                          />
-                          {role.facts.length > 1 && (
-                            <button
-                              type="button"
-                              aria-label={`Delete bullet ${f.id}`}
-                              title="Remove this bullet"
-                              onClick={() =>
+                            <div className="bullet-reorder-stack" title="Drag or click arrows to reorder bullet">
+                              <span style={{ color: 'var(--ink-muted)', cursor: 'grab', lineHeight: 0 }} aria-hidden="true">
+                                <GripVertical size={13} />
+                              </span>
+                              <button
+                                type="button"
+                                className="bullet-reorder-btn"
+                                aria-label={`Move ${role.company} bullet ${fi + 1} up`}
+                                disabled={fi === 0}
+                                onClick={() => reorderStep1Bullet(fi, fi - 1)}
+                              >
+                                <ArrowUp size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                className="bullet-reorder-btn"
+                                aria-label={`Move ${role.company} bullet ${fi + 1} down`}
+                                disabled={fi === role.facts.length - 1}
+                                onClick={() => reorderStep1Bullet(fi, fi + 1)}
+                              >
+                                <ArrowDown size={11} />
+                              </button>
+                            </div>
+                            <span
+                              style={{
+                                fontFamily: 'var(--mono)',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                color: 'var(--accent)',
+                                background: '#fff',
+                                border: '1px solid var(--border)',
+                                padding: '3px 7px',
+                                borderRadius: 6,
+                                marginTop: 4,
+                                flexShrink: 0,
+                              }}
+                            >
+                              {f.id}
+                            </span>
+                            <textarea
+                              className="textarea"
+                              rows={2}
+                              style={{ fontSize: '0.84rem' }}
+                              value={f.text}
+                              onChange={(e) => {
+                                const val = e.target.value;
                                 setState((p) => ({
                                   ...p,
                                   resume: {
                                     ...p.resume,
                                     experience: p.resume.experience.map((r, rIdx) =>
-                                      rIdx === ri ? { ...r, facts: r.facts.filter((_, fIdx) => fIdx !== fi) } : r
+                                      rIdx === ri ? { ...r, facts: r.facts.map((x, fIdx) => (fIdx === fi ? { ...x, text: val } : x)) } : r
                                     ),
                                   },
-                                  packets: {},
-                                }))
-                              }
-                              style={{
-                                background: '#fff',
-                                border: '1px solid var(--border)',
-                                borderRadius: 8,
-                                padding: '5px 8px',
-                                marginTop: 2,
-                                color: 'var(--ink-muted)',
-                                cursor: 'pointer',
-                                fontWeight: 700,
+                                }));
                               }}
-                            >
-                              ×
-                            </button>
-                          )}
-                        </div>
-                      ))}
+                            />
+                            {role.facts.length > 1 && (
+                              <button
+                                type="button"
+                                aria-label={`Delete bullet ${f.id}`}
+                                title="Remove this bullet"
+                                onClick={() =>
+                                  setState((p) => ({
+                                    ...p,
+                                    resume: {
+                                      ...p.resume,
+                                      experience: p.resume.experience.map((r, rIdx) =>
+                                        rIdx === ri ? { ...r, facts: r.facts.filter((_, fIdx) => fIdx !== fi) } : r
+                                      ),
+                                    },
+                                    packets: {},
+                                  }))
+                                }
+                                style={{
+                                  background: '#fff',
+                                  border: '1px solid var(--border)',
+                                  borderRadius: 8,
+                                  padding: '5px 8px',
+                                  marginTop: 2,
+                                  color: 'var(--ink-muted)',
+                                  cursor: 'pointer',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                ×
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
 
                       {/* Manual + Add Bullet Bar directly inside this role */}
                       <form
@@ -3352,8 +3432,43 @@ export default function App() {
                 </div>
                 {role.bullets.map((b, bi) => {
                   const isUpgraded = String(b.tailored || '').trim() !== String(b.original || '').trim();
+                  const scope = `s4-role-${ri}`;
+                  const isDrop = bulletDrop?.scope === scope && bulletDrop?.idx === bi;
+                  const reorderStep4Bullet = (fromIdx, toIdx) => {
+                    if (fromIdx === toIdx) return;
+                    updatePacket(activeJob.id, (p) => ({
+                      ...p,
+                      tailoredRoles: p.tailoredRoles.map((r, rIdx) =>
+                        rIdx === ri ? { ...r, bullets: moveArrayItem(r.bullets, fromIdx, toIdx) } : r
+                      ),
+                    }));
+                  };
                   return (
-                  <div key={b.factId} className="diff-row">
+                  <div
+                    key={b.factId}
+                    className={`diff-row ${isDrop ? 'reorder-drop-target' : ''}`.trim()}
+                    draggable
+                    onDragStart={(e) => {
+                      setBulletDrag({ scope, fromIdx: bi });
+                      e.dataTransfer.effectAllowed = 'move';
+                    }}
+                    onDragOver={(e) => {
+                      if (bulletDrag?.scope !== scope) return;
+                      e.preventDefault();
+                      setBulletDrop({ scope, idx: bi });
+                    }}
+                    onDrop={(e) => {
+                      if (bulletDrag?.scope !== scope) return;
+                      e.preventDefault();
+                      reorderStep4Bullet(bulletDrag.fromIdx, bi);
+                      setBulletDrag(null);
+                      setBulletDrop(null);
+                    }}
+                    onDragEnd={() => {
+                      setBulletDrag(null);
+                      setBulletDrop(null);
+                    }}
+                  >
                     <div
                       className="diff-pane"
                       style={{
@@ -3361,9 +3476,10 @@ export default function App() {
                         opacity: b.useTailored ? 0.78 : 1,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5 }}>
-                        <div className="label" style={{ margin: 0 }}>
-                          {b.source === 'user_context' ? `Your Added Context (${b.factId})` : `Original Bullet (${b.factId})`}
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5, gap: 6 }}>
+                        <div className="label" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <GripVertical size={13} style={{ color: 'var(--ink-muted)', cursor: 'grab' }} aria-hidden="true" />
+                          <span>#{bi + 1} · {b.source === 'user_context' ? `Your Added Context (${b.factId})` : `Original Bullet (${b.factId})`}</span>
                         </div>
                         {!b.useTailored && <span className="badge badge-green">✓ Active in Resume</span>}
                       </div>
@@ -3418,7 +3534,27 @@ export default function App() {
                           <span className="badge badge-amber" style={{ marginLeft: 5, fontSize: '0.67rem' }}>Tip: Add Scale / Number</span>
                         )}
                       </span>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          title="Move bullet up"
+                          aria-label={`Move ${role.company} bullet ${bi + 1} up`}
+                          disabled={bi === 0}
+                          onClick={() => reorderStep4Bullet(bi, bi - 1)}
+                        >
+                          <ArrowUp size={12} /> Up
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          title="Move bullet down"
+                          aria-label={`Move ${role.company} bullet ${bi + 1} down`}
+                          disabled={bi === role.bullets.length - 1}
+                          onClick={() => reorderStep4Bullet(bi, bi + 1)}
+                        >
+                          <ArrowDown size={12} /> Down
+                        </button>
                         {b.useTailored && (
                           <button
                             type="button"
@@ -3597,7 +3733,7 @@ export default function App() {
                 />
               </Suspense>
 
-              {/* SIDE-BY-SIDE: LIVE ATS RESUME PREVIEW + LIVE TEXT EDITOR OR PAGE TRIMMER */}
+              {/* SIDE-BY-SIDE: DIRECT CLICK-TO-EDIT FINAL RESUME PAPER + SIDEBAR EDITOR OR PAGE TRIMMER */}
               <div
                 className="final-resume-grid"
                 style={
@@ -3606,8 +3742,78 @@ export default function App() {
                     : undefined
                 }
               >
-                <div style={{ background: 'var(--bg-soft)', padding: 18, borderRadius: 16, overflowX: 'auto', border: '1px solid var(--border)' }}>
-                  <AtsResumePreview resume={state.resume} packet={activePacket} />
+                <div style={{ background: 'var(--bg-soft)', padding: 16, borderRadius: 16, overflowX: 'auto', border: '1px solid var(--border)' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: 8,
+                      marginBottom: 12,
+                      padding: '8px 12px',
+                      borderRadius: 11,
+                      background: '#FFFFFF',
+                      border: `1px solid ${paperEditMode ? 'var(--accent)' : 'var(--border)'}`,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.76rem', color: 'var(--ink-2)' }}>
+                      <span className={`badge ${paperEditMode ? 'badge-rose' : 'badge-gray'}`}>
+                        {paperEditMode ? <Pencil size={11} /> : <Eye size={11} />}{' '}
+                        {paperEditMode ? 'Live Editing: ON' : 'Clean Preview'}
+                      </span>
+                      <span>
+                        {paperEditMode
+                          ? 'Click any text on the resume to edit in real time, or drag / ↑↓ bullets to reorder. Exports stay 100% clean.'
+                          : 'Viewing final export layout. Switch Live Editing back ON anytime to click and edit text.'}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {preDirectEditPackets[activeJob.id] && (
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ padding: '4px 9px', fontSize: '0.74rem' }}
+                          onClick={() => {
+                            const snap = preDirectEditPackets[activeJob.id];
+                            if (snap) {
+                              updatePacket(activeJob.id, () => ({
+                                ...snap,
+                                textOverrides: { ...(snap.textOverrides || {}), _resetStamp: Date.now() },
+                              }));
+                              setPreDirectEditPackets((prev) => {
+                                const copy = { ...prev };
+                                delete copy[activeJob.id];
+                                return copy;
+                              });
+                              notify('Reverted direct Step 5 text edits cleanly.');
+                            }
+                          }}
+                        >
+                          <RotateCcw size={12} /> Reset Edits
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-soft btn-sm"
+                        style={{ padding: '4px 10px', fontSize: '0.74rem' }}
+                        onClick={() => setPaperEditMode((v) => !v)}
+                      >
+                        {paperEditMode ? <><Eye size={12} /> Clean Preview</> : <><Pencil size={12} /> Edit Directly on Resume</>}
+                      </button>
+                    </div>
+                  </div>
+                  <AtsResumePreview
+                    resume={state.resume}
+                    packet={activePacket}
+                    editable={paperEditMode}
+                    onUpdatePacket={(updater) => {
+                      setPreDirectEditPackets((prev) =>
+                        prev[activeJob.id] ? prev : { ...prev, [activeJob.id]: activePacket }
+                      );
+                      updatePacket(activeJob.id, updater);
+                    }}
+                  />
                 </div>
 
                 <Suspense fallback={<div className="card" style={{ padding: 16 }}>Loading editor tools...</div>}>
@@ -3638,8 +3844,6 @@ export default function App() {
                           notify('Reverted direct Step 5 text edits cleanly.');
                         }
                       }}
-                      onDownloadPdf={() => notify(`Downloaded ${exportResumePdf(state.resume, activePacket)}`)}
-                      onDownloadDocx={() => notify(`Downloaded ${exportResumeDocx(state.resume, activePacket)}`)}
                       onClose={() => setFinalTextEditMode(false)}
                     />
                   ) : (

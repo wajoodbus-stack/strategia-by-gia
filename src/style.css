@@ -881,8 +881,157 @@ td { padding: 13px 15px; border-bottom: 1px solid #f0e8df; vertical-align: top; 
   .lock-card { padding: 22px 18px; }
 }
 
+/* Direct Real-Time Inline Resume Paper Editing & Drag/Arrow Bullet Reordering */
+.ats-editable {
+  border-radius: 4px;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+  cursor: text;
+}
+.ats-editable:hover {
+  background: rgba(143, 61, 86, 0.06);
+  box-shadow: 0 0 0 1px rgba(143, 61, 86, 0.22);
+}
+.ats-editable:focus {
+  outline: none;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.ats-editable:empty::before {
+  content: attr(data-placeholder);
+  color: #9ca3af;
+  font-style: italic;
+}
+.ats-bullet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 2px 3px;
+  border-radius: 5px;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+.ats-bullet-row:hover,
+.ats-bullet-row:focus-within {
+  background: rgba(143, 61, 86, 0.045);
+}
+.ats-drag-handle {
+  color: #9ca3af;
+  cursor: grab;
+  display: inline-flex;
+  align-items: center;
+  padding-top: 2px;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: opacity 0.14s ease, color 0.14s ease;
+}
+.ats-bullet-row:hover .ats-drag-handle,
+.ats-bullet-row:focus-within .ats-drag-handle {
+  opacity: 1;
+  color: var(--accent);
+}
+.ats-bullet-dot {
+  flex-shrink: 0;
+  padding-top: 1px;
+  color: #181C24;
+  user-select: none;
+}
+.ats-bullet-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  opacity: 0.38;
+  transition: opacity 0.14s ease;
+}
+.ats-bullet-row:hover .ats-bullet-tools,
+.ats-bullet-row:focus-within .ats-bullet-tools {
+  opacity: 1;
+}
+.ats-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid #e2d7cc;
+  background: #ffffff;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.ats-mini-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.ats-mini-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+.ats-mini-del:hover:not(:disabled) {
+  border-color: var(--red-border);
+  color: var(--red-text);
+  background: var(--red-bg);
+}
+.ats-add-inline {
+  margin: 4px 0 2px 22px;
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.ats-add-inline:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+.reorder-drop-target {
+  box-shadow: 0 -2px 0 0 var(--accent), inset 0 0 0 1px rgba(143, 61, 86, 0.32) !important;
+  background: rgba(143, 61, 86, 0.08) !important;
+}
+.bullet-reorder-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex-shrink: 0;
+  align-items: center;
+}
+.bullet-reorder-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.bullet-reorder-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.bullet-reorder-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+@media (max-width: 768px) {
+  .ats-bullet-tools { opacity: 1; }
+  .ats-drag-handle { opacity: 0.9; }
+}
+
 @media print {
   body * { visibility: hidden; }
   #print-sheet-area, #print-sheet-area * { visibility: visible; }
   #print-sheet-area { position: absolute; left: 0; top: 0; width: 100%; background: #fff; padding: 16px; }
+  .no-print { display: none !important; }
 }
