@@ -292,6 +292,69 @@ try {
   const pkgJson = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
   const repoCleanOk = zeroModalCardDrift && pkgJson.name === 'strategia' && !fs.existsSync(path.resolve('supabase'));
 
+  // 7h. Step 1 Gia Auto-Updater: natural phrasing + "reduced ... down" fix + Official Job Posting Bullet Puller + Zero-Cloud guard
+  const naturalJobCmd = await giaEditor.processGiaResumeCommand({
+    message: 'Job title: Operations Manager, Company: Target, Start date: 03/2024. I reduced store shrinkage down by 31% across 4 departments.',
+    resume: sample.SAMPLE_RESUME,
+  });
+  const naturalJobOk =
+    naturalJobCmd?.intent === 'add_role' &&
+    naturalJobCmd?.proposedRole?.role === 'Operations Manager' &&
+    naturalJobCmd?.proposedRole?.company === 'Target' &&
+    /03\/2024/.test(naturalJobCmd?.proposedRole?.dates || '') &&
+    (naturalJobCmd?.proposedRole?.facts || []).some((f) => /31%/.test(f.text));
+
+  const sampleOfficialPosting = `
+Senior Product Operations Manager — Stripe
+What You'll Do
+- You will lead quarterly product launch readiness reviews across engineering, sales, and support teams.
+- Own executive KPI dashboards and weekly operational health reporting for leadership.
+- Build scalable rollout playbooks and gather structured customer feedback to inform roadmap priorities.
+- Partner with legal and risk stakeholders to resolve launch blockers before general availability.
+- Train cross-functional managers on new operational tooling and documentation standards.
+Qualifications
+- Bachelor's degree and 7+ years of relevant experience.
+- Base salary $180,000 - $210,000. Equal Opportunity Employer without regard to race.
+`;
+  const pulledRoleRes = await giaEditor.buildRoleWithOfficialPosting({
+    role: 'Senior Product Operations Manager',
+    company: 'Stripe',
+    startDate: 'March 2024',
+    isCurrent: true,
+    userTasks: 'Ran weekly executive launch syncs for 6 squads.',
+    postingText: sampleOfficialPosting,
+    resume: sample.SAMPLE_RESUME,
+  });
+  const pulledFacts = pulledRoleRes?.proposedRole?.facts || [];
+  const pulledAllText = pulledFacts.map((f) => f.text).join(' ');
+  const officialPostingPullOk =
+    pulledRoleRes?.intent === 'add_role' &&
+    pulledRoleRes?.postingMeta?.found === true &&
+    pulledFacts.length >= 4 &&
+    pulledFacts[0]?.source === 'user' &&
+    pulledFacts.some((f) => f.source === 'official_posting') &&
+    !/Equal Opportunity|Bachelor's degree|\$180,000/i.test(pulledAllText) &&
+    !/^You will /i.test(pulledAllText) &&
+    (pulledRoleRes?.extraPostingBullets || []).length >= 1;
+
+  privacyMod.setZeroCloudModeActive(true);
+  let zeroCloudPostingLookupBlocked = false;
+  try {
+    const zLookup = await giaEditor.buildRoleWithOfficialPosting({
+      role: 'Operations Manager',
+      company: 'Stripe',
+      startDate: 'March 2024',
+      isCurrent: true,
+      userTasks: 'Managed weekly team metrics.',
+      resume: sample.SAMPLE_RESUME,
+    });
+    zeroCloudPostingLookupBlocked = zLookup?.postingMeta?.zeroCloudSkipped === true && zLookup?.postingMeta?.found === false;
+  } finally {
+    privacyMod.setZeroCloudModeActive(false);
+  }
+
+  const giaUpdaterOk = naturalJobOk && officialPostingPullOk && zeroCloudPostingLookupBlocked;
+
   const stressRegressionsOk =
     vercelWildcardBlocked &&
     trailingDotBlocked &&
@@ -302,7 +365,8 @@ try {
     conciseParserOk &&
     editorialScrubOk &&
     leverageMathOk &&
-    repoCleanOk;
+    repoCleanOk &&
+    giaUpdaterOk;
 
   console.log(`Origin Lock (*.vercel.app blocked) & Trailing-Dot SSRF: ${vercelWildcardBlocked && trailingDotBlocked ? 'PASS' : 'FAIL'}`);
   console.log(`Client Job-URL Loopback & Zero-Cloud Guard: ${clientLoopbackBlocked && zeroCloudUrlBlocked ? 'PASS' : 'FAIL'}`);
@@ -311,6 +375,7 @@ try {
   console.log(`Compound-Verb Tense & Anti-AI Scrubber (synergies/testament): ${editorialScrubOk ? 'PASS' : 'FAIL'}`);
   console.log(`Leverage Audit Zero-Metric Threshold: ${leverageMathOk ? 'PASS' : 'FAIL'}`);
   console.log(`Zero modal-card Drift, package.json Brand & Orphan Cleanup: ${repoCleanOk ? 'PASS' : 'FAIL'}`);
+  console.log(`Step 1 Gia Updater & Official Job Posting Bullet Puller: ${giaUpdaterOk ? 'PASS' : 'FAIL'} (natural=${naturalJobOk}, officialPull=${officialPostingPullOk}, zeroCloud=${zeroCloudPostingLookupBlocked})`);
 
   const activeAvatarsOk =
     avatarFiles.length === 2 &&

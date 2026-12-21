@@ -12,6 +12,10 @@
 import { scrubAiGiveaways, callGeminiWithGrounding } from '../jobEngine.js';
 import { isCurrentRole, normalizeBulletEditorial } from '../editorialEngine.js';
 import { sanitizePromptInput } from './securityPrivacyAgent.js';
+import { extractFirstUrl, importJobFromUrl } from '../jobUrlFetcher.js';
+import { findOfficialJobPostingByCompanyTitle } from '../atsDirectory.js';
+import { isZeroCloudModeActive, sanitizeUserNoteForOpsec } from '../privacyShield.js';
+import { METRIC_REGEX, DEFAULT_GEMINI_MODEL } from '../constants.js';
 
 export function estimateResumePageCount(resume, packet = null) {
   const hidden = packet?.hiddenSections || {};
@@ -84,11 +88,39 @@ function formatFactId(num) {
   return `FACT-${String(num).padStart(2, '0')}`;
 }
 
-function splitDescriptionIntoBullets(rawDesc, isCurr) {
+function titleCaseClean(str = '') {
+  return String(str || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\b([a-z])([a-z]*)/g, (m, first, rest) => {
+      if (['of', 'and', 'for', 'to', 'in', 'at', 'the', 'a', 'an'].includes(m.toLowerCase())) return m.toLowerCase();
+      return first.toUpperCase() + rest;
+    })
+    .replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+
+function polishResumeBullet(rawText, dates, isCurr) {
+  const cleaned = String(rawText || '')
+    .replace(/^[-•*▪◦‣·\d.)\s]+/, '')
+    .replace(/^(?:in this role,?\s*|as\s+(?:a|an|the)\s+[^,]{2,40},\s*)?(?:you will|you'll|you’ll|the ideal candidate will|this role will|this position will|candidates? will|we are looking for someone to|will be responsible for|responsible for|duties include|responsibilities include|ability to|must be able to|i also|i mainly|i currently|i am responsible for|i was responsible for|i)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length < 10) return '';
+  const scrubbed = scrubAiGiveaways(cleaned, true);
+  const fixedObj = normalizeBulletEditorial(scrubbed, dates || (isCurr ? 'Present' : '2024'), isCurr);
+  const fixed = typeof fixedObj === 'string' ? fixedObj : fixedObj?.text || scrubbed;
+  return fixed.replace(/^[a-z]/, (c) => c.toUpperCase());
+}
+
+function splitDescriptionIntoBullets(rawDesc, isCurr, dates = '') {
   const clean = String(rawDesc || '')
-    .replace(/\b(?:i also|i mainly|my duties include|my job is to|i am responsible for|i was responsible for|what i do is|i currently)\b\s*/gi, '')
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\b(?:pull(?:ing)?\s+(?:the\s+)?rest\s+of\s+(?:the\s+)?bullets?.*|from\s+(?:the\s+)?official\s+job\s+posting.*)$/i, '')
+    .replace(/\b(?:i also|i mainly|my duties include|my job is to|i am responsible for|i was responsible for|what i do is|i currently|general info\s*:?|tasks?\s*:?|responsibilities\s*:?)\b\s*/gi, '')
     .replace(/(?:^|[.;\n]\s*)i\s+/gi, (m) => m.replace(/i\s+$/i, ''))
     .trim();
+
+  if (!clean || clean.length < 8) return [];
 
   // Split by newlines, semicolons, periods, or ", and " when long
   let chunks = clean
@@ -103,70 +135,193 @@ function splitDescriptionIntoBullets(rawDesc, isCurr) {
       .filter((s) => s.length >= 12);
   }
 
-  if (!chunks.length && rawDesc.trim().length >= 8) {
-    chunks = [rawDesc.trim().replace(/^i\s+/i, '')];
+  if (!chunks.length && clean.length >= 8) {
+    chunks = [clean.replace(/^i\s+/i, '')];
   }
 
-  return chunks.slice(0, 5).map((ch) => {
-    const scrubbed = scrubAiGiveaways(ch, true);
-    const fixedObj = normalizeBulletEditorial(scrubbed, isCurr ? 'Present' : '2024', isCurr);
-    const fixed = typeof fixedObj === 'string' ? fixedObj : fixedObj?.text || scrubbed;
-    return fixed.replace(/^[a-z]/, (c) => c.toUpperCase());
-  });
+  return chunks
+    .slice(0, 5)
+    .map((ch) => polishResumeBullet(ch, dates, isCurr))
+    .filter(Boolean);
+}
+
+// =========================================================================
+// OFFICIAL JOB POSTING RESPONSIBILITY EXTRACTOR
+// Pulls real day-to-day duties from an official job posting (skipping EEO,
+// benefits, pay range, degree/years qualifications, and company-intro fluff),
+// then converts each bullet to the candidate's exact tense with zero AI clichés.
+// =========================================================================
+const POSTING_RESP_HEADING_RX =
+  /^(?:#{1,4}\s*)?(?:key\s+|core\s+|primary\s+|essential\s+)?(?:responsibilities|duties|what you(?:'|’)?ll do|what you will do|in this role(?:,?\s*you will)?|your impact|day[- ]to[- ]day|how you(?:'|’)?ll contribute|the role|role overview|essential functions)\b/i;
+
+const POSTING_STOP_HEADING_RX =
+  /^(?:#{1,4}\s*)?(?:qualifications|requirements|minimum qualifications|basic qualifications|preferred qualifications|what we(?:'|’)?re looking for|who you are|about you|must have|nice to have|skills\s*(?:&|and)\s*experience|benefits|perks|compensation|salary|pay range|equal opportunity|eeo|diversity|about\s+(?:us|the company)|why join|how to apply)\b/i;
+
+const POSTING_BOILERPLATE_RX =
+  /\b(equal opportunity|eeo|affirmative action|without regard to race|reasonable accommodation|bachelor'?s degree|master'?s degree|phd|high school diploma|\d+\+?\s*years?\s+of\s+(?:relevant\s+|related\s+|proven\s+)?experience|authorized to work in|visa sponsorship|medical,?\s*dental|401\(k\)|paid time off|pto|base salary|pay range|\$\d{2,3},000|click apply|apply now|sign in to|privacy policy|cookie policy|background check|drug test|must be willing to travel \d+%)\b/i;
+
+export function extractResponsibilitiesFromPosting(postingText = '', dates = 'Present', isCurr = true, maxBullets = 8) {
+  const opsec = sanitizeUserNoteForOpsec(String(postingText || ''));
+  const rawLines = opsec.cleaned
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  if (!rawLines.length) return [];
+
+  let inRespSection = false;
+  let sawRespHeading = false;
+  let inStopSection = false;
+  const respCandidates = [];
+  const generalBulletCandidates = [];
+
+  for (const line of rawLines) {
+    const cleanHeading = line.replace(/^#{1,4}\s*|\*\*|[:]+$/g, '').trim();
+    if (cleanHeading.length <= 68 && POSTING_RESP_HEADING_RX.test(cleanHeading)) {
+      inRespSection = true;
+      sawRespHeading = true;
+      inStopSection = false;
+      continue;
+    }
+    if (cleanHeading.length <= 68 && POSTING_STOP_HEADING_RX.test(cleanHeading)) {
+      inRespSection = false;
+      inStopSection = true;
+      continue;
+    }
+
+    const isBulletLine = /^[-•*▪◦‣·]\s+|^\d+[.)]\s+/.test(line);
+    const stripped = line.replace(/^[-•*▪◦‣·]\s+|^\d+[.)]\s+|\*\*/g, '').trim();
+    if (stripped.length < 22 || stripped.length > 260) continue;
+    if (POSTING_BOILERPLATE_RX.test(stripped)) continue;
+    if (/^(?:location|department|employment type|workplace type|posted|job id)\s*:/i.test(stripped)) continue;
+
+    if (inRespSection) {
+      respCandidates.push(stripped);
+    } else if (!inStopSection && isBulletLine) {
+      generalBulletCandidates.push(stripped);
+    }
+  }
+
+  let pool = sawRespHeading && respCandidates.length >= 2 ? respCandidates : generalBulletCandidates;
+
+  // Fallback for prose-style postings without explicit markdown bullet characters
+  if (pool.length < 2) {
+    const proseSentences = opsec.cleaned
+      .split(/(?<=[.!?])\s+|\n+/)
+      .map((s) => s.replace(/^[-•*▪◦‣·]\s+|\*\*/g, '').trim())
+      .filter(
+        (s) =>
+          s.length >= 30 &&
+          s.length <= 230 &&
+          !POSTING_BOILERPLATE_RX.test(s) &&
+          /\b(lead|manage|own|build|develop|coordinate|partner|drive|deliver|design|oversee|support|analyze|execute|maintain|collaborate|create|implement|optimize|plan|track|report|review|operate|direct|scale|streamline)\b/i.test(
+            s
+          )
+      );
+    pool = [...pool, ...proseSentences];
+  }
+
+  const seen = new Set();
+  const out = [];
+  for (const raw of pool) {
+    const polished = polishResumeBullet(raw, dates, isCurr);
+    if (!polished || polished.length < 18) continue;
+    const key = polished.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 60);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(polished);
+    if (out.length >= maxBullets) break;
+  }
+  return out;
 }
 
 function parseAddRoleDeterministically(message, resume) {
-  const text = String(message || '').trim();
+  const url = extractFirstUrl(message);
+  const textNoUrl = String(message || '').replace(/https?:\/\/\S+/gi, ' ').replace(/\s+/g, ' ').trim();
+  const text = textNoUrl;
 
-  // Extract company ("at Acme Corp", "for Stripe", "with Google")
-  const compMatch = text.match(/\b(?:at|for|with|company(?:\s+is|\s*:)?)\s+([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})/);
-  const company = compMatch ? compMatch[1].replace(/\b(in|from|since|starting|where|doing|as)\b.*$/i, '').trim() : 'New Employer';
+  // 1. Extract structured OR conversational Role Title
+  const explicitTitleMatch =
+    text.match(/\b(?:job\s+title|title|role|position)\s*(?::|\s+is|\s+was)\s*([A-Za-z][A-Za-z0-9/& .'-]{2,54}?)(?=\s*(?:,|;|\.|at\s+|company\b|start(?:ed|ing)?\b|from\b|since\b|in\s+|$))/i) ||
+    text.match(/\b(?:as\s+(?:a|an)\s+|as\s+|i\s+(?:am|was)\s+(?:a|an)\s+|working\s+as\s+(?:a|an)?\s*)([A-Za-z][A-Za-z0-9/& -]{2,52}?)(?=\s+(?:at|for|with|in|from|since|starting|started|where|,|\.|$))/i) ||
+    text.match(/\badd\s+(?:my\s+)?(?:new\s+)?(?:job|role|position)\s+([A-Za-z][A-Za-z0-9/& -]{2,48}?)(?=\s+(?:at|for|with|in|from|since|starting|started|,|\.|$))/i) ||
+    text.match(/^([A-Za-z][A-Za-z0-9/& -]{2,52}?)\s+at\s+[A-Za-z0-9]/i);
 
-  // Extract role title ("as a Senior Product Manager", "job as Operations Lead", "role: Data Analyst")
-  const roleMatch =
-    text.match(/\b(?:as\s+(?:a|an)\s+|as\s+|role(?:\s+is|\s*:)?\s+|position(?:\s+is|\s*:)?\s+|title(?:\s+is|\s*:)?\s+)([A-Za-z][A-Za-z0-9/& -]{2,48}?)(?=\s+(?:at|for|with|in|from|since|starting|where|,|\.|$))/i) ||
-    text.match(/\badd\s+(?:my\s+)?(?:new\s+)?(?:job|role|position)\s+([A-Za-z][A-Za-z0-9/& -]{2,45}?)(?=\s+(?:at|for|in|from|since|starting|,|\.|$))/i);
-  const role = roleMatch
-    ? roleMatch[1]
-        .trim()
-        .replace(/^(?:as\s+(?:a|an)\s+|as\s+|a\s+|an\s+)/i, '')
-        .trim()
-        .replace(/\b\w/g, (c) => c.toUpperCase())
+  const role = explicitTitleMatch
+    ? titleCaseClean(
+        explicitTitleMatch[1]
+          .trim()
+          .replace(/^(?:as\s+(?:a|an)\s+|as\s+|a\s+|an\s+|my\s+(?:new\s+|current\s+)?(?:job|role|position)\s+(?:as\s+)?)/i, '')
+      )
     : 'Specialist / Manager';
 
-  // Extract location ("in Austin, TX", "in Remote", "based in Seattle, WA")
-  const locMatch = text.match(/\b(?:in|based in|located in)\s+(Remote|Hybrid|[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?(?:,\s*[A-Z]{2})?)/);
-  const location = locMatch ? locMatch[1].trim() : 'Remote / United States';
+  // 2. Extract structured OR conversational Company (case-insensitive!)
+  const explicitCompMatch =
+    text.match(/\bcompany\s*(?::|\s+is|\s+was)\s*([A-Za-z0-9][A-Za-z0-9&.'-]*(?:\s+[A-Za-z0-9&.'-]*){0,3})(?=\s*(?:,|;|\.|start|from|since|in\s+|where|doing|tasks|general|$))/i) ||
+    text.match(/\b(?:at|for|with|joined)\s+([A-Za-z0-9][A-Za-z0-9&.'-]*(?:\s+[A-Za-z0-9&.'-]*){0,3})(?=\s*(?:,|;|\.|in\s+|from\s+|since\s+|start(?:ed|ing)?\s+|where\s+|doing\s+|as\s+|—|-|\(|$))/i);
 
-  // Extract dates ("starting March 2025", "from Jan 2023 to Feb 2025", "since 2024", "2022 - 2024")
-  const dateRangeMatch =
-    text.match(/\b(?:from|between)\s+([A-Z][a-z]{2,8}\s+\d{4}|\d{4})\s*(?:to|-|–|through|until)\s*(Present|Current|[A-Z][a-z]{2,8}\s+\d{4}|\d{4})/i) ||
-    text.match(/\b([A-Z][a-z]{2,8}\s+\d{4}|\d{4})\s*(?:-|–|to)\s*(Present|Current|[A-Z][a-z]{2,8}\s+\d{4}|\d{4})\b/i);
-  const startOnlyMatch = text.match(/\b(?:started|starting|since|began|joined(?:\s+in)?)\s+([A-Z][a-z]{2,8}\s+\d{4}|\d{4})/i);
+  const rawCompany = explicitCompMatch
+    ? explicitCompMatch[1]
+        .replace(/\b(in|from|since|starting|started|where|doing|as|and|tasks?|general|start\s+date)\b.*$/i, '')
+        .trim()
+    : '';
+  const company = rawCompany && rawCompany.length >= 2 ? titleCaseClean(rawCompany) : 'New Employer';
+
+  // 3. Extract optional Location
+  const locMatch =
+    text.match(/\blocation\s*(?::|\s+is)\s*(Remote|Hybrid|[A-Za-z]+(?:\s+[A-Za-z]+)?(?:,\s*[A-Za-z]{2})?)/i) ||
+    text.match(/\b(?:in|based in|located in)\s+(Remote|Hybrid|[A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+)?(?:,\s*[A-Z]{2})?)/);
+  const location = locMatch ? locMatch[1].trim() : '';
+
+  // 4. Extract Dates (supports March 2024, Mar 2024, Sept 2023, 03/2024, 2023 - Present, Start date: ...)
+  const dateTok = '(?:(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?\\s+\\d{4}|\\d{1,2}\\/\\d{4}|\\d{4})';
+  const dateRangeRx = new RegExp(`\\b(?:from|between|dates?\\s*:?)?\\s*(${dateTok})\\s*(?:to|-|–|through|until)\\s*(Present|Current|Now|${dateTok})\\b`, 'i');
+  const startOnlyRx = new RegExp(`\\b(?:start(?:ed|ing)?(?:\\s+date)?\\s*(?::|in|on)?|since|began|joined(?:\\s+in)?)\\s*(${dateTok})\\b`, 'i');
+
+  const dateRangeMatch = text.match(dateRangeRx);
+  const startOnlyMatch = text.match(startOnlyRx);
 
   let dates = '2025 – Present';
   if (dateRangeMatch) {
-    dates = `${dateRangeMatch[1]} – ${/current|present/i.test(dateRangeMatch[2]) ? 'Present' : dateRangeMatch[2]}`;
+    dates = `${dateRangeMatch[1]} – ${/current|present|now/i.test(dateRangeMatch[2]) ? 'Present' : dateRangeMatch[2]}`;
   } else if (startOnlyMatch) {
     dates = `${startOnlyMatch[1]} – Present`;
   }
   const isCurrent = isCurrentRole(dates);
 
-  // Preserve leading action verb! Only strip introductory phrases like "where I", "what I do", "responsibilities include"
-  const introSplit =
-    text.match(/(?:where i|what i do is|responsibilities include|duties include|doing)\s+(.+)$/i) ||
+  // 5. Extract ONLY the user's real tasks/notes (never dump "Add my new job as PM at Stripe" into bullet #1!)
+  const taskSectionMatch =
+    text.match(/\b(?:tasks?|responsibilities|duties|general\s+info|what\s+i\s+do(?:\s+is)?|where\s+i|i\s+handle|i\s+work\s+on)\s*(?::|-)?\s*(.+)$/i) ||
     text.match(/\.\s+(.+)$/);
-  const verbSplit = text.match(/\bi\s+((?:led|lead|manage|managed|built|build|handle|handled|run|ran|coordinate|coordinated|work|worked|oversee|oversaw|own|owned|launched|launch|reduced|reduce|cut|grew|grow|drove|drive)\s+.+)$/i);
-  const rawDesc = introSplit ? introSplit[1] : verbSplit ? verbSplit[1] : text;
-  const bullets = splitDescriptionIntoBullets(rawDesc, isCurrent);
+  const verbSplit = text.match(
+    /\bi\s+((?:led|lead|manage|managed|built|build|handle|handled|run|ran|coordinate|coordinated|work|worked|oversee|oversaw|own|owned|launched|launch|reduced|reduce|cut|grew|grow|drove|drive|support|supported|create|created|prepare|prepared|track|tracked|analyze|analyzed|partner|partnered)\s+.+)$/i
+  );
 
+  let rawDesc = '';
+  if (taskSectionMatch) {
+    rawDesc = taskSectionMatch[1];
+  } else if (verbSplit) {
+    rawDesc = verbSplit[1];
+  } else {
+    // Strip leading metadata header clause before first comma/semicolon/colon if present
+    const afterMeta = text
+      .replace(/^.*?(?:start(?:ed|ing)?(?:\s+date)?\s*(?::|in|on)?\s*\S+(?:\s+\d{4})?|present|current|\d{4})\s*[,;:\-.]?\s*/i, '')
+      .trim();
+    if (afterMeta && afterMeta.length >= 14 && afterMeta.toLowerCase() !== text.toLowerCase()) {
+      rawDesc = afterMeta;
+    }
+  }
+
+  const bullets = splitDescriptionIntoBullets(rawDesc, isCurrent, dates);
   const nextIdx = getNextFactIndex(resume);
   const facts = bullets.map((b, i) => ({
     id: formatFactId(nextIdx + i),
     text: b,
+    source: 'user',
   }));
 
-  const hasMetrics = facts.some((f) => /\d+%|\$\d|\b\d+\s*(?:hours?|hrs?|days?|weeks?|months?|years?|teams?|people|clients?)\b|\b\d{2,}\b|\b\d+\+/i.test(f.text));
+  const hasMetrics = facts.some((f) => METRIC_REGEX.test(f.text));
 
   return {
     roleId: `role-${Date.now()}`,
@@ -177,6 +332,226 @@ function parseAddRoleDeterministically(message, resume) {
     isCurrent,
     facts,
     hasMetrics,
+    postingUrl: url,
+    rawTasks: rawDesc,
+  };
+}
+
+export async function buildRoleWithOfficialPosting({
+  role = '',
+  company = '',
+  location = '',
+  startDate = '',
+  endDate = 'Present',
+  isCurrent = true,
+  userTasks = '',
+  postingUrl = '',
+  postingText = '',
+  resume = null,
+  apiKey = '',
+  model = DEFAULT_GEMINI_MODEL,
+  uid = '',
+  autoLookupPosting = true,
+}) {
+  const combinedRaw = [role, company, location, startDate, endDate, userTasks, postingText].join('\n');
+  const opsecCheck = sanitizeUserNoteForOpsec(sanitizePromptInput(combinedRaw));
+  const cleanTasks = sanitizeUserNoteForOpsec(sanitizePromptInput(userTasks).slice(0, 1800)).cleaned;
+  const cleanPostingText = sanitizeUserNoteForOpsec(sanitizePromptInput(postingText).slice(0, 6000)).cleaned;
+  const cleanUrl = extractFirstUrl(postingUrl);
+
+  const cleanRole = titleCaseClean(sanitizePromptInput(role).slice(0, 90)) || 'Specialist / Manager';
+  const cleanCompany = titleCaseClean(sanitizePromptInput(company).slice(0, 90)) || 'New Employer';
+  const cleanLocation = sanitizePromptInput(location).slice(0, 80).trim();
+  const cleanStart = sanitizePromptInput(startDate).slice(0, 40).trim() || '2025';
+  const cleanEnd = isCurrent ? 'Present' : (sanitizePromptInput(endDate).slice(0, 40).trim() || 'Present');
+  const dates = `${cleanStart} – ${cleanEnd}`;
+  const curr = Boolean(isCurrent || isCurrentRole(dates));
+
+  // 1. Convert user's own typed notes/tasks first
+  const userBullets = splitDescriptionIntoBullets(cleanTasks, curr, dates);
+
+  // 2. Pull official job posting text (Priority: Pasted Posting Text -> Posting URL -> Auto Official Company ATS Board Lookup)
+  let resolvedPostingText = cleanPostingText;
+  let postingMeta = {
+    found: false,
+    sourceLabel: '',
+    matchedTitle: '',
+    applyUrl: cleanUrl || '',
+    zeroCloudSkipped: false,
+    note: '',
+  };
+
+  if (resolvedPostingText.length >= 60) {
+    postingMeta = {
+      found: true,
+      sourceLabel: 'Pasted Official Job Posting',
+      matchedTitle: cleanRole,
+      applyUrl: cleanUrl || '',
+      zeroCloudSkipped: false,
+      note: 'Pulled responsibilities directly from your pasted job posting.',
+    };
+  } else if (cleanUrl) {
+    if (isZeroCloudModeActive()) {
+      postingMeta.zeroCloudSkipped = true;
+      postingMeta.note = 'Zero-Cloud Local Mode is ON, so external link fetching was skipped. Paste the posting text directly to pull bullets 100% locally.';
+    } else {
+      const fetched = await importJobFromUrl(cleanUrl);
+      if (fetched?.ok && fetched.job?.description) {
+        resolvedPostingText = fetched.job.description;
+        postingMeta = {
+          found: true,
+          sourceLabel: fetched.job.source || 'Official Job Posting URL',
+          matchedTitle: fetched.job.title || cleanRole,
+          applyUrl: fetched.job.applyUrl || cleanUrl,
+          zeroCloudSkipped: false,
+          note: `Pulled responsibilities from ${fetched.job.source || 'the official posting link'}.`,
+        };
+      } else {
+        postingMeta.note =
+          fetched?.error ||
+          'That job portal blocked automated reading (often a login wall like LinkedIn/Workday). Paste the posting text directly to pull its bullets.';
+      }
+    }
+  } else if (autoLookupPosting && cleanCompany !== 'New Employer') {
+    if (isZeroCloudModeActive()) {
+      postingMeta.zeroCloudSkipped = true;
+      postingMeta.note = 'Zero-Cloud Local Mode is ON, so automatic employer career-board lookup was skipped. Paste the job posting text to pull bullets locally.';
+    } else {
+      const atsFound = await findOfficialJobPostingByCompanyTitle(cleanCompany, cleanRole);
+      if (atsFound?.ok && atsFound.description) {
+        resolvedPostingText = atsFound.description;
+        postingMeta = {
+          found: true,
+          sourceLabel: atsFound.source || `${cleanCompany} Official Career Portal`,
+          matchedTitle: atsFound.title || cleanRole,
+          applyUrl: atsFound.applyUrl || '',
+          zeroCloudSkipped: false,
+          note: `Matched live official posting "${atsFound.title}" on ${atsFound.source}.`,
+        };
+      } else {
+        postingMeta.note =
+          atsFound?.error ||
+          `Could not find an open public posting for "${cleanRole}" on ${cleanCompany}'s direct ATS board — paste the job link or description to pull bullets from it.`;
+      }
+    }
+  }
+
+  // 3. Extract clean responsibility bullets from the official job posting
+  let postingBullets = resolvedPostingText
+    ? extractResponsibilitiesFromPosting(resolvedPostingText, dates, curr, 8)
+    : [];
+
+  // Optional Gemini refinement when user has an active key and Zero-Cloud Mode is OFF
+  if (apiKey && !isZeroCloudModeActive() && (userBullets.length || postingBullets.length)) {
+    const prompt = `You are Gia, an executive resume writer inside StrateGia.
+Draft clean, human, ${curr ? 'present-tense' : 'past-tense'} resume bullets for "${cleanRole}" at "${cleanCompany}" (${dates}).
+RULES:
+1. Keep the user's OWN tasks first (do NOT invent metrics, numbers, tools, or achievements not stated).
+2. Convert the official job posting responsibilities below into crisp, realistic resume bullets (still zero invented numbers/metrics, zero em-dashes, zero AI clichés like delve/spearheaded/leverage/synergy/dynamic/orchestrated/results-driven).
+
+USER'S OWN TASKS:
+${cleanTasks || '(none typed)'}
+
+OFFICIAL JOB POSTING EXCERPT:
+${resolvedPostingText.slice(0, 2600) || '(none found)'}
+
+Return ONLY valid JSON:
+{
+  "userBullets": ["Polished user task bullet 1"],
+  "postingBullets": ["Pulled official posting bullet 1", "Pulled official posting bullet 2", "Pulled official posting bullet 3", "Pulled official posting bullet 4"]
+}`;
+    try {
+      const aiRes = await callGeminiWithGrounding(prompt, apiKey, {
+        preferredModel: model,
+        useGoogleSearch: false,
+        expectJson: true,
+        uid,
+      });
+      if (Array.isArray(aiRes.parsed?.userBullets) && aiRes.parsed.userBullets.length && cleanTasks) {
+        const refinedUser = aiRes.parsed.userBullets
+          .slice(0, 4)
+          .map((b) => polishResumeBullet(b, dates, curr))
+          .filter(Boolean);
+        if (refinedUser.length) {
+          userBullets.splice(0, userBullets.length, ...refinedUser);
+        }
+      }
+      if (Array.isArray(aiRes.parsed?.postingBullets) && aiRes.parsed.postingBullets.length && resolvedPostingText) {
+        const refinedPosting = aiRes.parsed.postingBullets
+          .slice(0, 6)
+          .map((b) => polishResumeBullet(b, dates, curr))
+          .filter(Boolean);
+        if (refinedPosting.length) {
+          postingBullets = refinedPosting;
+        }
+      }
+    } catch (err) {
+      if (err?.code === 'DAILY_QUOTA_EXCEEDED') throw err;
+    }
+  }
+
+  // Deduplicate posting bullets against user's own bullets
+  const seenKeys = new Set(userBullets.map((b) => b.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 45)));
+  const uniquePostingBullets = postingBullets.filter((b) => {
+    const k = b.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().slice(0, 45);
+    if (seenKeys.has(k)) return false;
+    seenKeys.add(k);
+    return true;
+  });
+
+  // Combine: ALL user's own bullets + up to 4 pulled official posting bullets added right away (with extra pulled bullets available to toggle on!)
+  const maxPostingInitial = Math.max(2, 5 - userBullets.length);
+  const initialPosting = uniquePostingBullets.slice(0, maxPostingInitial);
+  const extraPostingBullets = uniquePostingBullets.slice(maxPostingInitial, maxPostingInitial + 4);
+
+  const nextIdx = getNextFactIndex(resume);
+  const combinedFacts = [
+    ...userBullets.map((text) => ({ text, source: 'user' })),
+    ...initialPosting.map((text) => ({ text, source: 'official_posting' })),
+  ].map((item, idx) => ({
+    id: formatFactId(nextIdx + idx),
+    text: item.text,
+    source: item.source,
+  }));
+
+  // If neither user tasks nor posting bullets existed, leave a clean empty facts array with clear guidance (zero fabricated placeholder text!)
+  const roleId = `role-${Date.now()}`;
+  const proposedRole = {
+    id: roleId,
+    role: cleanRole,
+    company: cleanCompany,
+    location: cleanLocation,
+    dates,
+    isCurrent: curr,
+    facts: combinedFacts,
+    officialPostingSource: postingMeta.found ? postingMeta.sourceLabel : '',
+    officialPostingUrl: postingMeta.applyUrl || '',
+  };
+
+  const hasMetrics = combinedFacts.some((f) => METRIC_REGEX.test(f.text));
+  let reply = `Added "${cleanRole}" at ${cleanCompany} (${dates}${cleanLocation ? `, ${cleanLocation}` : ''}) to your Master Profile!`;
+  if (postingMeta.found && initialPosting.length > 0) {
+    reply += `\n\nI combined ${userBullets.length} bullet${userBullets.length === 1 ? '' : 's'} from your notes with ${initialPosting.length} responsibility bullet${initialPosting.length === 1 ? '' : 's'} pulled from ${postingMeta.sourceLabel} (all converted to ${curr ? 'present tense' : 'past tense'} with zero AI buzzwords). Review the checklist below to uncheck anything you did not do, or click any bullet to edit.`;
+  } else if (userBullets.length > 0) {
+    reply += ` Included ${userBullets.length} clean ${curr ? 'present-tense' : 'past-tense'} bullet${userBullets.length === 1 ? '' : 's'} from your notes.`;
+    if (postingMeta.note) reply += `\n\nOfficial Posting Note: ${postingMeta.note}`;
+  } else {
+    reply += `\n\n${postingMeta.note || 'No bullets were typed or pulled from an official posting yet.'} Paste the official job posting link or description in the "Add Job + Pull from Posting" tab (or type a quick sentence about what you did) and I will fill in the bullets right away!`;
+  }
+  if (!hasMetrics && combinedFacts.length > 0) {
+    reply += '\n\nResume-writer tip: adding even 1 real number (team size, volume, or % saved) makes this role stand out immediately.';
+  }
+  if (opsecCheck.triggered && opsecCheck.privacyNotice) {
+    reply += `\n\nPrivacy Shield Note: ${opsecCheck.privacyNotice}`;
+  }
+
+  return {
+    intent: 'add_role',
+    proposedRole,
+    extraPostingBullets,
+    postingMeta,
+    privacyNotice: opsecCheck.triggered ? opsecCheck.privacyNotice : '',
+    reply,
   };
 }
 
@@ -626,21 +1001,21 @@ function buildMergeRolesAction(message, resume, lastAddedRoleId = '') {
   };
 }
 
-import { sanitizeUserNoteForOpsec } from '../privacyShield.js';
-
 export async function processGiaResumeCommand({
   message,
   resume,
   lastAddedRoleId = '',
   apiKey = '',
-  model = 'gemini-2.5-flash-lite',
+  model = DEFAULT_GEMINI_MODEL,
   uid = '',
 }) {
-  const opsec = sanitizeUserNoteForOpsec(sanitizePromptInput(message).slice(0, 1800));
+  const rawMessage = sanitizePromptInput(message).slice(0, 3500);
+  const embeddedUrl = extractFirstUrl(rawMessage);
+  const opsec = sanitizeUserNoteForOpsec(rawMessage);
   const clean = opsec.cleaned;
   const low = clean.toLowerCase();
   const attachPrivacyNote = (result) =>
-    opsec.triggered && result
+    opsec.triggered && result && !result.privacyNotice
       ? {
           ...result,
           privacyNotice: opsec.privacyNotice,
@@ -648,24 +1023,48 @@ export async function processGiaResumeCommand({
         }
       : result;
 
-  // 1. Page-trimming / shortening intent
-  if (/\b(cut|trim|shorten|reduce|fit|shrink|condense|get)\b.*\b(1\s*page|one\s*page|2\s*pages?|two\s*pages?|page|pages|shorter|down)\b|\btoo long\b/i.test(low)) {
+  // Detect explicit new-role signals EARLY so they are NEVER hijacked by trim_pages, merge_roles, or add_bullets_to_role
+  const hasExplicitNewRoleSignal =
+    /\b(new job|new role|new position|started working|started at|start date|job title\s*:|company\s*:|i work at|i worked at|i am a\s+[a-z]+\s+at|i was a\s+[a-z]+\s+at|working as\s+(?:a|an)?|my current (?:job|role|position) is|joined\s+[a-z]|put my job|add my (?:new |current |latest |recent )?(?:job|role|position)|add (?:a |an )?(?:job|role|position))\b/i.test(
+      low
+    ) ||
+    Boolean(embeddedUrl && /\b(start|since|from|present|\d{4}|job|role|title|company|add)\b/i.test(low)) ||
+    /^[a-z][a-z0-9/& -]{2,48}\s+at\s+[a-z0-9][a-z0-9&.' -]{1,35}\b.*(?:\b(?:start(?:ed|ing)?|since|from|\d{4}|present)\b)/i.test(clean);
+
+  // 1. Page-trimming / shortening intent (ONLY when talking about resume page length — NEVER "reduced shrinkage down by 31%"!)
+  if (
+    !hasExplicitNewRoleSignal &&
+    (/\b(cut|trim|shorten|reduce|fit|shrink|condense|get)\b.*\b(1\s*page|one\s*page|2\s*pages?|two\s*pages?|pages?\b|resume\s+(?:down|shorter)|shorter\s+resume)\b/i.test(low) ||
+      /\bresume\s+is\s+too\s+long\b/i.test(low))
+  ) {
     const targetPages = /\b(2|two)\s*pages?\b/i.test(low) ? 2 : 1;
     return buildSmartPageTrimPlan(targetPages, resume);
   }
 
-  // 2. Combine / Merge two roles intent (fixes duplicate entries cleanly!)
-  if (/\b(combine|merge|consolidate|join|fold)\b/i.test(low) && !/\b(skill|skills|summary)\b/i.test(low)) {
+  // 2. Combine / Merge two roles intent (explicit role merging only — never hijacks "joined")
+  if (
+    !hasExplicitNewRoleSignal &&
+    /\b(combine|merge|consolidate)\b/i.test(low) &&
+    /\b(job|jobs|role|roles|position|positions|two|both|duplicate|entries|entry|them)\b/i.test(low) &&
+    !/\b(skill|skills|summary)\b/i.test(low)
+  ) {
     return buildMergeRolesAction(clean, resume, lastAddedRoleId);
   }
 
   // 3. Removal / deletion intent -> ALWAYS run Smart Resume-Writer Advisory first!
-  if (/\b(remove|delete|drop|take off|get rid of|cut out|omit)\b/i.test(low)) {
+  if (
+    !hasExplicitNewRoleSignal &&
+    /\b(remove|delete|drop|take off|get rid of|cut out|omit)\b/i.test(low)
+  ) {
     return buildSmartRemovalAdvice(clean, resume);
   }
 
   // 4. Add Skills / Certifications intent
-  if (/\b(add|include|put)\b.*\b(skill|skills|tool|tools|certification|certifications|cert|credential)\b/i.test(low) && !/\b(job|role|position|worked|working|company|bullet|bullets)\b/i.test(low)) {
+  if (
+    !hasExplicitNewRoleSignal &&
+    /\b(add|include|put)\b.*\b(skill|skills|tool|tools|certification|certifications|cert|credential)\b/i.test(low) &&
+    !/\b(job|role|position|worked|working|company|bullet|bullets)\b/i.test(low)
+  ) {
     const isCert = /\b(certification|certifications|cert|credential|license)\b/i.test(low);
     const itemsMatch = clean.match(/(?:add|include|put)\s+(?:my\s+)?(?:skills?|tools?|certifications?|certs?)?\s*(?::|\s+)?(.+?)(?:\s+to\s+my|\s+on\s+my|$)/i);
     const rawItems = (itemsMatch ? itemsMatch[1] : clean)
@@ -675,22 +1074,23 @@ export async function processGiaResumeCommand({
       .filter((s) => s.length >= 2 && s.length <= 65);
 
     if (rawItems.length) {
-      return {
+      return attachPrivacyNote({
         intent: isCert ? 'add_certifications' : 'add_skills',
         items: rawItems,
         reply: isCert
           ? `Love it! I added ${rawItems.join(', ')} to your verified Certifications & Credentials so ATS scanners spot them right away.`
           : `Done! I added ${rawItems.join(', ')} to your verified Technical & Domain Skills — this immediately improves your live job matches in Step 3.`,
-      };
+      });
     }
   }
 
-  // 5. Add Bullets / Accomplishments TO AN EXISTING JOB (MUST check BEFORE add_role so we NEVER spawn a duplicate job!)
+  // 5. Add Bullets / Accomplishments TO AN EXISTING JOB (NEVER hijack explicit new-job prompts!)
   const mentionsExistingCompany = (resume?.experience || []).some((r) => {
     const comp = String(r.company || '').trim().toLowerCase();
     return comp.length >= 3 && !isGenericPlaceholder(comp) && low.includes(comp);
   });
   const isAddBulletsToExisting =
+    !hasExplicitNewRoleSignal &&
     (resume?.experience || []).length > 0 &&
     (
       /\b(add|append|include|put|insert|attach|update)\b.*\b(bullet|bullets|bullet points?|points?|accomplishments?|wins?|lines?|duties|responsibilities)\b/i.test(low) ||
@@ -715,7 +1115,7 @@ export async function processGiaResumeCommand({
     const nextIdx = getNextFactIndex(resume);
     let newFacts = [];
 
-    if (apiKey) {
+    if (apiKey && !isZeroCloudModeActive()) {
       const prompt = `You are Gia, an executive resume writer inside StrateGia.
 The user wants to ADD new bullet point(s) to their EXISTING role: "${targetRole.role}" at "${targetRole.company}" (${targetRole.dates}, ${curr ? 'present tense' : 'past tense'}).
 STRICT TRUTH RULE: Convert ONLY the accomplishments they mentioned into 1-4 crisp, natural, executive resume bullets. NEVER invent numbers or tools. Zero em-dashes, zero AI clichés.
@@ -741,6 +1141,7 @@ Return ONLY valid JSON:
             return {
               id: formatFactId(nextIdx + i),
               text: typeof normObj === 'string' ? normObj : normObj?.text || scrubAiGiveaways(b, true),
+              source: 'user',
             };
           });
         }
@@ -750,10 +1151,11 @@ Return ONLY valid JSON:
     }
 
     if (!newFacts.length) {
-      const bullets = splitDescriptionIntoBullets(payload, curr);
+      const bullets = splitDescriptionIntoBullets(payload, curr, targetRole.dates);
       newFacts = bullets.map((b, i) => ({
         id: formatFactId(nextIdx + i),
         text: b,
+        source: 'user',
       }));
     }
 
@@ -769,20 +1171,50 @@ Return ONLY valid JSON:
       facts: [...(targetRole.facts || []), ...newFacts],
     };
 
-    return {
+    return attachPrivacyNote({
       intent: 'add_bullets_to_role',
       targetRoleId: targetRole.id,
       targetRoleIndex: targetIdx,
       addedFacts: newFacts,
       updatedRole,
       reply: `Added ${newFacts.length} new ${curr ? 'present-tense' : 'past-tense'} bullet${newFacts.length > 1 ? 's' : ''} directly to "${targetRole.role}" at ${targetRole.company} (no duplicate job created!).`,
-    };
+    });
   }
 
-  // 6. Add a New Job / Role intent
-  if (/\b(add|new job|new role|new position|started working|i work at|i worked at|joined|put my job|update my resume with)\b/i.test(low)) {
-    // Try Gemini extraction when available for even richer phrasing (still strictly zero-fabrication!)
-    if (apiKey) {
+  // 6. Add a New Job / Role intent (supports natural English, structured fields, AND automatic official job posting bullet pulling!)
+  if (
+    hasExplicitNewRoleSignal ||
+    /\b(add|new job|new role|new position|started working|i work at|i worked at|joined|put my job|update my resume with|pull.*bullets?.*posting)\b/i.test(low)
+  ) {
+    const parsed = parseAddRoleDeterministically(clean, resume);
+    const wantsOfficialPosting =
+      Boolean(embeddedUrl) ||
+      /\b(official\s+(?:job\s+)?posting|job\s+posting|job\s+description|pull\s+(?:the\s+)?rest|fill\s+in\s+(?:the\s+)?rest|career\s+(?:page|site|board))\b/i.test(low) ||
+      parsed.facts.length < 2;
+
+    if (wantsOfficialPosting && (parsed.company !== 'New Employer' || embeddedUrl)) {
+      const dateParts = String(parsed.dates || '2025 – Present').split(/\s*[–-]\s*/);
+      const result = await buildRoleWithOfficialPosting({
+        role: parsed.role,
+        company: parsed.company,
+        location: parsed.location,
+        startDate: dateParts[0] || '2025',
+        endDate: dateParts[1] || 'Present',
+        isCurrent: parsed.isCurrent,
+        userTasks: parsed.rawTasks || '',
+        postingUrl: embeddedUrl || '',
+        postingText: '',
+        resume,
+        apiKey,
+        model,
+        uid,
+        autoLookupPosting: true,
+      });
+      return attachPrivacyNote(result);
+    }
+
+    // Standard conversational add_role when user already gave rich bullets & did not request posting lookup
+    if (apiKey && !isZeroCloudModeActive()) {
       const prompt = `You are Gia, a warm, sharp executive resume writer inside StrateGia.
 The user wants to add a new job to their resume based on their description below.
 STRICT TRUTH RULE: NEVER invent metrics, tools, or achievements they did not mention. Convert ONLY what they actually said into 3-4 crisp, natural, executive resume bullets (present tense if current/Present, past tense if ended; zero em-dashes; zero AI clichés like delve/spearheaded/leverage/synergy/dynamic/orchestrated/results-driven).
@@ -794,7 +1226,7 @@ Return ONLY valid JSON:
 {
   "role": "Job Title",
   "company": "Company Name",
-  "location": "City, State or Remote",
+  "location": "City, State or Remote (leave empty if not mentioned)",
   "dates": "Month Year – Present (or End Date)",
   "isCurrent": true or false,
   "bullets": ["Crisp truth-locked bullet 1", "Crisp truth-locked bullet 2", "Crisp truth-locked bullet 3"],
@@ -816,6 +1248,7 @@ Return ONLY valid JSON:
             return {
               id: formatFactId(nextIdx + i),
               text: typeof normObj === 'string' ? normObj : normObj?.text || scrubAiGiveaways(b, true),
+              source: 'user',
             };
           });
           return attachPrivacyNote({
@@ -824,7 +1257,7 @@ Return ONLY valid JSON:
               id: `role-${Date.now()}`,
               role: String(p.role).trim(),
               company: String(p.company).trim(),
-              location: String(p.location || 'Remote / United States').trim(),
+              location: String(p.location || '').trim(),
               dates: String(p.dates || '2025 – Present').trim(),
               isCurrent: curr,
               facts: cleanBullets,
@@ -841,8 +1274,6 @@ Return ONLY valid JSON:
       }
     }
 
-    // Deterministic natural-language fallback (works 100% without API key!)
-    const parsed = parseAddRoleDeterministically(clean, resume);
     return attachPrivacyNote({
       intent: 'add_role',
       proposedRole: {
@@ -855,7 +1286,7 @@ Return ONLY valid JSON:
         facts: parsed.facts,
       },
       reply:
-        `I just added "${parsed.role}" at ${parsed.company} (${parsed.dates}, ${parsed.location}) right to the top of your Master Profile with ${parsed.facts.length} clean, ${parsed.isCurrent ? 'present-tense' : 'past-tense'} bullet${parsed.facts.length > 1 ? 's' : ''}! ` +
+        `I just added "${parsed.role}" at ${parsed.company} (${parsed.dates}${parsed.location ? `, ${parsed.location}` : ''}) right to the top of your Master Profile with ${parsed.facts.length} clean, ${parsed.isCurrent ? 'present-tense' : 'past-tense'} bullet${parsed.facts.length === 1 ? '' : 's'}! ` +
         (parsed.hasMetrics
           ? 'Love that you included real numbers — recruiters notice those immediately.'
           : 'Friendly resume-writer tip: if you know one real number from this role (team size, volume handled, or % saved), tell me and I will weave it in to boost your interview rate!'),
@@ -865,11 +1296,11 @@ Return ONLY valid JSON:
   return {
     intent: 'help',
     reply:
-      'You can talk to me just like a personal resume writer! Try telling me:\n' +
-      '• "Add my new job as Senior Operations Manager at Stripe in Austin, TX starting March 2025. I led quarterly launch readiness across 6 teams and cut onboarding time by 32%."\n' +
-      '• "Add bullets to the job you just added: Built weekly KPI reviews for 4 directors; Automated invoice checks saving 6 hours/week."\n' +
-      '• "Combine my two Stripe jobs" (or "Combine the two")\n' +
-      '• "Remove my oldest job" (or "Remove my Education section") — I will give you my honest take before deleting.\n' +
+      'You can talk to me just like a personal resume writer — or click "Add Job + Pull from Posting" above! Try telling me:\n' +
+      '• "Senior Operations Manager at Stripe, started March 2024. I run weekly launch reviews — pull the rest of the bullets from the official posting."\n' +
+      '• "Job title: Program Manager, Company: Datadog, Start date: Jan 2024. https://boards.greenhouse.io/..."\n' +
+      '• "Add bullets to the job you just added: Automated weekly KPI reviews saving 6 hours/week."\n' +
+      '• "Combine my two Stripe jobs" or "Remove my oldest job"\n' +
       '• "Add SQL, Tableau, and Salesforce to my skills."',
   };
 }

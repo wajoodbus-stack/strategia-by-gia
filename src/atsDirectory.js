@@ -1,6 +1,7 @@
 // Verified Direct-Employer ATS Board Directory & Freshness-Filtered Job Engine
 // Queries official employer ATS APIs directly (Greenhouse, Ashby, Lever) — ZERO ZipRecruiter,
 // ZERO third-party aggregator redirects, and strict posting-date freshness verification.
+import { isZeroCloudModeActive } from './privacyShield.js';
 
 export const BLOCKED_AGGREGATOR_RX =
   /(?:ziprecruiter\.com|jooble\.org|lensa\.com|talent\.com|jobrapido\.com|whatjobs\.com|adzuna\.com|neuvoo\.com|careerjet\.com|jobicy\.com|arbeitnow\.com|simplyhired\.com|snagajob\.com|learn4good\.com|jobget\.com|trovit\.com|recruit\.net|clickcast\.io|appcast\.io)/i;
@@ -935,3 +936,220 @@ export async function fetchDirectAtsJobs({
     errors,
   };
 }
+
+// =========================================================================
+// OFFICIAL COMPANY JOB POSTING LOOKUP (for Step 1 Gia Resume Updater)
+// Looks up a company's official ATS board (Greenhouse, Ashby, Lever, SmartRecruiters)
+// to pull official role responsibilities matching the candidate's job title.
+// Respects Zero-Cloud Local Mode (0 outbound requests when Local-Only Mode is ON).
+// =========================================================================
+const TITLE_STOPWORDS = new Set([
+  'the', 'and', 'for', 'with', 'senior', 'sr', 'jr', 'junior', 'lead', 'staff',
+  'principal', 'associate', 'assistant', 'intern', 'i', 'ii', 'iii', 'iv', 'v',
+]);
+
+function scoreTitleSimilarity(postingTitle = '', targetTitle = '') {
+  const a = String(postingTitle || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+  const b = String(targetTitle || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').trim();
+  if (!a || !b) return 0;
+  if (a === b) return 100;
+  if (a.includes(b) || b.includes(a)) return 85;
+  const aWords = new Set(a.split(/\s+/).filter((w) => w.length >= 2 && !TITLE_STOPWORDS.has(w)));
+  const bWords = b.split(/\s+/).filter((w) => w.length >= 2 && !TITLE_STOPWORDS.has(w));
+  if (!bWords.length || !aWords.size) return 0;
+  let hits = 0;
+  for (const w of bWords) {
+    if (aWords.has(w) || [...aWords].some((aw) => aw.startsWith(w) || w.startsWith(aw))) {
+      hits += 1;
+    }
+  }
+  return Math.round((hits / Math.max(bWords.length, 1)) * 75);
+}
+
+export async function findOfficialJobPostingByCompanyTitle(companyName = '', roleTitle = '') {
+  if (isZeroCloudModeActive()) {
+    return { ok: false, zeroCloudBlocked: true, error: 'Zero-Cloud Local Mode is ON.' };
+  }
+  const cleanCompany = String(companyName || '').trim();
+  const cleanTitle = String(roleTitle || '').trim();
+  if (!cleanCompany || cleanCompany.length < 2) {
+    return { ok: false, error: 'Company name is required.' };
+  }
+
+  const normCo = cleanCompany.toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const slugCo = cleanCompany.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+  // 1. Check all verified ATS boards across every domain first
+  const seenBoard = new Set();
+  const candidateBoards = [];
+  for (const list of Object.values(VERIFIED_ATS_BOARDS)) {
+    for (const b of list || []) {
+      const bNorm = String(b.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      const sNorm = String(b.slug || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+      if (bNorm === normCo || sNorm === normCo || (normCo.length >= 4 && (bNorm.includes(normCo) || normCo.includes(bNorm)))) {
+        const key = `${b.ats}:${b.slug}`;
+        if (!seenBoard.has(key)) {
+          seenBoard.add(key);
+          candidateBoards.push(b);
+        }
+      }
+    }
+  }
+
+  // 2. If not already in our verified directory, probe official public Greenhouse/Ashby/Lever/SmartRecruiters slugs cleanly
+  if (!candidateBoards.length && normCo.length >= 2) {
+    candidateBoards.push(
+      { ats: 'gh', slug: normCo, name: cleanCompany },
+      { ats: 'ashby', slug: normCo, name: cleanCompany },
+      { ats: 'lever', slug: slugCo || normCo, name: cleanCompany },
+      { ats: 'sr', slug: cleanCompany.replace(/[^a-zA-Z0-9]/g, ''), name: cleanCompany }
+    );
+  }
+
+  const allMatches = [];
+  await Promise.allSettled(
+    candidateBoards.slice(0, 4).map(async (board) => {
+      if (board.ats === 'gh') {
+        const data = await fetchJsonWithTimeout(
+          `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(board.slug)}/jobs`,
+          4500
+        );
+        for (const j of data.jobs || []) {
+          const score = scoreTitleSimilarity(j.title, cleanTitle);
+          if (score >= 30 || (!cleanTitle && j.title)) {
+            allMatches.push({
+              score,
+              ats: 'Greenhouse',
+              boardSlug: board.slug,
+              ghJobId: j.id,
+              company: j.company_name || board.name,
+              title: String(j.title || '').trim(),
+              location: j.location?.name || '',
+              applyUrl: String(j.absolute_url || ''),
+              description: '',
+            });
+          }
+        }
+      } else if (board.ats === 'ashby') {
+        const data = await fetchJsonWithTimeout(
+          `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(board.slug)}`,
+          4500
+        );
+        for (const j of data.jobs || []) {
+          const score = scoreTitleSimilarity(j.title, cleanTitle);
+          if (score >= 30 || (!cleanTitle && j.title)) {
+            allMatches.push({
+              score,
+              ats: 'Ashby',
+              company: board.name,
+              title: String(j.title || '').trim(),
+              location: j.location || (j.isRemote ? 'Remote' : ''),
+              applyUrl: String(j.jobUrl || j.applyUrl || ''),
+              description: cleanAtsHtml(j.descriptionHtml || j.descriptionPlain || '').slice(0, 5000),
+            });
+          }
+        }
+      } else if (board.ats === 'lever') {
+        const data = await fetchJsonWithTimeout(
+          `https://api.lever.co/v0/postings/${encodeURIComponent(board.slug)}?mode=json`,
+          4500
+        );
+        if (!Array.isArray(data)) return;
+        for (const j of data) {
+          const title = String(j.text || '').trim();
+          const score = scoreTitleSimilarity(title, cleanTitle);
+          if (score >= 30 || (!cleanTitle && title)) {
+            const listText = (j.lists || [])
+              .map((l) => `${l.text || ''}:\n${cleanAtsHtml(l.content || '')}`)
+              .join('\n');
+            allMatches.push({
+              score,
+              ats: 'Lever',
+              company: board.name,
+              title,
+              location: j.categories?.location || '',
+              applyUrl: String(j.hostedUrl || j.applyUrl || ''),
+              description: [cleanAtsHtml(j.descriptionPlain || j.description || ''), listText]
+                .filter(Boolean)
+                .join('\n')
+                .slice(0, 5000),
+            });
+          }
+        }
+      } else if (board.ats === 'sr') {
+        const data = await fetchJsonWithTimeout(
+          `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(board.slug)}/postings?limit=25`,
+          4500
+        );
+        for (const j of data.content || []) {
+          const title = String(j.name || '').trim();
+          const score = scoreTitleSimilarity(title, cleanTitle);
+          if (score >= 30 || (!cleanTitle && title)) {
+            allMatches.push({
+              score,
+              ats: 'SmartRecruiters',
+              boardSlug: board.slug,
+              srJobId: j.id,
+              company: j.company?.name || board.name,
+              title,
+              location: [j.location?.city, j.location?.region].filter(Boolean).join(', '),
+              applyUrl: `https://jobs.smartrecruiters.com/${encodeURIComponent(board.slug)}/${encodeURIComponent(j.id)}`,
+              description: '',
+            });
+          }
+        }
+      }
+    })
+  );
+
+  if (!allMatches.length) {
+    return {
+      ok: false,
+      error: `No open public posting for "${cleanTitle || 'this role'}" was found on ${cleanCompany}'s direct ATS board.`,
+    };
+  }
+
+  allMatches.sort((a, b) => b.score - a.score);
+  const best = allMatches[0];
+
+  // Hydrate full official description for Greenhouse or SmartRecruiters
+  try {
+    if (best.ats === 'Greenhouse' && best.ghJobId) {
+      const detail = await fetchJsonWithTimeout(
+        `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(best.boardSlug)}/jobs/${best.ghJobId}`,
+        4500
+      );
+      if (detail?.content) {
+        best.description = cleanAtsHtml(detail.content).slice(0, 5000);
+      }
+    } else if (best.ats === 'SmartRecruiters' && best.srJobId) {
+      const detail = await fetchJsonWithTimeout(
+        `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(best.boardSlug)}/postings/${encodeURIComponent(best.srJobId)}`,
+        4500
+      );
+      const sec = detail?.jobAd?.sections || {};
+      const combined = [sec.jobDescription?.text, sec.qualifications?.text, sec.additionalInformation?.text]
+        .filter(Boolean)
+        .join('\n');
+      if (combined) {
+        best.description = cleanAtsHtml(combined).slice(0, 5000);
+      }
+    }
+  } catch {}
+
+  if (!best.description || best.description.length < 80) {
+    return { ok: false, error: 'Matched an official posting header, but its full description was empty.' };
+  }
+
+  return {
+    ok: true,
+    title: best.title,
+    company: best.company,
+    location: best.location,
+    applyUrl: best.applyUrl,
+    source: `${best.company} Official ${best.ats} Career Portal`,
+    description: best.description,
+    matchScore: best.score,
+  };
+}
+
