@@ -34,12 +34,15 @@ export function cleanAtsHtml(raw) {
   // Greenhouse often double-encodes HTML tags as &lt;p&gt;...
   const once = decode(String(raw));
   const stripped = once
-    .replace(/<\/(p|div|li|h[1-6]|tr|br)\s*>/gi, '\n')
+    .replace(/<h[1-6][^>]*>/gi, '\n\n')
+    .replace(/<\/(p|div|li|h[1-6]|tr)\s*>/gi, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<li[^>]*>/gi, '- ')
+    .replace(/<li[^>]*>/gi, '\n- ')
     .replace(/<[^>]+>/g, ' ');
   return decode(stripped)
-    .replace(/[ \t]+/g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+/g, ' ').trim())
+    .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
@@ -648,7 +651,7 @@ export async function fetchDirectAtsJobs({
           if (!title) continue;
           const location = j.isRemote ? `${j.location || 'US'} (Remote)` : j.location || 'Check posting';
           if (isLikelyForeignForUsCandidate(location, candidateIsUs)) continue;
-          const desc = (j.descriptionPlain || cleanAtsHtml(j.descriptionHtml || '')).slice(0, 2600);
+          const desc = (j.descriptionPlain || cleanAtsHtml(j.descriptionHtml || '')).slice(0, 12000);
           out.push({
             id: `ashby-${board.slug}-${j.id}`,
             ats: 'Ashby',
@@ -664,6 +667,7 @@ export async function fetchDirectAtsJobs({
             postedAt: new Date(pubMs).toISOString(),
             daysAgo: Math.max(0, Math.floor((now - pubMs) / 86400000)),
             description: desc,
+            descriptionHydrated: Boolean(desc && desc.length > 180),
           });
         }
         return out;
@@ -686,8 +690,8 @@ export async function fetchDirectAtsJobs({
           if (isLikelyForeignForUsCandidate(location, candidateIsUs)) continue;
           const listText = (j.lists || [])
             .map((l) => `${l.text || ''}\n${cleanAtsHtml(l.content || '')}`)
-            .join('\n');
-          const desc = `${j.descriptionPlain || cleanAtsHtml(j.description || '')}\n${listText}`.trim().slice(0, 2600);
+            .join('\n\n');
+          const desc = `${j.descriptionPlain || cleanAtsHtml(j.description || '')}\n\n${listText}`.trim().slice(0, 12000);
           out.push({
             id: `lever-${board.slug}-${j.id}`,
             ats: 'Lever',
@@ -703,6 +707,7 @@ export async function fetchDirectAtsJobs({
             postedAt: new Date(pubMs).toISOString(),
             daysAgo: Math.max(0, Math.floor((now - pubMs) / 86400000)),
             description: desc,
+            descriptionHydrated: Boolean(desc && desc.length > 180),
           });
         }
         return out;
@@ -870,7 +875,8 @@ export async function fetchDirectAtsJobs({
             4500
           );
           if (detail?.content) {
-            job.description = cleanAtsHtml(detail.content).slice(0, 2800);
+            job.description = cleanAtsHtml(detail.content).slice(0, 12000);
+            job.descriptionHydrated = true;
           }
           const salMatch = job.description.match(/\$[\d,]{5,7}\s*(?:-|to|–)\s*\$[\d,]{5,7}/i);
           if (salMatch) {
@@ -888,14 +894,16 @@ export async function fetchDirectAtsJobs({
           );
           const sections = detail?.jobAd?.sections || {};
           const combinedHtml = [
+            sections.companyDescription?.text,
             sections.jobDescription?.text,
             sections.qualifications?.text,
             sections.additionalInformation?.text,
           ]
             .filter(Boolean)
-            .join('\n');
+            .join('\n\n');
           if (combinedHtml) {
-            job.description = cleanAtsHtml(combinedHtml).slice(0, 2800);
+            job.description = cleanAtsHtml(combinedHtml).slice(0, 12000);
+            job.descriptionHydrated = true;
           }
           const salMatch = job.description.match(/\$[\d,]{5,7}\s*(?:-|to|–)\s*\$[\d,]{5,7}/i);
           if (salMatch) {
@@ -918,8 +926,13 @@ export async function fetchDirectAtsJobs({
       job.description =
         job._srStub ||
         `${job.title} at ${job.company} (${job.location}). Direct employer opening verified on ${job.ats}. Click the direct employer link to view the full posting and apply.`;
+      job.descriptionHydrated = false;
     }
-    // Strip internal helper keys
+    // Preserve compact public ATS lookup IDs so users can hydrate any un-hydrated Greenhouse/SmartRecruiters
+    // posting on demand when opening "Full Job Description"
+    if (job.boardSlug) job.atsBoardSlug = job.boardSlug;
+    if (job.ghJobId) job.atsJobId = String(job.ghJobId);
+    if (job.srJobId) job.atsJobId = String(job.srJobId);
     delete job.ghJobId;
     delete job.srJobId;
     delete job._srStub;
@@ -935,6 +948,56 @@ export async function fetchDirectAtsJobs({
     maxAgeDays: Math.max(1, Number(maxAgeDays) || 14),
     errors,
   };
+}
+
+// On-demand full job description hydrator for Greenhouse / SmartRecruiters cards
+// when a user opens "Full Job Description" on a job that only had a stub summary.
+export async function fetchFullAtsJobDescription(job) {
+  if (!job) return { ok: false, description: '' };
+  if (job.descriptionHydrated && String(job.description || '').length > 220) {
+    return { ok: true, description: job.description, salary: job.salary };
+  }
+  if (isZeroCloudModeActive()) {
+    return { ok: false, zeroCloudBlocked: true, description: job.description || '' };
+  }
+  const slug = job.atsBoardSlug || '';
+  const jobId = job.atsJobId || '';
+  try {
+    if (job.ats === 'Greenhouse' && slug && jobId) {
+      const detail = await fetchJsonWithTimeout(
+        `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(slug)}/jobs/${encodeURIComponent(jobId)}`,
+        5500
+      );
+      if (detail?.content) {
+        const description = cleanAtsHtml(detail.content).slice(0, 12000);
+        const salMatch = description.match(/\$[\d,]{5,7}\s*(?:-|to|–)\s*\$[\d,]{5,7}/i);
+        return { ok: true, description, salary: salMatch ? salMatch[0] : job.salary };
+      }
+    }
+    if (job.ats === 'SmartRecruiters' && slug && jobId) {
+      const detail = await fetchJsonWithTimeout(
+        `https://api.smartrecruiters.com/v1/companies/${encodeURIComponent(slug)}/postings/${encodeURIComponent(jobId)}`,
+        5500
+      );
+      const sections = detail?.jobAd?.sections || {};
+      const combinedHtml = [
+        sections.companyDescription?.text,
+        sections.jobDescription?.text,
+        sections.qualifications?.text,
+        sections.additionalInformation?.text,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      if (combinedHtml) {
+        const description = cleanAtsHtml(combinedHtml).slice(0, 12000);
+        const salMatch = description.match(/\$[\d,]{5,7}\s*(?:-|to|–)\s*\$[\d,]{5,7}/i);
+        return { ok: true, description, salary: salMatch ? salMatch[0] : job.salary };
+      }
+    }
+  } catch {
+    // Graceful fallback to existing description
+  }
+  return { ok: false, description: job.description || '' };
 }
 
 // =========================================================================

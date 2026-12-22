@@ -83,6 +83,7 @@ import AiCooldownModal from './components/AiCooldownModal.jsx';
 import ShareJobModal from './components/ShareJobModal.jsx';
 import PrivacyShieldModal from './components/PrivacyShieldModal.jsx';
 import LegalComplianceModal from './components/LegalComplianceModal.jsx';
+import JobDescriptionModal from './components/JobDescriptionModal.jsx';
 import AskGiaStudio from './components/AskGiaStudio.jsx';
 import MockNegotiationStudio from './components/MockNegotiationStudio.jsx';
 import ResponseCoachStudio from './components/ResponseCoachStudio.jsx';
@@ -367,6 +368,7 @@ export default function App() {
   const [uploadError, setUploadError] = useState('');
   const [dragOver, setDragOver] = useState(false);
 
+  const [jdModalJobId, setJdModalJobId] = useState(null);
   const fileInputRef = useRef(null);
   const backupInputRef = useRef(null);
   const step5WorkspaceRef = useRef(null);
@@ -3054,12 +3056,78 @@ export default function App() {
                           )}
                           {job.freshnessLabel && <span className="badge badge-gold">{job.freshnessLabel}</span>}
                         </div>
-                        <h3 style={{ fontSize: '1.15rem' }}>{job.title}</h3>
+                        <h3 style={{ fontSize: '1.15rem', margin: 0 }}>
+                          <button
+                            type="button"
+                            onClick={() => setJdModalJobId(job.id)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              margin: 0,
+                              font: 'inherit',
+                              color: 'inherit',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              textDecoration: 'underline',
+                              textDecorationColor: 'rgba(143, 61, 86, 0.35)',
+                              textUnderlineOffset: '3px',
+                            }}
+                            title="Click to read the full job description"
+                          >
+                            {job.title}
+                          </button>
+                        </h3>
                         <div style={{ fontSize: '0.85rem', color: 'var(--ink-2)', marginTop: 3 }}>
                           <strong>{job.company}</strong> · {job.location} · {job.salary}
                         </div>
+                        {job.description && (
+                          <div style={{ marginTop: 6, maxWidth: 660 }}>
+                            <p
+                              style={{
+                                margin: 0,
+                                fontSize: '0.8rem',
+                                color: 'var(--ink-2)',
+                                lineHeight: 1.48,
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              {job.description.replace(/\s+/g, ' ').trim()}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setJdModalJobId(job.id)}
+                              style={{
+                                background: 'none',
+                                border: 'none',
+                                padding: 0,
+                                marginTop: 3,
+                                fontSize: '0.78rem',
+                                fontWeight: 700,
+                                color: 'var(--accent)',
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                              }}
+                            >
+                              Read full job description →
+                            </button>
+                          </div>
+                        )}
                       </div>
                       <div style={{ display: 'flex', gap: 7, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline"
+                          onClick={() => setJdModalJobId(job.id)}
+                          title="Read the complete job posting without leaving StrateGia"
+                        >
+                          <FileText size={12} /> Full Job Description
+                        </button>
                         <button
                           type="button"
                           className="btn btn-sm btn-soft"
@@ -3296,6 +3364,13 @@ export default function App() {
                   </select>
                 </div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    onClick={() => setJdModalJobId(activeJob.id)}
+                  >
+                    <FileText size={13} /> View Full Job Description
+                  </button>
                   <button type="button" className="btn btn-primary" onClick={() => setStep(5)}>
                     Next: Final Resumes &amp; Page Trimmer →
                   </button>
@@ -4901,6 +4976,58 @@ export default function App() {
           />
         )}
       </Suspense>
+
+      {/* FULL JOB DESCRIPTION READER MODAL */}
+      {jdModalJobId && (() => {
+        const modalJob = state.jobs.find((j) => j.id === jdModalJobId);
+        if (!modalJob) return null;
+        return (
+          <JobDescriptionModal
+            job={modalJob}
+            inQueue={state.queuedJobIds.includes(modalJob.id)}
+            onClose={() => setJdModalJobId(null)}
+            onCopy={copyField}
+            onToggleQueue={(j) =>
+              setState((prev) => {
+                if (prev.queuedJobIds.includes(j.id)) {
+                  return { ...prev, queuedJobIds: prev.queuedJobIds.filter((x) => x !== j.id) };
+                }
+                return {
+                  ...prev,
+                  queuedJobIds: [...prev.queuedJobIds, j.id],
+                  packets: { ...prev.packets, [j.id]: prev.packets[j.id] || buildTailoredPacket(j, prev.resume) },
+                  tracker: upsertTrackerItem(prev, j),
+                };
+              })
+            }
+            onTailor={(j) => {
+              setState((prev) => ({
+                ...prev,
+                activeJobId: j.id,
+                queuedJobIds: prev.queuedJobIds.includes(j.id) ? prev.queuedJobIds : [...prev.queuedJobIds, j.id],
+                packets: { ...prev.packets, [j.id]: prev.packets[j.id] || buildTailoredPacket(j, prev.resume) },
+                tracker: upsertTrackerItem(prev, j),
+              }));
+              setStep(4);
+            }}
+            onHydrateJob={(jobId, fullDesc, updatedSalary) => {
+              setState((prev) => ({
+                ...prev,
+                jobs: prev.jobs.map((j) => {
+                  if (j.id !== jobId) return j;
+                  const updated = {
+                    ...j,
+                    description: fullDesc,
+                    descriptionHydrated: true,
+                    salary: updatedSalary || j.salary,
+                  };
+                  return { ...updated, ...scoreJobAgainstResume(updated, prev.resume) };
+                }),
+              }));
+            }}
+          />
+        );
+      })()}
 
       {/* CLAUDE / CHATGPT-STYLE AI SESSION COOLDOWN MODAL */}
       <AiCooldownModal
