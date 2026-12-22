@@ -429,29 +429,29 @@ export const VERIFIED_ATS_BOARDS = {
 const DOMAIN_TITLE_FILTERS = {
   proposal: {
     includeRx:
-      /\b(proposal|rfp|rfi|rfq|bid\b|grant|solicitation|contracts?\s+(manager|specialist|coordinator|administrator|analyst)|procurement|document\s+control|technical\s+(writer|editor)|editorial|knowledge\s+management|sharepoint|program\s+(coordinator|manager|operations)|project\s+coordinator|operations\s+coordinator|compliance\s+(specialist|coordinator|analyst)|public\s+sector\s+(operations|program|proposal|contracts|delivery)|deal\s+desk|capture)\b/i,
+      /\b(proposal|rfp|rfi|rfq|bid\b|grant|solicitation|contracts?\s+(manager|specialist|coordinator|administrator|analyst)|procurement|document\s+control|technical\s+(writer|editor)|editorial|knowledge\s+management|sharepoint|program\s+(coordinator|manager|operations)|project\s+coordinator|operations\s+coordinator|(?:proposal|rfp|procurement|contract|govcon|federal|grant)\s+compliance|public\s+sector\s+(operations|program|proposal|contracts|delivery)|deal\s+desk|capture)\b/i,
     excludeRx:
-      /\b(account executive|sales development|sdr\b|bdr\b|software engineer|staff engineer|principal engineer|machine learning|research scientist|intern\b|recruiter|recruiting\s+coordinator|sourcer|talent\s+acquisition|counsel|attorney|technician|machinist|welder|mechanic|pilot|nurse|physician|12[- ]month\s+contract|6[- ]month\s+contract|fixed[- ]term\s+contract)\b/i,
+      /\b(account executive|sales development|sdr\b|bdr\b|software engineer|staff engineer|principal engineer|machine learning|research scientist|intern\b|recruiter|recruiting\s+coordinator|sourcer|talent\s+acquisition|counsel|attorney|technician|machinist|welder|mechanic|pilot|nurse|physician|aml\b|bsa\b|kyc\b|sanctions|fincen|financial\s+crimes?|anti[- ]money|broker[- ]dealer|tax\s+compliance|payroll\s+compliance|ehs\b|osha\b|clinical\s+compliance|hipaa\b|trade\s+compliance|export\s+compliance|12[- ]month\s+contract|6[- ]month\s+contract|fixed[- ]term\s+contract)\b/i,
   },
   healthcare: {
     includeRx:
-      /\b(clinical|trial|regulatory|healthcare|medical|patient|biotech|pharma|oncology|lab|laboratory|scientist|chemist|biologist|microbiolog|assay|diagnostic|etmf|edc|ctms|pharmacovigilance|study\s+startup|irb|health\s+operations|health\s+plan|care\s+coord|care\s+manager|nurse|therapist|clinician|provider|quality\s+(assurance|control)|gmp|gcp|glp|compliance)\b/i,
-    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b|recruiter)\b/i,
+      /\b(clinical|trial|regulatory|healthcare|medical|patient|biotech|pharma|oncology|lab|laboratory|scientist|chemist|biologist|microbiolog|assay|diagnostic|etmf|edc|ctms|pharmacovigilance|study\s+startup|irb|health\s+operations|health\s+plan|care\s+coord|care\s+manager|nurse|therapist|clinician|provider|quality\s+(assurance|control)|gmp|gcp|glp|(?:clinical|healthcare|hipaa|fda|regulatory|pharma|biotech)\s+compliance)\b/i,
+    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b|recruiter|aml\b|bsa\b|kyc\b|sanctions|financial\s+crimes?|tax\s+compliance|export\s+compliance)\b/i,
   },
   cybersecurity: {
     includeRx:
-      /\b(security|cyber|infosec|grc|compliance|soc\b|iam\b|threat|incident|vulnerability|cloud\s+security|appsec|trust|risk|fedramp|privacy|audit)\b/i,
-    excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|physical security|guard)\b/i,
+      /\b(security|cyber|infosec|grc|(?:security|infosec|cyber|cloud|privacy|soc\s*2|fedramp|it|trust)\s+compliance|soc\b|iam\b|threat|incident|vulnerability|cloud\s+security|appsec|trust|risk|fedramp|privacy|audit)\b/i,
+    excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|physical security|guard|aml\b|bsa\b|kyc\b|sanctions|clinical\s+compliance|hipaa\b|ehs\b|osha\b|tax\s+compliance|payroll\s+compliance)\b/i,
   },
   legal: {
     includeRx:
-      /\b(legal|counsel|attorney|paralegal|litigation|contracts?\s+(manager|specialist|administrator|counsel)|compliance|privacy|regulatory|governance|policy|ethics|procurement|advocacy)\b/i,
-    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b)\b/i,
+      /\b(legal|counsel|attorney|paralegal|litigation|contracts?\s+(manager|specialist|administrator|counsel)|(?:legal|regulatory|corporate|ethics|privacy|policy)\s+compliance|privacy|regulatory|governance|policy|ethics|procurement|advocacy)\b/i,
+    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b|ehs\b|osha\b|clinical\s+compliance)\b/i,
   },
   finance: {
     includeRx:
-      /\b(finance|financial|fp&a|accounting|accountant|controller|audit|treasury|tax|payroll|billing|revenue\s+operations|risk|underwriting|procurement|deal\s+desk|pricing|investment|portfolio|analyst|asset\s+management|actuar|real\s+estate|valuation|brokerage)\b/i,
-    excludeRx: /\b(intern\b|software engineer|recruiter)\b/i,
+      /\b(finance|financial|fp&a|accounting|accountant|controller|audit|treasury|tax|payroll|billing|revenue\s+operations|risk|underwriting|procurement|deal\s+desk|pricing|investment|portfolio|analyst|asset\s+management|actuar|real\s+estate|valuation|brokerage|(?:financial|aml|bsa|kyc|tax|sox|banking|sanctions|payments?)\s+compliance)\b/i,
+    excludeRx: /\b(intern\b|software engineer|recruiter|clinical\s+compliance|ehs\b|osha\b)\b/i,
   },
   productOps: {
     includeRx:
@@ -510,8 +510,8 @@ const DOMAIN_TITLE_FILTERS = {
   },
   general: {
     includeRx:
-      /\b(operations|program|project|coordinator|specialist|manager|analyst|strategy|enablement|communications|compliance)\b/i,
-    excludeRx: /\b(intern\b|software engineer|staff engineer|principal engineer)\b/i,
+      /\b(operations|program|project|coordinator|specialist|manager|analyst|strategy|enablement|communications)\b/i,
+    excludeRx: /\b(intern\b|software engineer|staff engineer|principal engineer|aml\b|bsa\b|kyc\b|sanctions|financial\s+crimes?|tax\s+compliance|ehs\b|osha\b|clinical\s+compliance)\b/i,
   },
 };
 

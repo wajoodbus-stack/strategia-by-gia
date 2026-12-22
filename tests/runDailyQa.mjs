@@ -436,6 +436,91 @@ Qualifications
 
   const exportQualityOk = pdfCleanUnicodeOk && dupBulletTemplates === 0 && docxValidOk && craftGraderRealOk;
 
+  // 7j. Compliance Sub-Domain Disambiguation (AML/KYC vs HIPAA/FDA vs SOC 2 vs EHS/Trade vs RFP/Proposal Compliance)
+  const proposalCandidate = {
+    contact: { fullName: 'Jordan Vance', headline: 'Proposal Specialist & RFP Compliance Coordinator', location: 'Arlington, VA' },
+    summary: 'Proposal Coordinator specializing in RFP compliance matrices, FAR/DFARS solicitation analysis, SharePoint libraries, and APMP color reviews.',
+    certifications: ['APMP Foundation'],
+    coreCompetencies: ['Proposal Coordination', 'Compliance Matrices', 'RFP Analysis', 'Federal Procurement', 'Document Control'],
+    technicalProficiencies: ['SharePoint', 'Microsoft Word', 'Adobe Acrobat', 'Excel'],
+    experience: [
+      {
+        id: 'r1',
+        company: 'Meridian Federal Solutions',
+        location: 'Reston, VA',
+        role: 'Proposal Specialist',
+        dates: '2021 - Present',
+        isCurrent: true,
+        facts: [
+          { id: 'P1', text: 'Built RFP compliance matrices and tracked FAR/DFARS solicitation requirements across 24 federal bids.' },
+          { id: 'P2', text: 'Coordinated Pink, Red, and Gold Team color reviews and managed SharePoint proposal workspaces.' },
+        ],
+      },
+    ],
+  };
+  const amlJob = jobEngine.scoreJobAgainstResume(
+    {
+      id: 'c-aml',
+      title: 'Compliance Specialist, Financial Crimes (AML/BSA/KYC)',
+      company: 'Stripe',
+      location: 'Remote (US)',
+      description: 'Monitor suspicious activity reports (SAR), BSA/AML compliance, KYC/KYB verification, OFAC sanctions screening, and FinCEN regulatory compliance.',
+    },
+    proposalCandidate
+  );
+  const hipaaJob = jobEngine.scoreJobAgainstResume(
+    {
+      id: 'c-hipaa',
+      title: 'Healthcare & HIPAA Compliance Specialist',
+      company: 'Oscar Health',
+      location: 'Remote (US)',
+      description: 'Oversee HIPAA privacy audits, CMS Medicare/Medicaid regulatory compliance, and clinical patient data safeguards.',
+    },
+    proposalCandidate
+  );
+  const ehsJob = jobEngine.scoreJobAgainstResume(
+    {
+      id: 'c-ehs',
+      title: 'EHS & Trade Compliance Specialist',
+      company: 'Bosch',
+      location: 'Remote (US)',
+      description: 'Manage OSHA workplace safety, EPA environmental compliance, hazardous materials, and ITAR/EAR export control compliance.',
+    },
+    proposalCandidate
+  );
+  const soc2Job = jobEngine.scoreJobAgainstResume(
+    {
+      id: 'c-soc2',
+      title: 'Security Compliance Manager (SOC 2 / FedRAMP)',
+      company: 'Cloudflare',
+      location: 'Remote (US)',
+      description: 'Lead SOC 2 Type II, ISO 27001, NIST 800-53, and FedRAMP cloud security GRC compliance audits.',
+    },
+    proposalCandidate
+  );
+  const realProposalCompJob = jobEngine.scoreJobAgainstResume(
+    {
+      id: 'c-rfp',
+      title: 'Federal Proposal & RFP Compliance Specialist',
+      company: 'Appian',
+      location: 'McLean, VA',
+      description: 'Analyze federal RFP solicitations, build FAR/DFARS compliance matrices, coordinate APMP color reviews, and manage SharePoint proposal libraries.',
+    },
+    proposalCandidate
+  );
+  const complianceDisambigOk =
+    amlJob.isSpecializedMismatch === true &&
+    amlJob.score <= 36 &&
+    !amlJob.matchedSkills.some((s) => /^compliance$/i.test(s)) &&
+    hipaaJob.isSpecializedMismatch === true &&
+    hipaaJob.score <= 36 &&
+    ehsJob.isSpecializedMismatch === true &&
+    ehsJob.score <= 36 &&
+    soc2Job.isSpecializedMismatch === true &&
+    soc2Job.score <= 36 &&
+    realProposalCompJob.isSpecializedMismatch === false &&
+    realProposalCompJob.score >= 78;
+
   const stressRegressionsOk =
     vercelWildcardBlocked &&
     trailingDotBlocked &&
@@ -448,7 +533,8 @@ Qualifications
     leverageMathOk &&
     repoCleanOk &&
     giaUpdaterOk &&
-    exportQualityOk;
+    exportQualityOk &&
+    complianceDisambigOk;
 
   console.log(`Origin Lock (*.vercel.app blocked) & Trailing-Dot SSRF: ${vercelWildcardBlocked && trailingDotBlocked ? 'PASS' : 'FAIL'}`);
   console.log(`Client Job-URL Loopback & Zero-Cloud Guard: ${clientLoopbackBlocked && zeroCloudUrlBlocked ? 'PASS' : 'FAIL'}`);
@@ -459,6 +545,7 @@ Qualifications
   console.log(`Zero modal-card Drift, package.json Brand & Orphan Cleanup: ${repoCleanOk ? 'PASS' : 'FAIL'}`);
   console.log(`Step 1 Gia Updater & Official Job Posting Bullet Puller: ${giaUpdaterOk ? 'PASS' : 'FAIL'} (natural=${naturalJobOk}, officialPull=${officialPostingPullOk}, zeroCloud=${zeroCloudPostingLookupBlocked})`);
   console.log(`PDF/DOCX Export Round-Trip Audit & Real Executive Grader: ${exportQualityOk ? 'PASS' : 'FAIL'} (pdfClean=${pdfCleanUnicodeOk}, dupTemplates=${dupBulletTemplates}, docxValid=${docxValidOk}, realGrader=${craftGraderRealOk} [flawedScore=${flawedCraft.score}])`);
+  console.log(`Compliance Sub-Domain Disambiguation: ${complianceDisambigOk ? 'PASS' : 'FAIL'} (AML=${amlJob.score}%, HIPAA=${hipaaJob.score}%, EHS=${ehsJob.score}%, SOC2=${soc2Job.score}%, TrueRFP=${realProposalCompJob.score}%)`);
 
   const activeAvatarsOk =
     avatarFiles.length === 2 &&

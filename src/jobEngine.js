@@ -1363,13 +1363,59 @@ export function buildDynamicStarterJobs(resume) {
 }
 
 // Generic job-level modifiers excluded from single-word title matching so "Warehouse Coordinator" doesn't match "Proposal Coordinator"
+// and generic "Compliance" never gives a free title hit across unrelated compliance fields (AML vs HIPAA vs SOC 2 vs RFP).
 const GENERIC_TITLE_WORDS = new Set([
   'senior', 'junior', 'lead', 'staff', 'principal', 'manager', 'associate', 'specialist',
   'coordinator', 'administrator', 'assistant', 'director', 'head', 'chief', 'intern',
   'analyst', 'consultant', 'engineer', 'officer', 'representative', 'executive', 'team',
   'global', 'regional', 'corporate', 'enterprise', 'operations', 'services', 'solutions',
-  'business', 'strategic', 'technical', 'client', 'project', 'program', 'level',
+  'business', 'strategic', 'technical', 'client', 'project', 'program', 'level', 'compliance',
 ]);
+
+// Distinct real-world compliance specializations so an AML/KYC Financial Compliance role,
+// a HIPAA/FDA Clinical Compliance role, a SOC 2/GRC Security Compliance role, an EHS/OSHA Safety
+// Compliance role, an HR/Payroll Compliance role, and an RFP/FAR Proposal Compliance role are NEVER conflated!
+const COMPLIANCE_SUBDOMAINS = [
+  {
+    id: 'financial_aml',
+    label: 'Financial / AML / KYC / Banking Compliance',
+    rx: /\b(aml\b|bsa\b|kyc\b|kyb\b|fincen|ofac|sanctions|anti[- ]money\s+laundering|financial\s+crimes?|broker[- ]dealer|finra|sec\s+compliance|money\s+transmitter|bank\s+secrecy|cfpb|consumer\s+lending|payments?\s+compliance|crypto\s+compliance|digital\s+assets?\s+compliance|sox\s+compliance|sarbanes[- ]oxley|tax\s+compliance|transaction\s+monitoring|suspicious\s+activity|sar\s+filing|mortgage\s+compliance|lending\s+compliance|banking\s+regulations?|fintech\s+compliance)\b/i,
+  },
+  {
+    id: 'clinical_healthcare',
+    label: 'Healthcare / Clinical / HIPAA / FDA Compliance',
+    rx: /\b(hipaa|hitech|fda\s+21\s+cfr|21\s+cfr|ich[- ]?gcp|\bgcp\b|\bgmp\b|\bglp\b|clinical\s+compliance|clinical\s+trials?|irb\b|medicare|medicaid|cms\s+compliance|healthcare\s+compliance|health\s+plan\s+compliance|medical\s+device|pharmacovigilance|patient\s+privacy|stark\s+law|anti[- ]kickback|coding\s+compliance|hospital\s+compliance|pharma\s+compliance)\b/i,
+  },
+  {
+    id: 'cyber_privacy',
+    label: 'Cybersecurity / InfoSec / SOC 2 / Privacy Compliance',
+    rx: /\b(soc\s*2|soc2|iso\s*27001|nist\s*800|fedramp|pci[- ]?dss|\bgrc\b|infosec|information\s+security|cybersecurity|cloud\s+security|security\s+compliance|data\s+privacy|privacy\s+compliance|gdpr|ccpa|cpra|ai\s+governance|trust\s+&\s+assurance|cissp|cism|cisa|vulnerability|zero\s+trust)\b/i,
+  },
+  {
+    id: 'govcon_proposal',
+    label: 'Proposal / RFP / Procurement / GovCon Compliance',
+    rx: /\b(rfp\b|rfi\b|rfq\b|proposal|compliance\s+matri(?:x|ces)|far\/dfars|\bfar\b|\bdfars\b|govcon|government\s+contracting|federal\s+procurement|state\s+procurement|solicitation|shipley|apmp|grant\s+compliance|bid\s+compliance|subcontract\s+compliance|dcaa|cas\b|procurement\s+compliance)\b/i,
+  },
+  {
+    id: 'ehs_trade',
+    label: 'EHS / Safety / Environmental / Trade & Export Compliance',
+    rx: /\b(ehs\b|osha\b|epa\b|environmental\s+compliance|health\s+and\s+safety|occupational\s+safety|hazardous\s+materials|trade\s+compliance|export\s+control|export\s+compliance|import\/export|customs\s+compliance|\bitar\b|\bear\b|harmonized\s+tariff|product\s+safety|rohs|reach\s+compliance|dot\s+compliance|fleet\s+compliance|food\s+safety)\b/i,
+  },
+  {
+    id: 'hr_labor',
+    label: 'HR / Employment / Payroll & Labor Compliance',
+    rx: /\b(hr\s+compliance|employment\s+compliance|labor\s+compliance|wage\s+and\s+hour|flsa\b|fmla\b|eeoc\b|ofccp\b|i-9\s+compliance|payroll\s+compliance|benefits\s+compliance|erisa\b|aca\s+compliance|immigration\s+compliance|workforce\s+compliance)\b/i,
+  },
+];
+
+function detectComplianceSubdomains(text) {
+  const hay = String(text || '');
+  const found = [];
+  for (const sub of COMPLIANCE_SUBDOMAINS) {
+    if (sub.rx.test(hay)) found.push(sub);
+  }
+  return found;
+}
 
 export function scoreJobAgainstResume(job, resume) {
   const meta = getProfileMeta(resume);
@@ -1377,6 +1423,7 @@ export function scoreJobAgainstResume(job, resume) {
   const resumeSkills = extractResumeSkillSet(resume);
   const jdText = `${job.title || ''} ${job.description || ''}`;
   const jdLower = jdText.toLowerCase();
+  const titleLower = (job.title || '').toLowerCase();
   const companyLower = String(job.company || '').toLowerCase().trim();
 
   const jdSkills = [];
@@ -1392,25 +1439,96 @@ export function scoreJobAgainstResume(job, resume) {
     }
   }
 
-  const matchedSkills = jdSkills.filter((s) =>
+  let matchedSkills = jdSkills.filter((s) =>
     [...resumeSkills].some((rs) => rs.toLowerCase() === s.toLowerCase())
   );
-  const missingSkills = jdSkills.filter(
+  let missingSkills = jdSkills.filter(
     (s) =>
       (!companyLower || s.toLowerCase() !== companyLower) &&
       ![...resumeSkills].some((rs) => rs.toLowerCase() === s.toLowerCase())
   );
 
+  // Compliance Sub-Domain Disambiguation:
+  // Detect when a posting is a compliance role in a DIFFERENT compliance field than the candidate's actual background
+  // (e.g., AML/KYC Financial Compliance vs. RFP/GovCon Proposal Compliance vs. HIPAA/FDA Clinical vs. SOC 2 vs. EHS/Trade).
+  const candidateFullBag = [
+    resume?.contact?.headline || '',
+    resume?.summary || '',
+    ...(resume?.certifications || []),
+    ...(resume?.coreCompetencies || []),
+    ...(resume?.technicalProficiencies || []),
+    resume?.unlistedNotes || '',
+    ...(resume?.experience || []).flatMap((r) => [r.role || '', r.company || '', ...(r.facts || []).map((f) => f.text || '')]),
+  ].join(' ');
+
+  const isCompliancePosting =
+    /\b(compliance|regulatory|aml\b|bsa\b|kyc\b|sanctions|ehs\b|osha\b|sox\b|trade\s+compliance|export\s+control)\b/i.test(titleLower) ||
+    (/\bcompliance\b/i.test(titleLower) || jdSkills.some((s) => /^compliance$|^regulatory compliance$/i.test(s)));
+
+  const jobComplianceSubs = isCompliancePosting ? detectComplianceSubdomains(`${job.title || ''} ${job.description || ''}`) : [];
+  const candidateComplianceSubs = detectComplianceSubdomains(candidateFullBag);
+  const candSubIds = new Set(candidateComplianceSubs.map((s) => s.id));
+  const titleMentionsCompliance = /\bcompliance\b/i.test(titleLower);
+
+  let complianceMismatch = null;
+  if (jobComplianceSubs.length > 0) {
+    const hasSubOverlap = jobComplianceSubs.some((sub) => candSubIds.has(sub.id));
+    if (!hasSubOverlap && (titleMentionsCompliance || jobComplianceSubs.length >= 1)) {
+      // Only treat as a hard compliance-field mismatch if the title is a compliance/regulatory role OR the job's primary compliance
+      // flavor clearly belongs to a different regulated field than the candidate's domain
+      const primaryJobSub = jobComplianceSubs[0];
+      const domainMatchesSub =
+        (primaryJobSub.id === 'financial_aml' && domain.primary === 'finance') ||
+        (primaryJobSub.id === 'clinical_healthcare' && domain.primary === 'healthcare') ||
+        (primaryJobSub.id === 'cyber_privacy' && domain.primary === 'cybersecurity') ||
+        (primaryJobSub.id === 'govcon_proposal' && domain.primary === 'proposal') ||
+        (primaryJobSub.id === 'ehs_trade' && domain.primary === 'supplyChain') ||
+        (primaryJobSub.id === 'hr_labor' && domain.primary === 'hr');
+
+      if (!domainMatchesSub && (titleMentionsCompliance || /\b(aml|bsa|kyc|fincen|ofac|finra|hipaa|21 cfr|osha|ehs|itar|soc 2|fedramp|gdpr|sox)\b/i.test(titleLower))) {
+        const candLabel = candidateComplianceSubs.length
+          ? candidateComplianceSubs.map((s) => s.label).slice(0, 2).join(' / ')
+          : domain.label;
+        complianceMismatch = {
+          jobSub: primaryJobSub,
+          candLabel,
+          reason: `Different compliance specialization: this posting focuses on ${primaryJobSub.label}, whereas your resume reflects ${candLabel}.`,
+        };
+      }
+    }
+  } else if (
+    titleMentionsCompliance &&
+    domain.primary === 'proposal' &&
+    !/\b(proposal|rfp|rfi|rfq|bid|procurement|govcon|far|dfars|grant|solicitation|contract)\b/i.test(jdLower)
+  ) {
+    complianceMismatch = {
+      jobSub: { id: 'non_proposal_compliance', label: 'Corporate / Regulatory Compliance (Non-Proposal)' },
+      candLabel: 'Proposal, RFP & Procurement Compliance',
+      reason: 'Different compliance specialization: this posting is a general corporate/regulatory compliance role rather than RFP, bid, or procurement compliance.',
+    };
+  }
+
+  // Never give false credit for generic "Compliance" / "Regulatory Compliance" when the compliance specialization doesn't match!
+  if (complianceMismatch) {
+    const GENERIC_COMP_SKILLS = new Set(['compliance', 'regulatory compliance', 'risk management', 'audit']);
+    matchedSkills = matchedSkills.filter((s) => !GENERIC_COMP_SKILLS.has(s.toLowerCase()));
+    if (!missingSkills.some((s) => s.toLowerCase() === complianceMismatch.jobSub.label.toLowerCase())) {
+      missingSkills = [complianceMismatch.jobSub.label, ...missingSkills];
+    }
+  }
+
   // Score components: Hard Skills (50 pts) + Role/Domain Alignment (30 pts) + Industry/Location Alignment (20 pts)
   const rawRatio = jdSkills.length ? matchedSkills.length / jdSkills.length : 0.45;
-  const titleLower = (job.title || '').toLowerCase();
   const domainCfg = DOMAIN_SIGNALS[domain.primary];
   const domainTitleHit = domainCfg ? domainCfg.titleRx.test(titleLower) : false;
   const domainBodyHits = domainCfg ? (jdLower.match(domainCfg.bodyRx) || []).length : 0;
 
   // Give fair partial credit when a candidate's exact core field title matches even if a long JD lists extra company-specific software
-  const effectiveRatio = domainTitleHit ? Math.max(rawRatio, matchedSkills.length >= 2 ? 0.72 : 0.58) : rawRatio;
-  const skillPoints = Math.round(Math.min(50, effectiveRatio * 56));
+  const effectiveRatio = !complianceMismatch && domainTitleHit ? Math.max(rawRatio, matchedSkills.length >= 2 ? 0.72 : 0.58) : rawRatio;
+  let skillPoints = Math.round(Math.min(50, effectiveRatio * 56));
+  if (complianceMismatch) {
+    skillPoints = Math.min(18, skillPoints);
+  }
 
   // Domain-specific (non-generic) tokens from candidate's actual roles & best-fit titles
   const candidateTitleTokens = [
@@ -1448,8 +1566,9 @@ export function scoreJobAgainstResume(job, resume) {
     titleLower
   );
 
-  // Penalize clearly mismatched specialized fields (e.g. Embedded Firmware, Counsel/Attorney, Unlicensed Clinical Roles, Hardware Systems, AI Research Engineer for non-engineers)
+  // Penalize clearly mismatched specialized fields (Embedded Firmware, Counsel/Attorney, Unlicensed Clinical Roles, Different Compliance Specialization, etc.)
   const isSpecializedMismatch =
+    Boolean(complianceMismatch) ||
     (/(embedded|firmware|pcb|rtos|hardware\s+systems|integrated\s+hardware|wordpress\s+theme|ai\s+research\s+engineer|machine\s+learning\s+engineer|staff\s+software\s+engineer|software\s+engineer)/i.test(titleLower) &&
       !['engineering', 'data'].includes(domain.primary)) ||
     (/(counsel|attorney|paralegal)/i.test(titleLower) && domain.primary !== 'legal') ||
@@ -1492,22 +1611,30 @@ export function scoreJobAgainstResume(job, resume) {
     industryPoints = Math.max(8, industryPoints - 6);
   }
 
-  const totalScore = Math.max(15, Math.min(98, skillPoints + rolePoints + industryPoints));
+  const rawTotal = skillPoints + rolePoints + industryPoints;
+  const totalScore = Math.max(15, Math.min(complianceMismatch ? 36 : 98, rawTotal));
 
-  const experienceAlignment =
-    rolePoints >= 23
+  const experienceAlignment = complianceMismatch
+    ? `Different Compliance Field (${complianceMismatch.jobSub.label} vs. ${complianceMismatch.candLabel})`
+    : rolePoints >= 23
       ? `Strong Role & Field Fit (${meta.yearsLabel} across ${meta.primaryRole} track)`
       : rolePoints >= 17
         ? 'Solid Transferable Fit (core domain skills and experience transfer well)'
         : 'Stretch / Different Specialization (review missing field requirements before applying)';
 
-  const whyStrong = matchedSkills.length
-    ? `Your background directly covers ${matchedSkills.slice(0, 6).join(', ')}${matchedSkills.length > 6 ? `, and ${matchedSkills.length - 6} more skills` : ''} requested in this posting${meta.certShort ? `, reinforced by ${meta.certShort}` : ''}.`
-    : `Your ${meta.yearsLabel} of structured execution, stakeholder collaboration, and dependable delivery align well with this team's scope.`;
+  const whyStrong = complianceMismatch
+    ? matchedSkills.length
+      ? `Only general transferable skills overlap (${matchedSkills.slice(0, 4).join(', ')}). This is a different compliance specialty than your verified track.`
+      : `General organization and documentation habits transfer, but this role sits in a different specialized compliance field.`
+    : matchedSkills.length
+      ? `Your background directly covers ${matchedSkills.slice(0, 6).join(', ')}${matchedSkills.length > 6 ? `, and ${matchedSkills.length - 6} more skills` : ''} requested in this posting${meta.certShort ? `, reinforced by ${meta.certShort}` : ''}.`
+      : `Your ${meta.yearsLabel} of structured execution, stakeholder collaboration, and dependable delivery align well with this team's scope.`;
 
-  const honestGaps = missingSkills.length
-    ? `Not explicitly listed on your current resume: ${missingSkills.slice(0, 4).join(', ')}. Address these honestly by emphasizing related skills you already bring (${meta.topSkills.slice(0, 4).join(', ') || 'your core toolkit'}).`
-    : 'No major hard-skill gaps detected. Confirm compensation band and hybrid/remote expectations during the recruiter screen.';
+  const honestGaps = complianceMismatch
+    ? `${complianceMismatch.reason} Only apply if you intentionally want to pivot into ${complianceMismatch.jobSub.label}.`
+    : missingSkills.length
+      ? `Not explicitly listed on your current resume: ${missingSkills.slice(0, 4).join(', ')}. Address these honestly by emphasizing related skills you already bring (${meta.topSkills.slice(0, 4).join(', ') || 'your core toolkit'}).`
+      : 'No major hard-skill gaps detected. Confirm compensation band and hybrid/remote expectations during the recruiter screen.';
 
   return {
     ...job,
@@ -1518,6 +1645,7 @@ export function scoreJobAgainstResume(job, resume) {
     missingSkills,
     jdSkills,
     isSpecializedMismatch,
+    complianceMismatchReason: complianceMismatch?.reason || '',
     domainRelevant: !isSpecializedMismatch && (domainTitleHit || titleHits >= 1 || domainBodyHits >= 2 || matchedSkills.length >= 2),
     experienceAlignment,
     whyStrong,
@@ -1881,6 +2009,7 @@ CANDIDATE PROFILE:
 
 RULES:
 - Be candid and realistic (0-100%). Score 80-96 ONLY for genuine high-probability matches or strong transferable fits.
+- NEVER conflate different compliance specialties (Financial AML/BSA/KYC/Tax vs. Healthcare HIPAA/FDA/GCP vs. Cybersecurity SOC 2/FedRAMP vs. EHS/OSHA/Trade vs. Proposal/RFP/FAR). If a role is in a different compliance specialty than the candidate's verified background, score it <= 35% and call out the mismatch clearly in honestGaps.
 - Label roleType strictly as "Direct Fit" or "Career Pivot".
 - Zero em-dashes, zero AI clichés.
 
@@ -1913,12 +2042,13 @@ Return ONLY valid JSON:
       const ev = evals.get(j.id);
       if (!ev) return j;
       upgradedCount += 1;
-      const nextScore = Math.max(15, Math.min(98, Number(ev.score) || j.score));
+      const cap = j.complianceMismatchReason ? 36 : 98;
+      const nextScore = Math.max(15, Math.min(cap, Number(ev.score) || j.score));
       return {
         ...j,
         score: nextScore,
         isTopQualified: nextScore >= 80,
-        roleType: ev.roleType === 'Career Pivot' ? 'Career Pivot' : 'Direct Fit',
+        roleType: j.complianceMismatchReason ? 'Career Pivot' : ev.roleType === 'Career Pivot' ? 'Career Pivot' : 'Direct Fit',
         whyStrong: scrubAiGiveaways(ev.whyStrong || j.whyStrong, false),
         honestGaps: scrubAiGiveaways(ev.honestGaps || j.honestGaps, false),
         aiMatched: true,
