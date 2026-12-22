@@ -3549,17 +3549,59 @@ export default function App() {
                       className="diff-pane"
                       style={{
                         borderColor: !b.useTailored ? 'var(--green-text)' : 'var(--border)',
-                        opacity: b.useTailored ? 0.78 : 1,
+                        opacity: b.useTailored ? 0.94 : 1,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5, gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 5, gap: 6, flexWrap: 'wrap' }}>
                         <div className="label" style={{ margin: 0, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                           <GripVertical size={13} style={{ color: 'var(--ink-muted)', cursor: 'grab' }} aria-hidden="true" />
                           <span>#{bi + 1} · {b.source === 'user_context' ? `Your Added Context (${b.factId})` : `Original Bullet (${b.factId})`}</span>
                         </div>
-                        {!b.useTailored && <span className="badge badge-green">✓ Active in Resume</span>}
+                        <div style={{ display: 'flex', gap: 5, alignItems: 'center', flexWrap: 'wrap' }}>
+                          {!b.useTailored && <span className="badge badge-green">✓ Active in Resume</span>}
+                          <span className="badge badge-gray" style={{ fontSize: '0.66rem' }}>
+                            <Pencil size={10} /> Editable
+                          </span>
+                        </div>
                       </div>
-                      <p style={{ fontSize: '0.83rem', color: 'var(--ink-2)', lineHeight: 1.5 }}>{b.original}</p>
+                      <textarea
+                        className="textarea"
+                        rows={3}
+                        aria-label={`Edit original bullet ${bi + 1} for ${role.company || `Role ${ri + 1}`}`}
+                        value={b.original}
+                        onDragStart={(e) => e.preventDefault()}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setState((prev) => {
+                            const nextExperience = (prev.resume.experience || []).map((expRole) => {
+                              const matchesRole = expRole.id === role.roleId || expRole.company === role.company;
+                              if (!matchesRole) return expRole;
+                              return {
+                                ...expRole,
+                                facts: (expRole.facts || []).map((f) => (f.id === b.factId ? { ...f, text: v } : f)),
+                              };
+                            });
+                            const nextResume = { ...prev.resume, experience: nextExperience };
+                            const nextPackets = { ...prev.packets };
+                            const curPkt = nextPackets[activeJob.id];
+                            if (curPkt) {
+                              const updatedPkt = {
+                                ...curPkt,
+                                tailoredRoles: (curPkt.tailoredRoles || []).map((r, rIdx) =>
+                                  rIdx === ri
+                                    ? {
+                                        ...r,
+                                        bullets: r.bullets.map((x, bIdx) => (bIdx === bi ? { ...x, original: v } : x)),
+                                      }
+                                    : r
+                                ),
+                              };
+                              nextPackets[activeJob.id] = recomputeAudit(updatedPkt, nextResume);
+                            }
+                            return { ...prev, resume: nextResume, packets: nextPackets };
+                          });
+                        }}
+                      />
                     </div>
                     <div
                       className="diff-pane"
@@ -3589,7 +3631,9 @@ export default function App() {
                         className="textarea"
                         rows={3}
                         disabled={!b.useTailored}
+                        aria-label={`Edit tailored bullet ${bi + 1} for ${role.company || `Role ${ri + 1}`}`}
                         value={b.tailored}
+                        onDragStart={(e) => e.preventDefault()}
                         onChange={(e) => {
                           const v = e.target.value;
                           updatePacket(activeJob.id, (p) => ({
