@@ -456,62 +456,62 @@ const DOMAIN_TITLE_FILTERS = {
   productOps: {
     includeRx:
       /\b(product\s+operations|program\s+manager|project\s+manager|technical\s+program|product\s+manager|business\s+operations|bizops|chief\s+of\s+staff|strategy\s*&\s*ops|operations\s+manager|regional\s+operations|store\s+operations|field\s+operations|launch|release\s+manager|agile|scrum|pmo)\b/i,
-    excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|software engineer|recruiter)\b/i,
+    excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|software engineer|recruiter|warehouse\s+operations|plant\s+operations|clinical\s+operations|security\s+guard|sdet\b|qa\s+automation|wet\s+lab)\b/i,
   },
   engineering: {
     includeRx:
-      /\b(software\s+engineer|frontend|backend|full[- ]?stack|platform\s+engineer|infrastructure|devops|sre|site\s+reliability|cloud\s+engineer|systems\s+engineer|developer|architect|mobile\s+engineer|ios|android|mechanical\s+engineer|electrical\s+engineer|firmware|embedded)\b/i,
-    excludeRx: /\b(intern\b|sales\s+engineer|solutions\s+engineer|account executive|recruiter)\b/i,
+      /\b(software\s+engineer|frontend|backend|full[- ]?stack|platform\s+engineer|infrastructure|devops|sre|site\s+reliability|cloud\s+engineer|systems\s+engineer|developer|architect|mobile\s+engineer|ios|android|mechanical\s+engineer|electrical\s+engineer|firmware|embedded|sdet\b|qa\s+automation)\b/i,
+    excludeRx: /\b(intern\b|sales\s+engineer|solutions\s+engineer|account executive|recruiter|landscape\s+architect|building\s+architect)\b/i,
   },
   data: {
     includeRx:
       /\b(data\s+(scientist|analyst|engineer)|analytics|business\s+intelligence|bi\s+engineer|machine\s+learning|quantitative|insights|market\s+research|consumer\s+insights|decision\s+science|statistician)\b/i,
-    excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|recruiter)\b/i,
+    excludeRx: /\b(intern\b|account executive|sdr\b|bdr\b|recruiter|wet\s+lab|clinical\s+research\s+coordinator)\b/i,
   },
   marketing: {
     includeRx:
       /\b(marketing|brand|growth|demand\s+gen|seo|content|copywriter|social\s+media|lifecycle|campaign|events?|communications|creative|merchandising|retail\s+marketing|partnerships)\b/i,
-    excludeRx: /\b(intern\b|software engineer|recruiter)\b/i,
+    excludeRx: /\b(intern\b|software engineer|recruiter|plant\s+production|manufacturing\s+production)\b/i,
   },
   comms: {
     includeRx:
       /\b(communications|public\s+relations|pr\b|editorial|editor|journalist|reporter|producer|technical\s+writer|writer|content|copywriter|media|press|publications|events?|brand|internal\s+comms|public\s+affairs|advocacy)\b/i,
-    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b)\b/i,
+    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b|plant\s+production|manufacturing\s+production)\b/i,
   },
   design: {
     includeRx:
       /\b(design|designer|ux\b|ui\b|user\s+research|ux\s+research|brand\s+design|creative|art\s+director|design\s+systems|visual|interaction|packaging|industrial\s+design)\b/i,
-    excludeRx: /\b(intern\b|mechanical\s+design|hardware\s+design|chip\s+design|pcb)\b/i,
+    excludeRx: /\b(intern\b|mechanical\s+design|hardware\s+design|chip\s+design|pcb|wet\s+lab|clinical\s+research|equity\s+research)\b/i,
   },
   hr: {
     includeRx:
       /\b(people|human\s+resources|hr\b|hrbp|recruit|talent|compensation|benefits|onboarding|learning\s*&\s*development|l&d\b|training|enablement|workforce|employee\s+relations|hris|organizational\s+development)\b/i,
-    excludeRx: /\b(intern\b|software engineer)\b/i,
+    excludeRx: /\b(intern\b|software engineer|aml\b|kyc\b|clinical\s+compliance|ehs\b)\b/i,
   },
   sales: {
     includeRx:
       /\b(account\s+executive|sales|business\s+development|partnerships|alliances|revenue|bdr\b|sdr\b|territory|enterprise\s+account|commercial\s+account|deal\s+desk|brokerage|leasing)\b/i,
-    excludeRx: /\b(intern\b|software engineer)\b/i,
+    excludeRx: /\b(intern\b|software engineer|accounts\s+payable|accounts\s+receivable|staff\s+accountant)\b/i,
   },
   client: {
     includeRx:
       /\b(customer\s+success|client\s+success|implementation|onboarding|account\s+manager|solutions\s+consultant|client\s+services|customer\s+operations|technical\s+account|enablement|deployment\s+strategist|member\s+experience|partner\s+success)\b/i,
-    excludeRx: /\b(intern\b|software engineer)\b/i,
+    excludeRx: /\b(intern\b|software engineer|accounts\s+payable|accounts\s+receivable|warehouse\s+operations)\b/i,
   },
   supplyChain: {
     includeRx:
       /\b(supply\s+chain|logistics|procurement|sourcing|buyer|purchasing|inventory|demand\s+planning|operations\s+planner|fulfillment|manufacturing|plant\s+manager|production\s+(manager|supervisor|planner)|warehouse|materials|freight|quality\s+engineer|ehs|environmental\s+health)\b/i,
-    excludeRx: /\b(intern\b|software engineer|account executive)\b/i,
+    excludeRx: /\b(intern\b|software engineer|account executive|video\s+production|film\s+production|proposal\s+production)\b/i,
   },
   education: {
     includeRx:
       /\b(curriculum|instructional|learning|education|educator|academic|school|student\s+success|university|campus|research|program\s+(coordinator|manager|officer|director)|evaluation|community|nonprofit|grant|public\s+sector|policy|advocacy|training|enablement)\b/i,
-    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b)\b/i,
+    excludeRx: /\b(intern\b|software engineer|account executive|sdr\b|bdr\b|ai\s+research\s+scientist|machine\s+learning\s+research|equity\s+research|wet\s+lab)\b/i,
   },
   general: {
     includeRx:
       /\b(operations|program|project|coordinator|specialist|manager|analyst|strategy|enablement|communications)\b/i,
-    excludeRx: /\b(intern\b|software engineer|staff engineer|principal engineer|aml\b|bsa\b|kyc\b|sanctions|financial\s+crimes?|tax\s+compliance|ehs\b|osha\b|clinical\s+compliance)\b/i,
+    excludeRx: /\b(intern\b|software engineer|staff engineer|principal engineer|aml\b|bsa\b|kyc\b|sanctions|financial\s+crimes?|tax\s+compliance|ehs\b|osha\b|clinical\s+compliance|security\s+guard|sdet\b|warehouse\s+operations|plant\s+production)\b/i,
   },
 };
 

@@ -521,6 +521,61 @@ Qualifications
     realProposalCompJob.isSpecializedMismatch === false &&
     realProposalCompJob.score >= 78;
 
+  // Test the remaining 8 umbrella role families (QA, Contracts, Risk/Audit, Research, Writing, Production, Operations, Security)
+  const sdetQaJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-qa', title: 'Quality Assurance Engineer (QA Automation)', company: 'Datadog', description: 'Build Selenium, Cypress, Playwright automated test suites in CI/CD pipelines and API testing with Postman.' },
+    proposalCandidate
+  );
+  const payerContractsJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-con', title: 'Contracts Manager, Managed Care & Payer Contracting', company: 'Oscar Health', description: 'Negotiate hospital reimbursement rates, Medicare Advantage payer contracting, and value-based care fee schedules.' },
+    proposalCandidate
+  );
+  const soxAuditJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-aud', title: 'Internal Audit & Risk Manager (SOX / CPA)', company: 'Block', description: 'Lead SOX 404 financial audits, GAAP general ledger testing, and credit/fraud risk assessments. CPA required.' },
+    proposalCandidate
+  );
+  const wetLabResearchJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-res', title: 'Research Associate, Molecular Biology', company: 'AbbVie', description: 'Execute wet lab PCR, ELISA assays, cell culture, and oncology laboratory experiments.' },
+    sample.SAMPLE_RESUME
+  );
+  const apiWriterJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-wri', title: 'Technical Writer, Developer API Documentation', company: 'Stripe', description: 'Author OpenAPI, Swagger, GraphQL SDK docs, Python/JavaScript code samples, and docs-as-code GitHub pull requests.' },
+    proposalCandidate
+  );
+  const factoryProdJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-prd', title: 'Production Supervisor, Manufacturing Plant', company: 'Bosch', description: 'Supervise assembly line shifts, CNC machining, OSHA safety, and lean manufacturing plant floor OEE.' },
+    proposalCandidate
+  );
+  const warehouseOpsJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-ops', title: 'Warehouse Operations Manager', company: 'Colliers', description: 'Direct fulfillment center dock scheduling, forklift crews, freight shipping and receiving, and WMS inventory.' },
+    sample.SAMPLE_RESUME
+  );
+  const physSecJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-sec', title: 'Physical Security Officer', company: 'Target', description: 'Conduct campus patrol, CCTV surveillance monitoring, badge access control, and guard card compliance.' },
+    sample.SAMPLE_RESUME
+  );
+  const trueBizOpsJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-bizops', title: 'Business Operations Manager', company: 'Stripe', description: 'Partner on Product Operations, quarterly planning, launch readiness, Jira workflows, SQL and Tableau KPI dashboards.' },
+    sample.SAMPLE_RESUME
+  );
+  const trueProposalWriterJob = jobEngine.scoreJobAgainstResume(
+    { id: 'u-propwri', title: 'Federal Proposal Writer & Editor', company: 'Appian', description: 'Write federal RFP responses, build compliance matrices, lead APMP/Shipley color reviews, and manage SharePoint content.' },
+    proposalCandidate
+  );
+
+  const umbrellaDisambigOk =
+    complianceDisambigOk &&
+    sdetQaJob.isSpecializedMismatch === true && sdetQaJob.score <= 36 &&
+    payerContractsJob.isSpecializedMismatch === true && payerContractsJob.score <= 36 &&
+    soxAuditJob.isSpecializedMismatch === true && soxAuditJob.score <= 36 &&
+    wetLabResearchJob.isSpecializedMismatch === true && wetLabResearchJob.score <= 36 &&
+    apiWriterJob.isSpecializedMismatch === true && apiWriterJob.score <= 36 &&
+    factoryProdJob.isSpecializedMismatch === true && factoryProdJob.score <= 36 &&
+    warehouseOpsJob.isSpecializedMismatch === true && warehouseOpsJob.score <= 36 &&
+    physSecJob.isSpecializedMismatch === true && physSecJob.score <= 36 &&
+    trueBizOpsJob.isSpecializedMismatch === false && trueBizOpsJob.score >= 78 &&
+    trueProposalWriterJob.isSpecializedMismatch === false && trueProposalWriterJob.score >= 78;
+
   const stressRegressionsOk =
     vercelWildcardBlocked &&
     trailingDotBlocked &&
@@ -534,7 +589,7 @@ Qualifications
     repoCleanOk &&
     giaUpdaterOk &&
     exportQualityOk &&
-    complianceDisambigOk;
+    umbrellaDisambigOk;
 
   console.log(`Origin Lock (*.vercel.app blocked) & Trailing-Dot SSRF: ${vercelWildcardBlocked && trailingDotBlocked ? 'PASS' : 'FAIL'}`);
   console.log(`Client Job-URL Loopback & Zero-Cloud Guard: ${clientLoopbackBlocked && zeroCloudUrlBlocked ? 'PASS' : 'FAIL'}`);
@@ -545,7 +600,7 @@ Qualifications
   console.log(`Zero modal-card Drift, package.json Brand & Orphan Cleanup: ${repoCleanOk ? 'PASS' : 'FAIL'}`);
   console.log(`Step 1 Gia Updater & Official Job Posting Bullet Puller: ${giaUpdaterOk ? 'PASS' : 'FAIL'} (natural=${naturalJobOk}, officialPull=${officialPostingPullOk}, zeroCloud=${zeroCloudPostingLookupBlocked})`);
   console.log(`PDF/DOCX Export Round-Trip Audit & Real Executive Grader: ${exportQualityOk ? 'PASS' : 'FAIL'} (pdfClean=${pdfCleanUnicodeOk}, dupTemplates=${dupBulletTemplates}, docxValid=${docxValidOk}, realGrader=${craftGraderRealOk} [flawedScore=${flawedCraft.score}])`);
-  console.log(`Compliance Sub-Domain Disambiguation: ${complianceDisambigOk ? 'PASS' : 'FAIL'} (AML=${amlJob.score}%, HIPAA=${hipaaJob.score}%, EHS=${ehsJob.score}%, SOC2=${soc2Job.score}%, TrueRFP=${realProposalCompJob.score}%)`);
+  console.log(`9-Family Umbrella-Role Disambiguation: ${umbrellaDisambigOk ? 'PASS' : 'FAIL'} (AML=${amlJob.score}%, SDET=${sdetQaJob.score}%, PayerCon=${payerContractsJob.score}%, SOX=${soxAuditJob.score}%, WetLab=${wetLabResearchJob.score}%, ApiDoc=${apiWriterJob.score}%, Plant=${factoryProdJob.score}%, WhseOps=${warehouseOpsJob.score}%, Guard=${physSecJob.score}% | TrueRFP=${realProposalCompJob.score}%, TrueBizOps=${trueBizOpsJob.score}%, TruePropWri=${trueProposalWriterJob.score}%)`);
 
   const activeAvatarsOk =
     avatarFiles.length === 2 &&
